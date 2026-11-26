@@ -86,12 +86,15 @@ function newMessages() {
   const w = d ? asSay(d) : (S.agents || []).find(a => a.who === "main" && a.say && a.ended && !s.includes(sayKey(a)) && OPEN !== "archmage");
   if (w) say(w);
 }
+// Who started a piece of work: a small mark ("A" the Archmage, "§" a rule; none when you asked for it yourself) and the reason in words.
+const sentMark = w => w.sent_by === "archmage" ? `<span class="corner" title="Sent by the Archmage">A</span>` : w.sent_by === "rule" ? `<span class="corner rule" title="Started by a rule${w.because ? ": " + esc(w.because) : ""}">§</span>` : "";
+const sentWords = w => w.sent_by === "rule" ? "started by a rule" + (w.because ? ": " + w.because : "") : w.sent_by === "archmage" ? "sent by the Archmage" + (w.because ? ": " + w.because : "") : w.sent_by === "you" ? "you asked for it" : "";
 function item(w) {
   const cls = /running|working/.test(w.status) ? "mid" : /completed|done/.test(w.status) ? "good" : /pending|waiting/.test(w.status) ? "warn" : "bad";
   const name = w.link ? `<a href="${esc(w.link)}">${esc(w.name)}</a>` : esc(w.name);
   const face = CAST[w.who] ? `<button type="button" class="face" data-say="${esc(sayKey(w))}" title="${esc(CAST[w.who].name)}${w.say ? ": hear the message again" : ""}">${pic(faceOf(w), 36)}</button>` : "";
-  return `<li>${face}<div class="w-h"><span class="tag">${w.kind}</span><span class="mono w-n">${name}</span><span class="pill ${cls}">${esc(w.status)}</span></div>
-    <div class="muted small">${esc(w.where || "")}${w.since ? " · " + esc(w.since) : ""}${w.note ? " · " + esc(w.note) : ""}</div>
+  return `<li>${face}<div class="w-h">${sentMark(w)}<span class="tag">${w.kind}</span><span class="mono w-n">${name}</span><span class="pill ${cls}">${esc(w.status)}</span></div>
+    <div class="muted small">${esc(w.where || "")}${w.since ? " · " + esc(w.since) : ""}${w.note ? " · " + esc(w.note) : ""}</div>${sentWords(w) ? `<div class="why">${esc(sentWords(w))}</div>` : ""}
     ${(w.flags || []).length ? `<div class="flags">${w.flags.map(f => `<span class="pill warn">${esc(f)}</span>`).join(" ")}</div>` : ""}</li>`;
 }
 function workDetail() {
@@ -150,14 +153,59 @@ document.addEventListener("click", e => {
 // ---- the Archmage: a chat with Claude Code, run by the Lab's server. The conversation is kept there.
 let ARCH = null, ARCH_T = null;
 const mins = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + " s" : Math.round(s / 60) + " min"; };
+// The trace of one turn: what he read, what he was refused, whom he sent and why, in order. The rows come from the server.
+const RULING = {fine: "good", "may launch": "good", flag: "warn", "not yet": "warn", "return": "bad"};
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+const secs = s => s == null ? "" : s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+const mono = t => `<span class="mono">${esc(String(t).length > 90 ? String(t).slice(0, 89) + "…" : t)}</span>`;
+function traceWhy(r) {
+  if (r.sent_by === "rule") return `because of a rule: <b>${esc(r.because || "not named")}</b>`;
+  if (r.sent_by === "you") return "you asked for it from its page";
+  return r.because ? esc(r.because) : "his own decision";
+}
+function traceRow(r) {
+  const li = (k, ico, t, no) => `<li><span class="k${no ? " no" : ""}">${k}</span>${ico}<span class="t">${t}</span></li>`, ico = (c, no) => `<span class="ico${no ? " no" : ""}">${c}</span>`;
+  if (r.k === "read") { const w = r.what || []; return li("read", ico("▤"), w.slice(0, 3).map(mono).join(", ") + (w.length > 3 ? " and " + (w.length - 3) + " more" : "")); }
+  if (r.k === "refused") {
+    const what = r.tool === "Bash" ? `Tried to run ${mono(r.what || "a command")} himself` : /Edit|Write/.test(r.tool || "") ? `Tried to change ${mono(r.what || "a file")} himself`
+      : /^(Agent|Task)$/.test(r.tool || "") ? `Tried to start a helper of the type ${mono(r.what || "?")}` : `Tried to use the tool ${esc(r.tool || "?")}${r.what ? " on " + mono(r.what) : ""}`;
+    return li("refused", ico("⛨", 1), `${what}<span class="why">${r.by === "claude" ? "Claude Code's own check refused it." : "The Lab told him to send a Hand."}</span>`, 1);
+  }
+  if (r.k === "sent" || r.k === "writer" || r.k === "started") {
+    const c = CAST[r.who], face = c ? pic(faceOf(r), 24, `class="${c.gpt ? "gpt" : ""}" alt=""`) : ico("◇");
+    const name = r.who === "worker" ? "A Hand" : c ? c.name : "A helper of the type " + (r.sub || "?"), what = r.desc || r.name || "";
+    const st = r.status || "", cls = /running|working/.test(st) ? "mid" : /done|completed/.test(st) ? "good" : /waiting|still/.test(st) ? "warn" : "bad";
+    const pills = (r.ruling ? `<span class="pill ${RULING[r.ruling] || "mid"}">${esc(r.ruling)}</span> ` : "") + (st ? `<span class="pill ${cls}">${esc(st === "running" ? "working" : st)}${r.seconds != null ? ", " + secs(r.seconds) : ""}</span>` : "");
+    return li(r.k === "started" ? "started" : "sent", face, `${esc(name)}${what ? ": " + esc(what) : ""} ${pills}${r.doing ? `<span class="why">${esc(r.doing)}</span>` : ""}${r.reason ? `<span class="why">${esc(r.reason)}</span>` : ""}<span class="why">${traceWhy(r)}${r.link ? ` · <a href="${esc(r.link)}">report</a>` : ""}</span>`);
+  }
+  if (r.k === "ran") return li("ran", ico("›"), mono(r.what || ""));
+  return li("did", ico("·"), esc(r.tool || "") + (r.what ? " " + mono(r.what) : ""));
+}
+function traceSum(rows) {
+  const n = f => rows.filter(f).length, h = n(r => r.who === "worker"), v = n(r => (CAST[r.who] || {}).kind === "reviewer"), w = n(r => r.k === "writer"), x = n(r => r.k === "refused");
+  return plural(rows.length, "step") + (h ? " · " + plural(h, "Hand") : "") + (v ? " · " + plural(v, "reviewer") : "") + (w ? " · the Writer" : "") + (x ? ` · <span class="no">${x} refused</span>` : "");
+}
+const TRACE_OPEN = new Set(), TRACE_ASK = /[?&]trace=open/.test(location.search);   // which traces the reader unfolded; ?trace=open unfolds the newest
+let LIVE_SHUT = false;
+function traceHtml(rows, key, open) {
+  if (!rows || !rows.length) return "";
+  return `<details class="trace" data-tk="${esc(key)}"${open ? " open" : ""}><summary>${traceSum(rows)}</summary><ul class="steps">${rows.map(traceRow).join("")}</ul></details>`;
+}
+function traceLive() {
+  const rows = ARCH.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(ARCH.activity || "Thinking")} · <span id="arch-since">${mins(ARCH.since)}</span></span></li>`;
+  return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(traceRow).join("")}${now}</ul></details>`;
+}
+document.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details.trace")) return; if (d.dataset.tk === "live") LIVE_SHUT = !d.open; else d.open ? TRACE_OPEN.add(d.dataset.tk) : TRACE_OPEN.delete(d.dataset.tk); }, true);
 function archLog() {
   const l = $("arch-log"); if (!l || !ARCH) return;
-  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60, n = l.dataset.n, sig = ARCH.chat.length + "|" + ARCH.busy + "|" + ARCH.activity + "|" + (ARCH.partial || "").length;
+  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60, n = l.dataset.n, sig = ARCH.chat.length + "|" + ARCH.busy + "|" + ARCH.activity + "|" + (ARCH.partial || "").length + "|" + JSON.stringify(ARCH.trace || []);
   if (n === sig) { const w = $("arch-since"); if (w && ARCH.busy) w.textContent = mins(ARCH.since); return; }
   l.dataset.n = sig;
+  const last = ARCH.chat.length - 1, tk = (m, i) => m.turn || "m" + i;
+  if (TRACE_ASK && !ARCH.busy && last >= 0 && !l.dataset.asked) { l.dataset.asked = 1; TRACE_OPEN.add(tk(ARCH.chat[last], last)); }
   l.innerHTML = (ARCH.chat.length ? "" : `<p class="muted small">The Archmage is the main agent. He can read and change the project, run commands, use the machines and start the reviewers. Nobody approves his steps here; he works in the permission mode set on <a href="/cast/main#settings">his page</a>. This conversation is kept and continues until you press New conversation. He does not know what was said in the terminal.</p>`)
-    + ARCH.chat.map(m => m.role === "you" ? `<div class="owl-q">${esc(m.text)}</div>` : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div class="prose">${m.html || esc(m.text)}</div></div>`).join("")
-    + (ARCH.busy ? `<div class="owl-a">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div>${ARCH.partial ? `<div class="prose muted">${ARCH.partial}</div>` : ""}<div class="muted small arch-act"><i class="ring on"></i> ${esc(ARCH.activity || "Thinking")} · <span id="arch-since">${mins(ARCH.since)}</span></div></div></div>` : "");
+    + ARCH.chat.map((m, i) => m.role === "you" ? (m.rule ? `<div class="owl-q by-rule"><div class="why"><span class="corner rule">§</span> Started by a rule, not written by you: <b>${esc(m.rule)}</b></div>${esc(m.text)}</div>` : `<div class="owl-q">${esc(m.text)}</div>`) : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div><div class="prose">${m.html || esc(m.text)}</div>${traceHtml(m.trace, tk(m, i), TRACE_OPEN.has(tk(m, i)))}</div></div>`).join("")
+    + (ARCH.busy ? `<div class="owl-a">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div>${ARCH.partial ? `<div class="prose muted">${ARCH.partial}</div>` : ""}${traceLive()}</div></div>` : "");
   if (atEnd || ARCH.busy) l.scrollTop = l.scrollHeight;
   if (window.renderMathInElement) renderMathInElement(l, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]});
   if ($("arch-stop")) $("arch-stop").hidden = !ARCH.busy; if ($("arch-send")) $("arch-send").disabled = ARCH.busy;
@@ -201,7 +249,7 @@ const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStor
 function needs() {
   const ack = store("nb-ack"), out = [];
   for (const a of (S.agents || [])) {
-    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.who === "main" || !a.who ? "archmage" : "work"});
+    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.page ? "page:/" + a.page : a.who === "main" || !a.who ? "archmage" : "work"});
     else if (/fail/.test(a.status) && !ack.includes(sayKey(a))) out.push({who: a.who || "main", why: a.note || "did not finish", level: "bad", open: "work", key: sayKey(a)});
   }
   for (const d of (S.digest || [])) if (d.needs_you && !ack.includes(d.key)) out.push({who: d.source || "herald", why: d.headline, level: "warn", open: "news", key: d.key});
@@ -224,21 +272,23 @@ function render() {
   // who needs you: the first one steps into the bar with a mark over the head
   const nd = needs(), n0 = nd[0], nb = $("need");
   if (nb) nb.innerHTML = n0 ? `<button type="button" class="quest ${n0.level}" data-need="0" title="${esc(n0.why)}">${pic((CAST[n0.who] || CAST.herald).img, 44)}<i class="mark">!</i><span class="pp-t">${esc((CAST[n0.who] || CAST.herald).name)}<small>${esc(n0.why.slice(0, 44))}</small></span>${nd.length > 1 ? `<span class="more">+${nd.length - 1}</span>` : ""}</button>` : "";
-  if (n0) nb.querySelector(".quest").onclick = () => { if (n0.key) store("nb-ack", store("nb-ack").concat(nd.filter(x => x.key).map(x => x.key))); if (OPEN !== n0.open) openDrawer(n0.open); render(); };
+  if (n0) nb.querySelector(".quest").onclick = () => { if (n0.key) store("nb-ack", store("nb-ack").concat(nd.filter(x => x.key).map(x => x.key))); if (n0.open.startsWith("page:")) { location.href = n0.open.slice(5); return; } if (OPEN !== n0.open) openDrawer(n0.open); render(); };
   // who is working: faces with a thin bar (time run against the usual time), and a count of jobs on the machines
   const ag = live.filter(w => w.kind === "agent" && CAST[w.who] && w.who !== "main" && /running|working/.test(w.status)), jobs = live.filter(w => w.kind === "job"), wk = $("working");
   if (wk) { wk.hidden = !(ag.length || jobs.length);
-    wk.innerHTML = ag.map(w => `<span class="mini${CAST[w.who].gpt ? " gpt" : ""}" title="${esc(CAST[w.who].name)}: ${esc(w.note || w.name)}">${pic(faceOf(w), 30)}<i><b style="width:${Math.min(100, 100 * (now - w.started) / (w.typical || 300)).toFixed(0)}%"></b></i></span>`).join("") + (jobs.length ? `<span class="chip"><i class="ring on"></i>${jobs.length} job${jobs.length > 1 ? "s" : ""}</span>` : ""); }
+    wk.innerHTML = ag.map(w => `<span class="mini${CAST[w.who].gpt ? " gpt" : ""}" title="${esc(CAST[w.who].name)}: ${esc(w.note || w.name)}${sentWords(w) ? " (" + esc(sentWords(w)) + ")" : ""}">${pic(faceOf(w), 30)}${sentMark(w)}<i><b style="width:${Math.min(100, 100 * (now - w.started) / (w.typical || 300)).toFixed(0)}%"></b></i></span>`).join("") + (jobs.length ? `<span class="chip"><i class="ring on"></i>${jobs.length} job${jobs.length > 1 ? "s" : ""}</span>` : ""); }
   // when the next thing ends: cluster jobs by their time limit (the latest it can end), agents by their usual time
   const ends = [];
   for (const m of slurms()) for (const j of H[m.name].jobs) if (j.state === "running") { const r = hms(j.limit) - hms(j.elapsed); if (r > 0) ends.push([r, "within"]); }
   for (const w of ag) { const r = (w.typical || 300) - (now - w.started); if (r > 0) ends.push([r, "in about"]); }
+  for (const x of (S.experiments || [])) if (x.ends && x.ends > now) ends.push([x.ends - now, "in about"]);   // an experiment, by the Clockwright's estimate or the length given at its launch
   ends.sort((x, y) => x[0] - y[0]); const ne = $("next-end");
   if (ne) { ne.hidden = !ends.length; if (ends.length) ne.innerHTML = `next ends ${ends[0][1]} <b>${span(ends[0][0])}</b>`; }
   // news on the Herald, the state of the Archmage
   const read = store("nb-read"), unread = inbox().filter(m => m.importance !== "skip" && !read.includes(sayKey(m))).length;
   if ($("news-n")) { $("news-n").hidden = !unread; $("news-n").textContent = unread; $("news-s").textContent = unread ? unread + " new" : "no news"; }
-  const A = S.arch || {}; if ($("pp-arch")) { $("pp-arch").classList.toggle("busy", !!A.busy); $("arch-s").textContent = A.busy ? (A.activity || "thinking").slice(0, 26) : "talk"; }
+  const A = S.arch || {}; if ($("pp-arch")) { $("pp-arch").classList.toggle("busy", !!A.busy); $("arch-s").textContent = A.busy ? (A.activity || "thinking").slice(0, 26) : "talk";
+    const sh = $("arch-shield"); if (sh) { sh.hidden = !A.refused; sh.textContent = A.refused || ""; sh.title = A.refused ? `The Lab refused ${plural(A.refused, "step")} of his own in ${A.busy ? "this turn" : "his latest reply"}: he tried to do the work himself and was told to send a Hand. Open his chat to see which.` : ""; } }
   renderDrawer(); newMessages(); castNow();
   if ($("hosts")) {   // the page with all machines
     $("upd").textContent = S.updated ? "checked " + ago(S.updated) : "";
@@ -284,3 +334,10 @@ if (CP) {
     else if (f.id === "summon-form") { const t = f.querySelector("textarea"); if (tell(f, await post("summon", {text: t.value}), "Sent to the Archmage.")) { t.value = ""; if (OPEN !== "archmage") openDrawer("archmage"); else archLoad(); } }
   });
 }
+// ---- an experiment page: the button with which the owner approves its bars and setup
+if ($("exp-approve")) $("exp-approve").addEventListener("click", async e => {
+  const b = e.currentTarget, m = b.parentNode.querySelector(".form-msg"); b.disabled = true;
+  try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, setup_hash: b.dataset.setup})})).json();
+    if (d.error) { m.textContent = d.error; m.classList.add("bad"); b.disabled = false; } else location.reload();
+  } catch (err) { m.textContent = "The Lab's server did not answer."; m.classList.add("bad"); b.disabled = false; }
+});

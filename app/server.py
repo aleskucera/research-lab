@@ -15,7 +15,9 @@ import json
 import mimetypes
 import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -29,12 +31,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(APP, "tools"))
 import cast as castlib  # noqa: E402  the registry of characters, their lessons and the log of their runs (tools/cast.py)
+import cards  # noqa: E402  the cards of families of scripts and their flags (tools/cards.py)
+import experiment  # noqa: E402  the state of an experiment and what a launch needs (tools/experiment.py)
+import rules  # noqa: E402  the queue of rule runs (tools/rules.py)
 import project  # noqa: E402  the Lab folder that is served and its lab.json (tools/project.py)
 from project import LABREL, PAGES, ROOT, STATE  # noqa: E402
 
 ASSETS = os.path.join(HERE, "assets")
 WORK_TOOL = os.path.join(APP, "tools", "work.py")
-SECTIONS = [("findings", "Findings"), ("experiments", "Experiments"), ("log", "Log"), ("reviews", "Reviews"), ("guide", "Guide")]
+GUARD = os.path.join(APP, "app", "guard.py")
+SECTIONS = [("findings", "Findings"), ("experiments", "Experiments"), ("log", "Log"), ("reviews", "Reviews"), ("cards", "Cards"), ("guide", "Guide")]
 POLL_S = project.POLL_S
 BOX_CMD = r'''echo "#me"; echo "$USER"
 echo "#gpu"; nvidia-smi --query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits
@@ -247,7 +253,16 @@ def work_file():
     except (OSError, ValueError):
         return []
     out, today = [], time.strftime("%Y-%m-%d")
-    past = {}
+    past, logs = {}, {}
+
+    def origin(w):
+        """Who started it and why: from the entry, else from the record of the run in the log (the chat writes it there)."""
+        if w.get("sent_by") or not w.get("run") or not re.fullmatch(r"[a-z]+", str(w.get("who") or "")):
+            return {}
+        if w["who"] not in logs:
+            logs[w["who"]] = {r.get("run"): r for r in castlib.log_read(w["who"])}
+        r = logs[w["who"]].get(w["run"]) or {}
+        return {k: r[k] for k in ("sent_by", "because", "page") if r.get(k)}
     for w in items:
         if w.get("ended") and w.get("status") == "done":
             past.setdefault(w["name"], []).append(w["ended"] - (w.get("started") or w["ended"]))
@@ -259,6 +274,7 @@ def work_file():
         dur = f"{mins:.0f} min" if mins < 90 else f"{mins / 60:.1f} h"
         w = dict(w, since=(f"ran {dur}, ended " + time.strftime("%H:%M", time.localtime(en))) if en else ("since " + time.strftime("%H:%M", time.localtime(st)) + f", {dur}"))
         w["typical"] = sum(past[w["name"]]) / len(past[w["name"]]) if past.get(w["name"]) else 300
+        w.update(origin(w))
         out.append(w)
     return out[::-1]
 
@@ -440,7 +456,7 @@ def shell(title, cur, body, toc=(), extra=""):
 <span class="grow"></span><span id="need"></span>
 <button class="pb" id="working" data-open="work" type="button" title="Background work" hidden></button><span id="next-end" class="chip" hidden></span><i class="sep"></i>
 <button class="pp round" data-open="news" type="button" style="--c:#7cc4ee" title="News and messages">{pic(face_of("herald", "herald"), 44)}<span class="badge" id="news-n" hidden></span><span class="pp-t">Herald<small id="news-s">no news</small></span></button>
-<button class="pp" id="pp-arch" data-open="archmage" type="button" style="--c:#8fb4ff" title="Talk with the Archmage, the main agent">{pic(face_of("main", "archmage"), 44)}<span class="pp-t">Archmage<small id="arch-s">talk</small></span></button>
+<button class="pp" id="pp-arch" data-open="archmage" type="button" style="--c:#8fb4ff" title="Talk with the Archmage, the main agent">{pic(face_of("main", "archmage"), 44)}<span class="shield" id="arch-shield" hidden></span><span class="pp-t">Archmage<small id="arch-s">talk</small></span></button>
 <button class="pp round" data-open="owl" type="button" title="Ask the owl to explain something">{pic(face_of("owl", "owl"), 44)}<span class="pp-t">Owl<small>ask</small></span></button></header>
 <aside id="drawer" class="drawer" hidden><header><h2 id="drawer-t"></h2><button id="drawer-x" type="button" aria-label="Close">Close</button></header><div id="drawer-b"></div></aside><button id="owl-sel" type="button" hidden>{pic(face_of("owl", "owl"), 18)}Ask the owl</button>
 <div class="frame"><aside class="side">{nav_html(cur)}</aside><main class="main{' wide' if not toc else ''}">{body}</main>{tocs}</div>
@@ -694,7 +710,7 @@ def herald_loop():
 # ------------------------------------------------------------------ the Archmage: a chat with Claude Code
 ARCH_FILE = os.path.join(STATE, "archmage.json")
 ARCH_LOCK = threading.Lock()
-ARCH_RUN = dict(busy=False, activity="", partial="", proc=None, since=0)
+ARCH_RUN = dict(busy=False, activity="", partial="", proc=None, since=0, trace=[])
 ARCH_MODES = ("auto", "acceptEdits", "plan")
 
 
@@ -712,19 +728,177 @@ def arch_save(d):
     json.dump(d, open(ARCH_FILE, "w", encoding="utf-8"), indent=1)
 
 
-def arch_work(verb, note=None, asked=None):
-    cmd = [sys.executable, WORK_TOOL, verb, "Archmage", "--who", "main"] + (["--note", note] if note else []) + (["--asked", asked] if asked else [])
+def arch_work(verb, note=None, asked=None, rule=None):
+    cmd = [sys.executable, WORK_TOOL, verb, "Archmage", "--who", "main"] + (["--note", note] if note else []) + (["--asked", asked] if asked else []) + (["--sent-by", "rule", "--because", rule] if rule else [])
     subprocess.run(cmd, capture_output=True)
 
 
-def arch_start(text):
-    """Start one turn in the background. Returns a sentence if he is busy, else None."""
+def arch_start(text, summon=None, rule=None):
+    """Start one turn in the background. Returns a sentence if he is busy, else None.
+    summon: the character the owner asked for from its page; its run in this turn is marked as sent by "you".
+    rule: the name of the rule that starts this turn, when the owner did not write the message; the turn is then
+    marked as started by a rule in the chat, in the list of work and in his history. The guard holds as in any turn."""
     with ARCH_LOCK:
         if ARCH_RUN["busy"]:
             return "The Archmage is still working on the last message."
-        ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False)
-    threading.Thread(target=arch_run, args=(text,), daemon=True).start()
+        ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False, trace=[], refused=0)
+    threading.Thread(target=arch_run, args=(text, summon, rule), daemon=True).start()
     return None
+
+
+# What happened in one turn of the chat, in order: the rows shown under a reply. Built from the events that
+# `claude -p --output-format stream-json` prints (checked against Claude Code 2.1):
+#   {"type": "assistant", "parent_tool_use_id": null, "message": {"content": [{"type": "tool_use", "id", "name", "input"}]}}
+#       a step of the Archmage himself; for a helper the tool is "Agent" with input {description, subagent_type, prompt, run_in_background}
+#   {"type": "user", "parent_tool_use_id": null, "message": {"content": [{"type": "tool_result", "tool_use_id", "content", "is_error"}]}}
+#       how that step ended; a step the guard refused ends with is_error and the guard's text ("Refused by the Lab")
+#   {"type": "system", "subtype": "task_started", "task_id", "tool_use_id", "subagent_type", "description"}
+#   {"type": "system", "subtype": "task_progress", "task_id", "description", "last_tool_name"}        what the helper is doing
+#   {"type": "system", "subtype": "task_notification", "task_id", "status", "usage": {"total_tokens", "duration_ms"}}
+#   {"type": "system", "subtype": "permission_denied", "tool_use_id", "tool_name", "agent_id"?}        refused by Claude Code's own check
+# Events of a helper's own steps carry "parent_tool_use_id" and "agent_id" and are not rows.
+TRACE_READS = {"Read", "Grep", "Glob", "LS", "NotebookRead", "WebFetch", "WebSearch"}
+TRACE_QUIET = {"TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ToolSearch", "ListAgents", "Skill", "EnterPlanMode", "ExitPlanMode", "AskUserQuestion",
+               "StructuredOutput", "EndConversation", "SendMessage", "TaskStop", "TaskOutput", "Yield", "BashOutput", "LSP"}
+TRACE_KEEP = ("k", "n", "what", "tool", "by", "who", "sub", "desc", "name", "task", "status", "seconds", "sent_by", "because", "ruling", "reason", "link", "page", "doing", "run", "t")
+
+
+def result_text(b):
+    c = b.get("content")
+    return c if isinstance(c, str) else " ".join(str(x.get("text", "")) for x in c if isinstance(x, dict)) if isinstance(c, list) else ""
+
+
+class Trace:
+    def __init__(self, turn, t0, summon=None):
+        self.turn, self.t0, self.summon, self.items, self.by_id, self.tasks, self.linked = turn, t0, summon, [], {}, {}, 0
+
+    def tool(self, b):
+        """A step of the Archmage himself."""
+        name, i, now = str(b.get("name") or ""), b.get("input") or {}, time.time()
+        what = str(i.get("file_path") or i.get("pattern") or i.get("query") or i.get("url") or i.get("path") or i.get("command") or i.get("subagent_type") or "")
+        last = self.items[-1] if self.items else None
+        short = what = os.path.relpath(what, ROOT) if os.path.isabs(what) and inside(what, ROOT) else what   # a file of the project: as written from its top
+        if name in TRACE_READS:
+            if last and last["k"] == "read":
+                row = last; row["n"] += 1; row["what"].append(short[:120])
+            else:
+                row = dict(k="read", n=1, what=[short[:120]], t=now); self.items.append(row)
+            self.by_id[b.get("id")] = dict(k="did", tool=name, what=short[:300], t=now, hide=True)   # a refusal of a read gets its own row
+            return
+        if name in ("Agent", "Task"):
+            sub = str(i.get("subagent_type") or "")
+            who = next((cid for cid, c in castlib.registry().items() if c.get("subagent") == sub), None)
+            row = dict(k="sent", sub=sub, who=who, desc=" ".join(str(i.get("description") or "").split())[:160], status="running", t=now, bg=bool(i.get("run_in_background")),
+                       sent_by="you" if who and who == self.summon else "archmage", because="asked for from its page" if who and who == self.summon else None, tool=name, what=sub)
+            kind = re.search(r"kind of work:?\W*(code|experiment|search|figure|other)\b", str(i.get("prompt") or ""), re.I)   # the color of a Hand, until its own record says it
+            if kind and who == "worker":
+                row["task"] = kind.group(1).lower()
+        elif name == "Bash" and re.search(r"(^|[\s/])tools/write\.py(\s|$)", what):
+            w, _ = guard_words(what)
+            row = dict(k="writer", who="writer", desc=" ".join(str(w[2] if w and len(w) > 2 else "").split())[:160], status="running", t=now, sent_by="archmage", tool=name, what=what[:300])
+        elif name == "Bash":
+            row = dict(k="ran", tool=name, what=what[:300], t=now)
+        else:
+            row = dict(k="did", tool=name, what=what[:300], t=now, hide=name in TRACE_QUIET)
+        self.items.append(row); self.by_id[b.get("id")] = row
+
+    def refuse(self, tid, by):
+        row = self.by_id.get(tid)
+        if row is None or row.get("k") == "refused":
+            return
+        if row.get("hide") and row not in self.items:   # one of a group of reads
+            self.items.append(row)
+        for k in ("status", "who", "sub", "desc", "sent_by", "because", "bg"):
+            row.pop(k, None)
+        row.update(k="refused", by=by, hide=False)
+
+    def result(self, b):
+        """How a step of his ended."""
+        row, text = self.by_id.get(b.get("tool_use_id")), result_text(b)
+        if row is None:
+            return
+        if b.get("is_error") and "Refused by the Lab" in text:
+            return self.refuse(b.get("tool_use_id"), "lab")
+        if row["k"] in ("sent", "writer") and row.get("status") == "running" and not (row.get("bg") and not b.get("is_error")):
+            row.update(status="failed" if b.get("is_error") else "done", seconds=round(time.time() - row["t"], 1))
+            row.pop("doing", None)
+
+    def system(self, ev):
+        st = ev.get("subtype")
+        if st == "permission_denied" and not ev.get("agent_id"):
+            self.refuse(ev.get("tool_use_id"), "claude")
+        elif st == "task_started" and ev.get("tool_use_id") in self.by_id:
+            self.tasks[ev.get("task_id")] = self.by_id[ev["tool_use_id"]]
+        elif st == "task_progress" and ev.get("task_id") in self.tasks:
+            if self.tasks[ev["task_id"]].get("status") == "running":
+                self.tasks[ev["task_id"]]["doing"] = " ".join(str(ev.get("description") or "").split())[:120]
+        elif st == "task_notification" and ev.get("task_id") in self.tasks:
+            row, ms = self.tasks[ev["task_id"]], (ev.get("usage") or {}).get("duration_ms")
+            if row.get("k") == "sent":
+                row.update(status="done" if ev.get("status") == "completed" else str(ev.get("status") or "ended"), seconds=round(ms / 1000, 1) if ms else round(time.time() - row["t"], 1))
+                row.pop("doing", None)
+
+    def link(self, force=False):
+        """Find the run in the log that belongs to each helper (the helper writes it itself with work.py), mark that run
+        as sent from the chat if it does not say so, and add the helpers that a rule started during this turn."""
+        if not force and time.time() - self.linked < 2:
+            return
+        self.linked = time.time()
+        claimed, logs = {r.get("run") for r in self.items if r.get("run")}, {}
+        log = lambda cid: logs.setdefault(cid, castlib.log_read(cid))  # noqa: E731
+        for row in self.items:
+            if row.get("k") not in ("sent", "writer") or not row.get("who"):
+                continue
+            rec = next((r for r in log(row["who"]) if r.get("run") == row["run"]), None) if row.get("run") else \
+                next((r for r in log(row["who"]) if r.get("run") not in claimed and (r.get("started") or 0) >= row["t"] - 2 and r.get("turn") in (None, self.turn)), None)
+            if rec is None:
+                continue
+            if not row.get("run"):
+                row["run"] = rec["run"]; claimed.add(rec["run"])
+                if rec.get("sent_by") is None or rec.get("turn") is None:
+                    try:
+                        castlib.log_change(row["who"], rec["run"], lambda old: dict(old, sent_by=old.get("sent_by") or row["sent_by"], because=old.get("because") or row.get("because"), turn=self.turn))
+                    except Exception:  # noqa: BLE001
+                        pass
+            row.update({k: rec[k] for k in ("name", "task", "ruling", "reason", "link", "page") if rec.get(k)})
+            row.update({k: rec[k] for k in ("sent_by", "because") if rec.get(k)})
+        for cid in castlib.registry():
+            for rec in log(cid):
+                if cid != "main" and rec.get("sent_by") == "rule" and (rec.get("started") or 0) >= self.t0 and rec.get("run") not in claimed:
+                    claimed.add(rec["run"])
+                    self.items.append(dict(k="started", who=cid, run=rec["run"], t=rec["started"], sent_by="rule"))
+        for row in self.items:
+            if row.get("k") == "started":
+                rec = next((r for r in log(row["who"]) if r.get("run") == row["run"]), None) or {}
+                row.update({k: rec[k] for k in ("name", "task", "because", "ruling", "reason", "link", "page", "status", "seconds") if rec.get(k) is not None})
+
+    def close(self, notes):
+        """The turn is over: what still says "running" was left working; refusals the guard noted and no event showed are added."""
+        self.link(force=True)
+        seen = sum(1 for r in self.items if r.get("k") == "refused" and r.get("by") == "lab")
+        for d in notes[seen:]:
+            self.items.append(dict(k="refused", by="lab", tool=d.get("blocked"), what=d.get("what"), t=d.get("t")))
+        for row in self.items:
+            if row.get("k") in ("sent", "writer") and row.get("status") == "running":
+                row["status"] = "still working" if row.get("bg") else "not finished"
+            row.pop("doing", None)
+
+    def rows(self):
+        return [{k: r[k] for k in TRACE_KEEP if r.get(k) is not None} for r in sorted(self.items, key=lambda r: r.get("t") or 0) if not r.get("hide")]
+
+    def refused(self):
+        return sum(1 for r in self.items if r.get("k") == "refused")
+
+
+def guard_words(cmd):
+    """The words of a shell command as the guard reads them (app/guard.py)."""
+    import importlib.util
+    if "mod" not in _GUARD:
+        spec = importlib.util.spec_from_file_location("lab_guard", GUARD); _GUARD["mod"] = importlib.util.module_from_spec(spec); spec.loader.exec_module(_GUARD["mod"])
+    return _GUARD["mod"].words(cmd)
+
+
+_GUARD = {}
 
 
 def subagent_tokens(sub_type, since, total):
@@ -739,14 +913,42 @@ def subagent_tokens(sub_type, since, total):
             return
 
 
-def arch_run(text):
+def arch_guard(sid):
+    """What is added to the command of Claude Code so that the Archmage cannot do the work himself: (arguments, notes
+    file). A hook, given for this run only and written to no settings file, runs app/guard.py before every tool call.
+    The guard lets the calls of subagents pass and refuses the main agent's own calls except reading, starting
+    subagents and a few commands. It writes "armed" into the notes file when the session starts and one line for
+    each call it refused."""
+    notes = os.path.join(STATE, f"guard_{sid}.jsonl")
+    os.makedirs(STATE, exist_ok=True)
+    if os.path.exists(notes):
+        os.remove(notes)
+    hook = dict(type="command", command=" ".join(shlex.quote(x) for x in (sys.executable, GUARD, ROOT, LABREL, notes)), timeout=30)
+    return ["--settings", json.dumps(dict(hooks=dict(PreToolUse=[dict(matcher="*", hooks=[dict(hook, onFailure="block")])], SessionStart=[dict(hooks=[hook])])))], notes
+
+
+def guard_notes(notes):
+    """(armed, the refused calls in order) from the notes file of the guard."""
+    armed, blocked = False, []
+    for ln in read_text(notes).splitlines() if notes else []:
+        try:
+            d = json.loads(ln)
+        except ValueError:
+            continue
+        armed = armed or bool(d.get("armed"))
+        if d.get("blocked"):
+            blocked.append(d)
+    return armed, blocked
+
+
+def arch_run(text, summon=None, rule=None):
     """One turn: run Claude Code without a terminal, in the lasting session of the Lab, and follow its steps."""
     import uuid
     with ARCH_LOCK:
         d = arch_state()
         if not d["session"]:
             d["session"], d["started"] = str(uuid.uuid4()), False
-        d["chat"].append(dict(role="you", text=text, t=time.time())); arch_save(d)
+        d["chat"].append(dict(role="you", text=text, t=time.time(), **(dict(rule=rule) if rule else {}))); arch_save(d)
         sid, started = d["session"], d["started"]
     st = (castlib.registry().get("main") or {}).get("settings") or {}
     mode = st.get("permission_mode") if st.get("permission_mode") in ARCH_MODES else "auto"
@@ -754,20 +956,54 @@ def arch_run(text):
     if re.fullmatch(r"[A-Za-z0-9._\[\]-]+", str(st.get("model") or "")):
         cmd += ["--model", st["model"]]
     cmd += ["--resume", sid] if started else ["--session-id", sid]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    notes, checked, blocked = None, False, None
+    if not st.get("may_work"):   # the default: he plans and delegates, and the program holds him to it
+        extra, notes = arch_guard(sid)
+        cmd += extra
+    else:   # his instruction says that the Lab refuses his own steps; with the setting on, it does not
+        cmd[cmd.index("--append-system-prompt") + 1] += "\n\nFor now the owner has switched on \u201cMay do the work himself\u201d on your page: the Lab refuses none of your steps, and you may edit files and run commands yourself where that is quicker than sending a Hand."
+    env = child_env()
     answer, err, t0 = "", None, time.time()
+    turn = castlib.new_run()
+    trace = Trace(turn, t0, summon)
+    # every tool a helper runs in this turn sees who started it (tools/cast.py, origin)
+    env.update(LAB_SENT_BY="archmage", LAB_TURN=turn, LAB_SUMMON=summon or "")
+    dump = open(os.environ["LAB_STREAM_DUMP"], "a", encoding="utf-8") if os.environ.get("LAB_STREAM_DUMP") else None   # for looking at the events
     model, tin, tout, cost, tasks = None, None, None, None, {}
-    arch_work("start", "thinking", asked=text)
+    arch_work("start", "thinking", asked=text, rule=rule)
     try:
         if not shutil.which("claude"):
             raise FileNotFoundError("claude")
         proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         ARCH_RUN.update(proc=proc)
         for ln in proc.stdout:
+            if dump:
+                dump.write(ln); dump.flush()
             try:
                 ev = json.loads(ln)
             except ValueError:
                 continue
+            try:   # the trace of the turn; a mistake in it must not stop the turn
+                if ev.get("type") in ("assistant", "user") and not ev.get("parent_tool_use_id") and not ev.get("agent_id"):
+                    for b in ev.get("message", {}).get("content", []) if isinstance(ev.get("message", {}).get("content"), list) else []:
+                        if b.get("type") == "tool_use" and ev["type"] == "assistant":
+                            trace.tool(b)
+                        elif b.get("type") == "tool_result" and ev["type"] == "user":
+                            trace.result(b)
+                elif ev.get("type") == "system":
+                    trace.system(ev)
+                trace.link()
+                ARCH_RUN.update(trace=trace.rows(), refused=trace.refused())
+            except Exception:  # noqa: BLE001
+                pass
+            if notes and not checked and ev.get("type") in ("assistant", "user"):
+                # his first step: by now the session has started, so the guard must have written its line
+                checked = True
+                if not guard_notes(notes)[0]:
+                    err = ("The rule that I do not do the work myself could not be switched on (Claude Code did not load the Lab's check), so I stopped before doing anything. "
+                           "This can happen after an update of Claude Code. To run without the rule, turn on \u201cMay do the work himself\u201d on my page.")
+                    proc.kill()
+                    break
             if ev.get("type") == "assistant" and not ev.get("parent_tool_use_id"):
                 for b in ev.get("message", {}).get("content", []):
                     if b.get("type") == "text" and b.get("text", "").strip():
@@ -807,33 +1043,53 @@ def arch_run(text):
     except Exception as e:  # noqa: BLE001
         err = repr(e)[:300]
     stopped = ARCH_RUN.get("stopped")
+    if dump:
+        dump.close()
+    refusals = []
+    if notes:
+        refusals = guard_notes(notes)[1]; blocked = len(refusals)
+        if os.path.exists(notes):
+            os.remove(notes)
+    try:
+        trace.close(refusals)
+    except Exception:  # noqa: BLE001
+        pass
+    kept = dict(trace=trace.rows(), refused=trace.refused(), turn=turn, seconds=round(time.time() - t0, 1))   # stored with the reply
     with ARCH_LOCK:
         d = arch_state(); d["started"] = True
         if stopped:
-            d["chat"].append(dict(role="archmage", text="Stopped." + (" Before stopping I had written:\n\n" + ARCH_RUN["partial"] if ARCH_RUN["partial"] else ""), t=time.time()))
+            d["chat"].append(dict(kept, role="archmage", text="Stopped." + (" Before stopping I had written:\n\n" + ARCH_RUN["partial"] if ARCH_RUN["partial"] else ""), t=time.time()))
         elif err:
-            d["chat"].append(dict(role="archmage", text="I could not finish: " + str(err), error=True, t=time.time()))
+            d["chat"].append(dict(kept, role="archmage", text="I could not finish: " + str(err), error=True, t=time.time()))
         else:
-            d["chat"].append(dict(role="archmage", text=answer, t=time.time()))
+            d["chat"].append(dict(kept, role="archmage", text=answer, t=time.time()))
         arch_save(d)
     long = time.time() - t0 > 60
     cmdw = [sys.executable, WORK_TOOL, "fail" if err and not stopped else "done", "Archmage", "--who", "main", "--note", "stopped" if stopped else ("answered in the chat" if not err else "did not finish")]
     if long and answer and not stopped:
         cmdw += ["--say", (answer.strip().split("\n\n")[0])[:320]]
     cmdw += ["--result", "stopped" if stopped else (str(err)[:400] if err else " ".join(answer.split())[:400])]
-    for flag, v in (("--tokens-in", tin), ("--tokens-out", tout), ("--cost", cost), ("--model", model)):
+    for flag, v in (("--tokens-in", tin), ("--tokens-out", tout), ("--cost", cost), ("--model", model), ("--blocked", blocked)):
         if v is not None:
             cmdw += [flag, str(v)]
     subprocess.run(cmdw, capture_output=True)
-    ARCH_RUN.update(busy=False, activity="", partial="", proc=None, stopped=False)
+    ARCH_RUN.update(busy=False, activity="", partial="", proc=None, stopped=False, trace=[], refused=0)
 
 
 def arch_view():
     with ARCH_LOCK:
         d = arch_state()
     chat = [dict(m, html=markdown.markdown(m["text"], extensions=["tables", "fenced_code"]) if m["role"] != "you" else None) for m in d["chat"][-60:]]
-    return dict(chat=chat, busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"],
+    return dict(chat=chat, busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], trace=ARCH_RUN.get("trace") or [] if ARCH_RUN["busy"] else [],
                 partial=markdown.markdown(ARCH_RUN["partial"], extensions=["tables", "fenced_code"]) if ARCH_RUN["busy"] and ARCH_RUN["partial"] else "")
+
+
+def arch_refused():
+    """How many of his own steps were refused in the turn that is running, or in his latest reply until the next message."""
+    if ARCH_RUN["busy"]:
+        return ARCH_RUN.get("refused") or 0
+    chat = arch_state()["chat"]
+    return (chat[-1].get("refused") or 0) if chat and chat[-1].get("role") == "archmage" else 0
 
 
 # ------------------------------------------------------------------ the cast: one page per character
@@ -846,7 +1102,7 @@ E = html.escape
 def cast_client():
     """The cast as the browser needs it (assets/app.js): name, short label, the name of the portrait, color, by id."""
     return {cid: dict(name=c["name"], job=c.get("label", ""), img=c["portrait"], col=c.get("color", "#8d8c84"), plain=bool(c.get("plain")),
-                      gpt=c.get("family") == "chatgpt", does=c.get("job", "")) for cid, c in castlib.registry().items()}
+                      gpt=c.get("family") == "chatgpt", does=c.get("job", ""), kind=c.get("kind", "")) for cid, c in castlib.registry().items()}
 
 
 def cast_files(c):
@@ -902,6 +1158,9 @@ def cast_now():
     for w in work_file():
         if w.get("ended") is None and w.get("who") in out and not (w["who"] == "main" and w.get("name") == "Archmage"):
             out[w["who"]].append(dict(what=("waiting: " if w.get("status") == "waiting" else "") + w.get("name", "") + (": " + w["note"] if w.get("note") else ""), since=w.get("started") or 0))
+    for i in rules.load():
+        if i.get("status") == "waiting" and i.get("who") in out:
+            out[i["who"]].append(dict(what=f"waiting to start (rule: {i.get('because')})" + (f", not before {f_when(i['not_before'])}" if (i.get("not_before") or 0) > time.time() else ""), since=i.get("queued") or 0))
     if ARCH_RUN["busy"] and "main" in out:
         out["main"].insert(0, dict(what="answering in the chat" + (": " + ARCH_RUN["activity"] if ARCH_RUN["activity"] else ""), since=ARCH_RUN["since"]))
     if HERALD_RUN["busy"] and "herald" in out:
@@ -990,9 +1249,11 @@ def run_html(c, r):
     else:
         ask_h = f'<p class="run-a">{E(asked)}</p>' if asked else ""
     res = (E(r["result"]) if r.get("result") else "") + (f' <a href="{E(r["link"])}">Open the result</a>' if r.get("link") else "")
+    nb = r.get("blocked") or 0
+    tried = f'<p class="run-r small">{pill_raw("warn", "tried to do the work himself: " + str(nb) + (" time" if nb == 1 else " times"))} The Lab refused each of these steps.</p>' if nb else ""
     lesson = f"About the run of {f_when(r.get('started'))}" + (f' ("{" ".join(str(asked).split())[:70]}")' if asked and c["id"] != "owl" else "") + ": "
     return (f'<li class="run" data-run="{E(r.get("run") or "")}"><div class="run-h"><span class="num muted">{f_when(r.get("started"))}</span><b>{E(r.get("name") or "")}</b>{pill(r.get("status"))}'
-            f'<span class="muted small num run-n">{f_dur(r.get("seconds"))} · {tokens_of(r)}</span></div>{ask_h}{f"<p class=\'run-r small\'>{res}</p>" if res else ""}'
+            f'<span class="muted small num run-n">{f_dur(r.get("seconds"))} · {tokens_of(r)}</span></div>{ask_h}{f"<p class=\'run-r small\'>{res}</p>" if res else ""}{tried}'
             + verdict_html(r.get("verdict"), r.get("verdict_note"), lesson) + "</li>")
 
 
@@ -1040,7 +1301,9 @@ def settings_html(c):
     elif c.get("kind") == "main":
         o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="default" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="haiku"></datalist></label>')
         o.append("<label>Permission mode" + sel("permission_mode", s.get("permission_mode") or "auto", [("auto", "auto: an automatic check approves his steps"), ("acceptEdits", "acceptEdits: file edits pass, other steps that need approval are refused"), ("plan", "plan: he reads and plans, and changes nothing")]) + "</label>")
-        note = "Used from his next message in the chat. Leave the model empty for the default of Claude Code."
+        o.append(f'<label class="check"><input type="checkbox" name="may_work"{" checked" if s.get("may_work") else ""}> May do the work himself</label>')
+        note = ("Used from his next message in the chat. Leave the model empty for the default of Claude Code. When \u201cMay do the work himself\u201d is off, he can read files, start Hands and reviewers, "
+                "call the Writer and look at the state of git, and the Lab refuses any step of his own that changes a file or runs another command.")
     else:
         o.append("<label>Model" + sel("agent_model", agent_model(c), [("inherit", "inherit: the same as the session that starts it")] + [(m, m) for m in AGENT_MODELS[1:]]) + "</label>")
         note = f"This is the <code>model:</code> line of <code>{E(c['agent'])}</code>. It applies to sessions started afterwards; a session that is already running keeps what it read."
@@ -1210,6 +1473,8 @@ def cast_post(cid, act, q):
                 if q["permission_mode"] not in ARCH_MODES:
                     return dict(error="The permission mode is auto, acceptEdits or plan.")
                 new["permission_mode"] = q["permission_mode"]
+            if "may_work" in q:
+                new["may_work"] = bool(q["may_work"])
         elif "agent_model" in q:
             if q["agent_model"] not in AGENT_MODELS or not c.get("agent"):
                 return dict(error="The model is inherit, opus, sonnet or haiku.")
@@ -1231,9 +1496,636 @@ def cast_post(cid, act, q):
             return dict(error="This character is not started this way.")
         if not text:
             return dict(error="Say what to look at or what to do.")
-        err = arch_start(f"Send {c['name'][0].lower() + c['name'][1:]} (the subagent type \"{c['subagent']}\") on the task below, and tell me what comes back.\n\n{text[:6000]}")
+        err = arch_start(f"Send {c['name'][0].lower() + c['name'][1:]} (the subagent type \"{c['subagent']}\") on the task below, and tell me what comes back.\n\n{text[:6000]}", summon=cid)
         return dict(error=err + " Wait until he has finished, or stop him in his chat.") if err else dict(ok=True)
     return dict(error="No such action.")
+
+
+# ------------------------------------------------------------------ rule runs: reviewers the Lab starts by itself when a rule fires
+# A rule run is an entry of state/rules.json (tools/rules.py), put there by a tool: experiment.py does at `ready`, at a
+# launch and at `score`. The loop below starts each as a run of Claude Code of its own: `claude -p <request> --agent
+# <the reviewer's subagent type>`, in the top folder of the project, in the permission mode auto, without a turn of
+# the chat. The run is the reviewer itself, not the Archmage, so the guard is not used. Its environment says who
+# started it (LAB_SENT_BY=rule, LAB_BECAUSE=<the rule>, LAB_RULE_RUN=<id of the entry>): work.py, which the reviewer
+# calls, keeps these with the run, and the Lab shows the gold "§" with the name of the rule.
+# At most RULE_MAX run at once; the rest wait. A run that passes its time limit is stopped and recorded as "ran out of
+# time". The output of Claude Code goes to a file and the process is its own session, so a restart of the server
+# neither stops a running reviewer nor loses a waiting one: the loop takes both up again from the file.
+def child_env():
+    """The environment for a program the Lab starts (Claude Code for a turn or a rule run, the start command of an
+    experiment): the server's own without the variables of Claude Code, and without the server's own Python. The
+    server runs in a short-lived environment that `uv` puts first in PATH and removes when the server stops; a
+    reviewer or an experiment must find the Python it would find in a terminal, and keep it over a restart."""
+    mine = {os.path.realpath(sys.prefix)} | {os.path.realpath(p).split(os.sep + "lib" + os.sep)[0] for p in sys.path if os.sep + "lib" + os.sep in p and "site-packages" in p}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k not in ("UV_RUN_RECURSION_DEPTH", "LAB_RULE_STUB", "LAB_RULE_KEEP", "LAB_STREAM_DUMP")}
+    env["PATH"] = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep) if os.path.realpath(os.path.dirname(d.rstrip(os.sep))) not in mine)
+    if os.path.realpath(env.get("VIRTUAL_ENV") or os.sep) in mine:
+        env.pop("VIRTUAL_ENV", None); env.pop("VIRTUAL_ENV_PROMPT", None)
+    return env
+
+
+WORK_LOCK = threading.Lock()   # the list of background work, when several rule runs end together
+RULE_MAX = 3
+RULE_DIR = os.path.join(STATE, "rules")
+RULE_LIVE = {}   # id of an entry: the thread that follows it
+
+
+def pid_alive(pid, token=None):
+    """Is this process running? With a token, it must also carry the token in its environment (Linux), so that a
+    process id that was given to another program after a restart is not taken for ours."""
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, TypeError, ValueError):
+        return False
+    try:
+        if b" Z " in open(f"/proc/{int(pid)}/stat", "rb").read()[:400]:
+            return False   # ended and not yet collected
+        return token is None or token.encode() in open(f"/proc/{int(pid)}/environ", "rb").read()
+    except OSError:
+        return True
+
+
+def stop_group(pid):
+    """End a process we started as its own session, with everything it started: ask first, then insist."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(int(pid), sig)
+        except (OSError, TypeError, ValueError):
+            return
+        for _ in range(50):
+            if not pid_alive(pid):
+                return
+            time.sleep(0.1)
+
+
+def claude_usage(ev):
+    """(tokens in, tokens out) of a "result" event of Claude Code; the subagents of the run are counted in."""
+    mu, u = ev.get("modelUsage") or {}, ev.get("usage") or {}
+    if mu:
+        return (sum((m.get("inputTokens") or 0) + (m.get("cacheReadInputTokens") or 0) + (m.get("cacheCreationInputTokens") or 0) for m in mu.values()), sum(m.get("outputTokens") or 0 for m in mu.values()))
+    if u:
+        return (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0), u.get("output_tokens") or 0
+    return None, None
+
+
+def rule_output(path):
+    """What the file with the events of a rule run says: model, tokens in and out, cost, the last message, an error."""
+    out = dict(model=None, tokens_in=None, tokens_out=None, cost_usd=None, answer="", error=None)
+    for ln in read_text(path).splitlines():
+        try:
+            ev = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "system" and ev.get("subtype") == "init":
+            out["model"] = ev.get("model") or out["model"]
+        elif ev.get("type") == "result":
+            out["tokens_in"], out["tokens_out"] = claude_usage(ev)
+            out.update(cost_usd=ev.get("total_cost_usd"), answer=str(ev.get("result") or ""))
+            if ev.get("is_error"):
+                out["error"] = (out["answer"] or str(ev.get("subtype") or "ended with an error"))[:300]
+    return out
+
+
+def rule_cmd(item, c):
+    stub = os.environ.get("LAB_RULE_STUB")   # for testing the queue: a command that stands in for Claude Code
+    if stub:
+        return shlex.split(stub) + [item["who"], str(item.get("page") or ""), item["request"]]
+    cmd = ["claude", "-p", item["request"], "--agent", c["subagent"], "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"]
+    m = agent_model(c)   # the setting on the reviewer's page: the `model:` line of its definition
+    return cmd + (["--model", m] if m != "inherit" else [])
+
+
+def rule_follow(item, adopt=False):
+    """Start one rule run (or take up one that a server before this one started) and follow it to its end."""
+    rid, c = item["id"], castlib.registry().get(item["who"]) or {}
+    out, proc, err, timeout, pid = os.path.join(RULE_DIR, rid + ".jsonl"), None, None, False, item.get("pid")
+    try:
+        if not adopt:
+            if not c.get("subagent"):
+                err = "there is no such reviewer in cast.json"
+            elif not os.environ.get("LAB_RULE_STUB") and not shutil.which("claude"):
+                err = "Claude Code is not installed on this computer"
+            else:
+                os.makedirs(RULE_DIR, exist_ok=True)
+                env = {k: v for k, v in child_env().items() if k not in ("LAB_TURN", "LAB_SUMMON")}
+                env.update(LAB_SENT_BY="rule", LAB_BECAUSE=str(item.get("because") or ""), LAB_RULE_RUN=rid)
+                with open(out, "w") as fo, open(out + ".err", "w") as fe:
+                    proc = subprocess.Popen(rule_cmd(item, c), cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, start_new_session=True)
+                pid = proc.pid
+                rules.change(lambda items: [i.update(pid=pid) for i in items if i.get("id") == rid])
+        deadline = (item.get("started") or time.time()) + (item.get("limit_s") or 1200)
+        while err is None:
+            if not (proc.poll() is None if proc else pid_alive(pid, rid)):
+                break
+            if time.time() > deadline:
+                timeout = True
+                stop_group(pid)
+                break
+            time.sleep(1)
+        if proc:
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+    except Exception as e:  # noqa: BLE001
+        err = repr(e)[:300]
+    try:
+        rule_close(item, c, out, timeout, err)
+    finally:
+        RULE_LIVE.pop(rid, None)
+
+
+def rule_close(item, c, out, timeout, err):
+    """Write down how a rule run ended: its tokens and cost on the reviewer's own record of the run, a record of its
+    own when the reviewer wrote none, and the end in the queue."""
+    import work as worklib   # the list of background work (tools/work.py)
+    rid, who, now, got = item["id"], item["who"], time.time(), rule_output(out)
+    err = err or got["error"]
+    limit = f_dur(item.get("limit_s") or 0)
+    why = f"ran out of time: stopped after {limit}, the limit of a rule run" if timeout else (f"did not finish: {err}" if err else None)
+    use = {k: got[k] for k in ("model", "tokens_in", "tokens_out", "cost_usd") if got[k] is not None}
+    rec = next((r for r in reversed(castlib.log_read(who)) if r.get("rule_run") == rid), None) if re.fullmatch(r"[a-z]+", who or "") else None
+    status = "ran out of time" if timeout else "failed"
+    if rec and rec.get("ended"):
+        status = rec.get("status") or "done"
+        castlib.log_change(who, rec["run"], lambda old: dict(old, **use))
+    elif rec:   # it opened its entry and did not close it
+        why = why or "ended without closing its entry, so no ruling was given"
+        castlib.log_change(who, rec["run"], lambda old: castlib.record(**dict(old, **use, ended=now, seconds=None, status=status, result=why)))
+        with WORK_LOCK:
+            items = worklib.load()
+            for w in items:
+                if w.get("run") == rec["run"] and w.get("ended") is None:
+                    w.update(ended=now, status="failed", note=why)
+            worklib.save(items)
+    elif re.fullmatch(r"[a-z]+", who or "") and c:
+        why = why or "ended without reporting into the Lab, so no ruling was given"
+        castlib.log_put(castlib.record(run=castlib.new_run(), who=who, name=(c.get("label") or who).capitalize(), asked=item.get("request"), started=item.get("started"), ended=now,
+                                       status=status, result=why, sent_by="rule", because=item.get("because"), page=item.get("page"), rule_run=rid, **use))
+        subprocess.run([sys.executable, WORK_TOOL, "fail", f"{c['name']}: {item.get('because')}", "--who", who, "--no-log", "--sent-by", "rule", "--because", str(item.get("because") or ""),
+                        "--note", why] + (["--page", item["page"]] if item.get("page") else []), capture_output=True)
+    tail = read_text(out + ".err").strip().splitlines()[-1:] if status != "done" else []
+    rules.change(lambda items: [i.update(status=status, ended=now, note=why, error=(tail[0][:300] if tail else None), **use) for i in items if i.get("id") == rid])
+    for f in (out, out + ".err"):
+        if os.path.exists(f) and not os.environ.get("LAB_RULE_KEEP"):
+            os.remove(f)
+
+
+def rules_tick():
+    """Start what may start, and take up again what a server before this one left running."""
+    open(rules.ALIVE, "w").close()
+    now, items = time.time(), rules.load()
+    running = [i for i in items if i.get("status") == "running"]
+    due = [i for i in items if i.get("status") == "waiting" and (i.get("not_before") or 0) <= now]
+    lost = [i for i in running if i["id"] not in RULE_LIVE]
+    if not lost and not (due and len(running) < RULE_MAX):
+        return
+    start, adopt = [], []
+
+    def pick(items):
+        n = sum(1 for i in items if i.get("status") == "running")
+        for i in items:
+            if i.get("status") == "running" and i["id"] not in RULE_LIVE:
+                if i.get("pid"):
+                    adopt.append(dict(i))
+                else:   # the server stopped between taking the entry and starting it
+                    i.update(status="waiting", started=None); n -= 1
+        for i in sorted(items, key=lambda i: i.get("queued") or 0):
+            if i.get("status") == "waiting" and (i.get("not_before") or 0) <= now and n < RULE_MAX:
+                i.update(status="running", started=now); n += 1; start.append(dict(i))
+    rules.change(pick)
+    for i, ad in [(i, False) for i in start] + [(i, True) for i in adopt]:
+        if i["id"] not in RULE_LIVE:
+            t = threading.Thread(target=rule_follow, args=(i, ad), daemon=True)
+            RULE_LIVE[i["id"]] = t
+            t.start()
+
+
+def rules_view():
+    """The queue for the browser: what waits and what runs, and what ended today."""
+    today = time.strftime("%Y-%m-%d")
+    keep = ("id", "who", "because", "page", "status", "queued", "not_before", "started", "ended", "note")
+    return [{k: i.get(k) for k in keep} for i in rules.load() if i.get("status") in ("waiting", "running") or time.strftime("%Y-%m-%d", time.localtime(i.get("ended") or 0)) == today]
+
+
+def rules_loop():
+    k = 0
+    while True:
+        for step in (rules_tick, exp_tick) + ((exp_returns,) if k % 3 == 0 else ()):
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001
+                print(f"rules: {step.__name__}: {e!r}", flush=True)
+        k += 1
+        time.sleep(2)
+
+
+# ------------------------------------------------------------------ experiments: the Lab starts a stored command, and passes on a "return"
+EXP_LOCK = threading.Lock()
+EXP_PROCS = {}   # folder name: the start command this server started and still follows
+RULE_RETURN = "a reviewer returned a run"
+
+
+def news_add(where, text):
+    """One piece of news from the Lab itself; the Herald judges it like the news from the machines."""
+    now = time.time()
+    with LOCK:
+        castlib.write_atomic(NEWS_FILE, json.dumps((news_today() + [dict(name="News", kind="news", who="herald", where=where, status="done", started=now, ended=now, say=text)])[-40:], indent=1))
+
+
+def lab_launch(name):
+    """Start the command stored for this experiment if nothing is missing for a launch. The command is the one that
+    `experiment.py ready` (or `relaunch`) stored in state/experiments.json, run exactly as stored, from the top of the
+    project: one word through `bash -c`, several words as they are. Nothing of a web request reaches this function
+    but the folder name. Returns True when it started the command."""
+    with EXP_LOCK:
+        st = experiment.status(name)
+        argv = (st["ready"] or {}).get("argv")
+        if not st["exists"] or not st["pending"] or not argv or not all(isinstance(x, str) for x in argv) or name in EXP_PROCS:
+            return False
+        rec = experiment.load().get(name) or {}
+        if experiment.missing(st)[0] or (rec.get("launch") and not rec.get("ended")):
+            return False
+        os.makedirs(experiment.state_dir(name), exist_ok=True)
+        log = open(experiment.run_log(name), "ab")
+        log.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')} the Lab starts: {st['command']}\n".encode()); log.flush()
+        experiment.launch_record(name, st, by="lab")
+        env = {k: v for k, v in child_env().items() if k not in ("LAB_SENT_BY", "LAB_BECAUSE", "LAB_TURN", "LAB_SUMMON", "LAB_RULE_RUN")}
+        try:
+            proc = subprocess.Popen(argv if len(argv) > 1 else ["bash", "-c", argv[0]], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as e:
+            log.write(f"# the command could not be started: {e!r}\n".encode()); log.close()
+            exp_exited(name, 127)
+            return False
+        finally:
+            if not log.closed:
+                log.close()
+        EXP_PROCS[name] = proc
+
+        def pid(d):
+            d[name]["launch"]["pid"] = proc.pid
+        experiment.change(pid)
+    threading.Thread(target=lambda: exp_exited(name, proc.wait()), daemon=True).start()
+    return True
+
+
+def exp_exited(name, code):
+    """The start command has ended. For a job on another machine that says little; when the page was declared ready
+    with --until-exit, it is the end of the run. A code other than 0 waits for the Archmage's attention."""
+    now = time.time()
+    EXP_PROCS.pop(name, None)
+
+    def put(d):
+        rec = d.get(name) or {}
+        ln = rec.get("launch") or {}
+        if not ln or ln.get("exit_t"):
+            return None
+        ln.update(exit=code, exit_t=now)
+        if (rec.get("ready") or {}).get("until_exit") and not rec.get("ended"):
+            rec["ended"] = now
+        return dict(ln, ended=rec.get("ended"))
+    ln = experiment.change(put)
+    if not ln:
+        return
+    took = f_dur(now - ln["t"])
+    news_add(ln.get("where") or "local", f"The start command of the experiment {name} ended after {took}" + (f" with code {code}." if code is not None else "; the Lab was not running then, so its code is not known.")
+             + (" The run is recorded as ended." if ln.get("ended") else ""))
+    if code not in (0, None):
+        last = " ".join(read_text(experiment.run_log(name))[-600:].splitlines()[-3:])
+        experiment.item_wait(experiment.item_name(name, "Start command"), "main", f"experiments/{name}/index.md", "the start command of an experiment failed",
+                             f"For the Archmage: the start command of {name} ended with code {code} after {took}. The last lines of its output: {last}")
+
+
+def exp_tick():
+    for name, rec in experiment.load().items():
+        if not isinstance(rec, dict):
+            continue
+        rd, ln = rec.get("ready"), rec.get("launch")
+        if isinstance(rd, dict) and rd.get("argv") and not rd.get("done"):
+            lab_launch(name)
+        if isinstance(ln, dict) and ln.get("by") == "lab" and ln.get("pid") and not ln.get("exit_t") and name not in EXP_PROCS and not pid_alive(ln["pid"]):
+            exp_exited(name, None)   # started by a server before this one, and gone
+
+
+def exp_returns():
+    """A "return" of the Clockwright or the Vaultwarden on a running experiment is a message, and stops nothing. For
+    a run expected to take under an hour it goes to the Archmage, as a turn of his chat that the Lab starts; for a
+    longer one, or one whose length was not given, it waits for the owner."""
+    reg = castlib.registry()
+    for name, rec in experiment.load().items():
+        ln = rec.get("launch") if isinstance(rec, dict) else None
+        if not isinstance(ln, dict) or rec.get("scored") or (rec.get("ended") and time.time() - rec["ended"] > 3600):
+            continue
+        page, seen = f"experiments/{name}/index.md", {x.get("run") for x in rec.get("returns") or []}
+        for who in ("speed", "resources"):
+            for r in castlib.log_read(who):
+                if r.get("page") != page or r.get("ruling") != "return" or not r.get("ended") or r["ended"] < ln["t"] or r.get("run") in seen:
+                    continue
+                who_name = (reg.get(who) or {}).get("name") or who
+                save, mins = r.get("saving_min"), ln.get("minutes")
+                save_w = f"about {save:g} min" if save is not None else "not given as a number; see the reason"
+                report = "time.md" if who == "speed" else "resources.md"
+                if rec.get("ended") and rec["ended"] <= r["ended"]:
+                    action = "ended"   # the run was over when the ruling came: the reason stands on the page for the next run
+                elif mins is not None and mins < 60:
+                    cmd = ln.get("command") or "started by hand"
+                    err = arch_start(f"The Lab started this turn by a rule; the owner did not write it.\n\n{who_name} returns the running experiment {name} ({LABREL}/pages/{page}).\n\n"
+                                     f"Reason: {r.get('reason') or 'none given'}\n\nEstimated saving: {save_w}.\n\n"
+                                     f"The run was launched at {f_when(ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") + f" and is expected to take {mins:g} min, so the decision is yours. "
+                                     f"Start command: {cmd}. The report is {LABREL}/pages/experiments/{name}/{report}, if it is written.\n\n"
+                                     f"No reviewer and no rule stops a job. If you agree, send a Hand to stop the job, make the fix, and launch it again with "
+                                     f"`python3 {LABREL}/tools/experiment.py relaunch {name}` (the bars and the approval stay). If you do not agree, say why in one sentence.", rule=RULE_RETURN)
+                    if err:
+                        continue   # he is in a turn: the next look tries again
+                    action = "archmage"
+                else:
+                    action = "owner"
+                    experiment.item_wait(experiment.item_name(name, "Returned"), who, page, RULE_RETURN,
+                                         f"Needs you: {who_name} returns the running experiment {name}. {r.get('reason') or ''} Estimated saving: {save_w}. The run is "
+                                         + (f"expected to take {mins:g} min" if mins is not None else "of a length that was not given") + ", so stopping it and launching it again is your decision.")
+
+                def put(d, r=r, action=action):
+                    d[name].setdefault("returns", []).append(dict(run=r.get("run"), who=who, t=time.time(), action=action))
+                experiment.change(put)
+                seen.add(r.get("run"))
+
+
+# ------------------------------------------------------------------ experiments: the header of an experiment page
+RULING_CLS = {"fine": "good", "may launch": "good", "flag": "warn", "not yet": "warn", "return": "bad"}
+REPORTS = {("speed", "running"): ("time.md", "Report on time"), ("resources", "running"): ("resources.md", "Report on resources"),
+           ("referee", "after"): ("protocol.md", "Report"), ("audit", "after"): ("audit.md", "Report")}
+
+
+def origin_html(r):
+    """Who started a run and why, in words."""
+    by, why = r.get("sent_by"), E(str(r.get("because") or ""))
+    if by == "rule":
+        return f"rule: <b>{why or 'not named'}</b>"
+    if by == "archmage":
+        return "sent by the Archmage" + (f": {why}" if why else "")
+    if by == "you":
+        return "you asked for it"
+    return ""
+
+
+def exp_time(t):
+    return f_when(t)
+
+
+def exp_running():
+    """The experiments recorded as running, with the time each is expected to end (for "next ends" in the bar): the
+    Clockwright's estimate when he has recorded one for this run, else the length given at the launch."""
+    out = []
+    for name, rec in experiment.load().items():
+        ln = rec.get("launch") if isinstance(rec, dict) else None
+        if ln and not rec.get("ended"):
+            est = rec.get("estimate") or {}
+            ends = est["ends"] if est.get("ends") and (est.get("t") or 0) >= ln["t"] else ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None
+            out.append(dict(name=name, page=f"/experiments/{name}/index.md", started=ln.get("t"), where=ln.get("where"), ends=ends, estimated=bool(est.get("ends") and (est.get("t") or 0) >= ln["t"])))
+    return out
+
+
+def flag_html(f, pending):
+    """One flag that applies to the page, as a box: what it is, how it was found, what it would save, and how it stands."""
+    if f.get("state") == "fixed":
+        cls, word = "", pill_raw("good", "fixed") + (" " + E(f.get("reason") or ""))
+    elif f.get("put_off_here"):
+        cls, word = "", pill_raw("warn", "not now") + " " + E(f["put_off_here"].get("reason") or "")
+    elif f["blocks"]:
+        cls, word = " hold", pill_raw("bad", "holds the launch" if pending else "was open at the launch")
+    else:
+        cls, word = "", pill_raw("warn", "open") + " under 10 minutes, so it does not hold the launch"
+    return (f'<div class="exp-flag{cls}"><div><b>Flag <a href="{E(cards.page_url(f["family"]))}">{E(f["id"])}</a></b> {word}</div><div>{E(f.get("what") or "")}</div>'
+            f'<div class="muted">Found {"in the code" if f.get("how") == "code" else "by a model that read the script"}: {E(f.get("why") or "")}. It would save about {f["saving"]:.0f} min on this run.</div></div>')
+
+
+def exp_header(name):
+    """What the server puts at the top of an experiment page: the state of the experiment as a row of steps, the stored
+    start command, the flags that apply, what the owner has to approve, a returned run, and its reviews as cards."""
+    st, reg = experiment.status(name), castlib.registry()
+    ln, j, seen, rd, pending = st["launch"], st["judge"], st["seen"], st["ready"] or {}, st["pending"]
+    steps, notes = [], []   # a note: (class, html)
+    step = lambda label, cls="", title="": steps.append(f'<span class="{cls}"' + (f' title="{E(title)}"' if title else "") + f">{label}</span>")  # noqa: E731
+    step("bars written", "on" if st["bars"] else "")
+    if (ln and ln.get("judge") and not pending) or st["judge_ok"]:
+        step("Judge: may launch", "on")
+    elif j and j["ruling"] == "not yet" and (pending or not ln):
+        step("Judge: not yet", "warn", j.get("reason") or "")
+    elif st["stale"]:
+        step("Judge: may launch", "warn", "The ruling was given on an older text of the Bars or the Setup."); notes.append(("warn", "The Bars or the Setup section changed after the Judge ruled, so a new ruling is needed."))
+    else:
+        step("Judge: may launch")
+    was = seen if pending else (ln or {}).get("seen") or seen
+    if was:
+        step("seen by you" + ("" if was.get("own") else f' <small>same as <a href="/experiments/{E(was["of"])}/index.md">{E(was["of"])}</a></small>'), "on", "Approved " + exp_time(was.get("t")))
+    else:
+        step("seen by you", "warn" if st["needs_approval"] else "")
+    live = bool(ln and not st["ended"] and not pending)
+    if live:
+        step("running", "now")
+    else:
+        step("running" if not ln or pending else "ran", "on" if ln and not pending else "")
+    step("scored", "on" if st["scored"] or st["scored_on_page"] else "")
+    aud = st["audit"]
+    step("audited" if not aud or aud["ruling"] == "fine" else "audited: problems found", ("on" if aud["ruling"] == "fine" else "warn") if aud else "warn" if st["scored"] else "",
+         "" if aud or not st["scored"] else "Scored, and the Tracker has not ruled yet.")
+    if st["bars"] and not ln and not st["older"]:
+        if not st["setup"]:
+            notes.append(("warn", "The page has no Setup section; a launch needs one."))
+        elif st["setup_lacks"]:
+            notes.append(("warn", E("The Setup section does not name: " + ", ".join(st["setup_lacks"]) + ".")))
+    if st["command"]:
+        by_lab = bool(ln and ln.get("by") == "lab" and not pending)
+        notes.append(("cmd", ("Start command, started by the Lab: " if by_lab else "Start command, stored: ") + f"<code>{E(st['command'])}</code>"
+                      + (" The Lab starts it when nothing is missing." if pending else "") + (" It was not shown to you, because this page repeats an approved one." if pending and seen and not seen.get("own") else "")))
+    elif pending:
+        notes.append(("", "Declared ready without a start command: the run is started by hand."))
+    if pending:
+        miss = [m for m in experiment.missing(st)[0] if not m.startswith("the open flag")]
+        if miss:
+            notes.append(("warn" if ln else "", "A launch waits for: " + E("; ".join(m.split(";  python3")[0] for m in miss)) + "."))
+    if st["request"]:
+        notes.append(("warn", pill_raw("warn", "asks for more than the card says") + " " + E("; ".join(st["request"]) + ".") + (f' <a href="{E(cards.page_url(st["family"]))}">The card</a>.' if st["family"] else "") + " This does not hold the launch."))
+    if rd and st["reading"] and st["reading"].startswith(("left out", "the reading check")):
+        notes.append(("warn", E("Looking for flags by reading the script: " + st["reading"] + ". Flags were looked for in the code only.")))
+    if ln:
+        end = ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None
+        est = st["estimate"] if st["estimate"] and st["estimate"].get("t", 0) >= ln["t"] else None
+        t = f"Launched {exp_time(ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") + (f", job {ln['job']}" if ln.get("job") else "")
+        if st["ended"]:
+            t += f"; ended {exp_time(st['ended'])}, after {f_dur(st['ended'] - ln['t'])}" + (f" (expected {f_dur(ln['minutes'] * 60)})" if ln.get("minutes") else "") + (f"; {st['stopped']}" if st.get("stopped") else "")
+        elif end:
+            t += f"; expected to take {f_dur(ln['minutes'] * 60)}, until about {exp_time(end)}"
+        t = E(t)
+        if est and not st["ended"]:
+            who = (reg.get(est.get("by")) or {}).get("name")
+            t += f"; <b>{E(who) if who else 'the estimate'}{' estimates' if who else ''} the end at {exp_time(est['ends'])}</b>"
+        t += "." + (f" Scored {exp_time(st['scored'])}." if st["scored"] else "") + (f" It is a {E(ln['note'])}." if ln.get("note") else "")
+        if ln.get("exit_t") and not (st["ended"] and abs(st["ended"] - ln["exit_t"]) < 2):
+            t += f" The start command ended {exp_time(ln['exit_t'])}" + (f" with code {ln['exit']}" if ln.get("exit") is not None else "") + "."
+        notes.append(("", t))
+        if ln.get("forced"):
+            notes.append(("warn", pill_raw("warn", "launched without approval") + " " + E(f"Reason given: {ln['forced']}. Missing at the launch: {'; '.join(ln.get('missing') or [])}.")))
+        if st["bars_changed"] and not pending:
+            notes.append(("warn", "The Bars section is not the text this run was launched on."))
+    if st["scored"] and not st["audit"]:
+        notes.append(("", pill_raw("mid", "not yet audited") + " The Tracker has not ruled since the scoring; links to this page carry the same mark."))
+    elif st["audit"] and st["audit"]["ruling"] != "fine":
+        notes.append(("warn", pill_raw("warn", "audit found problems") + " " + E(st["audit"].get("reason") or "")))
+    if st["family"]:
+        notes.append(("", f'Family of similar scripts: <a href="{E(cards.page_url(st["family"]))}">{E(st["family"])}</a>.'))
+    if st["older"]:
+        notes.append(("", "This page is older than the reviews: no launch and no review was recorded for it."))
+    notes_h = "".join(f'<p class="exp-note {cls}">{t}</p>' for cls, t in notes)
+    flags_h = "".join(flag_html(f, pending) for f in st["flags"] if pending or f["blocks"] or f.get("put_off_here"))
+    back = ""
+    for r in st["returned"]:
+        c = reg.get(r["who"]) or {}
+        act = next((x.get("action") for x in reversed((experiment.load().get(name) or {}).get("returns") or []) if x.get("run") == r.get("run")), None)
+        what = {"archmage": "The Archmage was told and decides; no job was stopped by this.", "owner": "It waits for you: the run is long, so stopping it is your decision.",
+                "ended": "The run had ended by then; the reason stands for the next run."}.get(act, "The Lab is passing it on.")
+        back += (f'<div class="exp-back"><h3>Returned by {E(c.get("name") or r["who"])}</h3><p>{E(r.get("reason") or "")}</p>'
+                 + (f'<p>Estimated saving: about {r["saving_min"]:g} min.</p>' if r.get("saving_min") is not None else "") + f'<p class="muted small">{what}</p></div>')
+    ask = ""
+    if st["needs_approval"]:
+        md = lambda t: markdown.markdown(t, extensions=["tables", "fenced_code"])  # noqa: E731
+        if st["differs"] is None:
+            shown = ('<p>This is a new experiment, and you have not seen its bars. A launch waits for you.</p><h4>Bars</h4><div class="exp-shown">' + md(st["bars_text"]) + "</div>"
+                     + '<h4>Setup</h4><div class="exp-shown">' + (md(st["setup_text"]) if st["setup"] else '<p class="muted">The page has no Setup section yet.</p>') + "</div>")
+        else:
+            ls = st["last_seen"]
+            lead = ("The start command changed since you approved this page" if st["cmd_changed"] else
+                    f'It repeats <a href="/experiments/{E(ls["of"])}/index.md">{E(ls["of"])}</a>, which you approved on {E(experiment.day(ls["t"]))}, with these changes'
+                    if ls["of"] != name else f"The bars or the setup changed since you approved them on {E(experiment.day(ls['t']))}")
+            shown = f'<p>{lead}. Old value, then new value:</p><ul class="exp-diff">' + "".join(f"<li>{E(x)}</li>" for x in st["differs"]) + "</ul>"
+        if pending and st["command"]:
+            shown += (f'<h4>Start command</h4><pre class="exp-cmd">{E(st["command"])}</pre><p class="small">Pressing the button lets the Lab run this command, exactly as written, from the top of the project. '
+                      "It starts once the Judge has ruled “may launch” and no open flag holds it; if that is already so, it starts at once.</p>")
+        ask = (f'<div class="exp-ask"><h3>Needs your approval</h3>{shown}<div class="cform-f"><button type="button" id="exp-approve" data-name="{E(name)}" data-bars="{E(st["marks"]["bars_hash"] or "")}" '
+               f'data-setup="{E(st["marks"]["setup_hash"] or "")}">{"I have seen these: start it" if pending and st["command"] else "I have seen these: it may launch"}</button><span class="form-msg muted small"></span></div>'
+               '<p class="muted small">Your approval holds for the Bars and the Setup sections as they are now; a change to either needs a new one. The Judge rules separately.</p></div>')
+    cards_h = []
+    for who, moment, words in experiment.EXPECTED:
+        c = reg.get(who)
+        if not c:
+            continue
+        mine = [r for r in st["reviews"] if r.get("who") == who]
+        if who == "referee":
+            before = lambda r: r.get("ruling") in experiment.BEFORE or (not r.get("ruling") and (r.get("because") == experiment.RULE_BEFORE or not (ln and (r.get("started") or 0) >= ln["t"])))  # noqa: E731
+            mine = [r for r in mine if before(r) == (moment == "before")]
+        elif ln:   # of this run
+            mine = [r for r in mine if (r.get("started") or 0) >= ln["t"] - 5] or ([] if moment == "running" else mine)
+        r = mine[-1] if mine else None
+        rep = REPORTS.get((who, moment))
+        rep_h = f'<div class="small"><a href="/experiments/{E(name)}/{rep[0]}">{rep[1]}</a></div>' if rep and os.path.exists(os.path.join(PAGES, "experiments", name, rep[0])) else ""
+        waits = next((i for i in rules.load() if i.get("status") == "waiting" and i.get("who") == who and i.get("page") == st["page"]), None) if r is None or r.get("ended") else None
+        if waits and (r is None or (r.get("ended") or 0) < (waits.get("queued") or 0)):
+            late = (waits.get("not_before") or 0) > time.time()
+            body = (f'<div class="v">{pill_raw("mid", "queued")} ' + (f"starts about {exp_time(waits['not_before'])}" if late else "waits for a free place") + f'</div><div class="why">{E(words)} · rule: <b>{E(waits.get("because") or "")}</b></div>')
+        elif r is None:
+            body = f'<div class="v">not yet</div><div class="why">{E(words)}</div>'
+        else:
+            if not r.get("ended"):
+                v = pill_raw("mid", "reading") + f" since {exp_time(r.get('started'))}"
+            elif r.get("ruling"):
+                v = pill_raw(RULING_CLS.get(r["ruling"], "mid"), r["ruling"]) + (" " + pill_raw("warn", "for an older text") if st["stale"] and moment == "before" and r is j and not ln else "")
+            else:
+                v = pill(r.get("status")) + (" no ruling was given" if r.get("status") == "done" else "")
+            o = origin_html(r)
+            link = str(r.get("link") or "")
+            body = (f'<div class="v">{v}</div><div class="why">{E(words)}{" · " + o if o else ""}</div>' + (f'<div class="muted">{E(r["reason"])}</div>' if r.get("reason") else "")
+                    + (f'<div class="small"><a href="{E(link)}">Read the report</a></div>' if link.startswith("/") and not (rep and rep_h and link.endswith("/" + rep[0])) else ""))
+        cards_h.append(f'<div class="rev{" dim" if r is None and not waits else ""}">{pic(c["portrait"], 36, "alt=\"\"")}<div><b><a href="/cast/{who}">{E(c["name"])}</a></b>{body}{rep_h}</div></div>')
+    return (f'<section class="exp-head" data-exp="{E(name)}"><div class="state">' + "<i>›</i>".join(steps) + f"</div>{notes_h}{flags_h}{back}{ask}"
+            + (f'<div class="reviews">{"".join(cards_h)}</div>' if cards_h else "") + "</section>")
+
+
+def exp_page(rel, body):
+    """The rendered page of an experiment with its header, placed under the title."""
+    name = experiment.name_of(rel.replace(os.sep, "/"))
+    if not name:
+        return body
+    head = exp_header(name)
+    return body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
+
+
+# ------------------------------------------------------------------ cards, and the audit mark after a link to an experiment
+A_TAG = re.compile(r'<a\b[^>]*?\bhref="([^"#?]+)[^"]*"[^>]*>.*?</a>', re.S)
+EXP_LINK = re.compile(r"experiments/([^/]+)(?:/(?:index\.md)?)?")
+AUDIT_MARK = {"ok": '<span class="aud ok" title="Audited by the Tracker: every number and statement was traced.">✓</span>',
+              "none": '<span class="aud none" title="Scored, and the Tracker has not audited it yet.">not yet audited</span>',
+              "bad": '<span class="aud bad" title="The Tracker ruled flag or return on this page.">audit found problems</span>'}
+
+
+def audit_links(rel, body):
+    """After each link of a page that leads to an experiment page, a small mark of where its audit stands. An
+    experiment that was scored before the record of runs existed gets none."""
+    marks = experiment.audit_marks()
+    if not marks:
+        return body
+    here = os.path.dirname(rel.replace(os.sep, "/"))
+
+    def fix(m):
+        href = urllib.parse.unquote(m.group(1))
+        if re.match(r"[a-z]+:", href):
+            return m.group(0)
+        target = href.lstrip("/") if href.startswith("/") else os.path.normpath(os.path.join(here, href)).replace(os.sep, "/")
+        x = EXP_LINK.fullmatch(target)
+        if not x or x.group(1) not in marks or target.rstrip("/").removesuffix("/index.md") == here:
+            return m.group(0)
+        return m.group(0) + AUDIT_MARK[marks[x.group(1)]]
+    return A_TAG.sub(fix, body)
+
+
+def card_page(rel, body):
+    """A card with the tables the Lab adds under its text: the flags of the family, what its runs need, and its runs."""
+    m = re.fullmatch(r"cards/([a-z0-9][a-z0-9_-]*)\.md", rel.replace(os.sep, "/"))
+    if not m or m.group(1) not in cards.families():
+        return body
+    fam = m.group(1); d = cards.load(fam)
+    o = ["<h2>Flags</h2>"]
+    if d["flags"]:
+        o.append('<table class="card-t"><tr><th>Flag</th><th>State</th><th>What, and where it was seen</th><th>How to recognize it elsewhere</th><th>Saves per run</th></tr>')
+        for f in sorted(d["flags"], key=lambda f: (f.get("state") == "fixed", -(f.get("saving_min") or 0))):
+            state = pill_raw({"open": "warn", "fixed": "good"}.get(f.get("state"), "mid"), f.get("state") or "open") + (f'<div class="muted small">{E(f["reason"])}</div>' if f.get("reason") else "")
+            where = (f'<div class="muted small"><code>{E(f["file"])}{"::" + E(f["function"]) if f.get("function") else ""}</code></div>' if f.get("file") else "")
+            who = (castlib.registry().get(f.get("by")) or {}).get("name")
+            o.append(f'<tr><td class="mono">{E(f["id"])}</td><td>{state}</td><td>{E(f.get("what") or "")}<div class="muted small">Seen: {E(f.get("seen") or "")}{" · " + E(who) if who else ""}</div>{where}</td>'
+                     f'<td>{E(f.get("recognize") or "")}</td><td class="num">{f.get("saving_min") or 0:g} min{f" ({f["share"]:.0%} of a run)" if f.get("share") else ""}</td></tr>')
+        o.append("</table>")
+    else:
+        o.append('<p class="muted">No flags have been recorded for this family.</p>')
+    n = d["needs"]
+    o.append("<h2>What the runs need</h2>" + (f"<p>Ask for this next time: <b>{E(cards.needs_words(n))}</b>." + (f" {E(n['note'])}" if n.get("note") else "")
+                                                + f' <span class="muted small">Recorded {f_when(n.get("t"))}{" by " + E((castlib.registry().get(n.get("by")) or {}).get("name") or "") if n.get("by") else ""}. '
+                                                "A request above about twice this is shown on the experiment page.</span></p>" if cards.needs_words(n) else '<p class="muted">Not recorded yet.</p>'))
+    runs = []
+    for name, rec in experiment.load().items():
+        if isinstance(rec, dict) and (rec.get("family") or (rec.get("ready") or {}).get("family")) == fam:
+            for r in (rec.get("history") or []) + [rec]:
+                if r.get("launch"):
+                    runs.append((r["launch"]["t"], name, r))
+    o.append("<h2>Runs</h2>")
+    if runs:
+        o.append('<table class="card-t"><tr><th>Launched</th><th>Experiment</th><th>Machine</th><th>Expected</th><th>Took</th></tr>')
+        for t, name, r in sorted(runs, key=lambda x: -x[0]):
+            ln = r["launch"]
+            took = f_dur(r["ended"] - t) + (" (stopped)" if r.get("stopped") else "") if r.get("ended") else "running"
+            o.append(f'<tr><td class="num">{f_when(t)}</td><td><a href="/experiments/{E(name)}/index.md">{E(name)}</a></td><td>{E(ln.get("where") or "–")}</td>'
+                     f'<td class="num">{f_dur(ln["minutes"] * 60) if ln.get("minutes") else "–"}</td><td class="num">{took}</td></tr>')
+        o.append("</table>")
+    else:
+        o.append('<p class="muted">No run of this family has been recorded.</p>')
+    if d["scripts"]:
+        o.append('<p class="muted small">Scripts of the family: ' + ", ".join(f"<code>{E(x)}</code>" for x in d["scripts"]) + ".</p>")
+    return body + '<section class="card-auto">' + "".join(o) + "</section>"
+
+
+def page_extras(rel, body):
+    """What the server adds to a rendered page: the header of an experiment, the tables of a card, the audit marks."""
+    return audit_links(rel, card_page(rel, exp_page(rel, body)))
 
 
 class H(BaseHTTPRequestHandler):
@@ -1262,10 +2154,20 @@ class H(BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlparse(self.path).path
         m = re.fullmatch(r"/api/cast/([a-z]+)/([a-z]+)", path)
-        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop") and not m:
+        x = re.fullmatch(r"/api/experiment/([A-Za-z0-9][A-Za-z0-9_-]*)/approve", path)
+        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop") and not m and not x:
             return self.send("not found", code=404)
         try:
             q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+            if x:   # the owner has seen the bars and the setup of this page as they were shown, and lets it start
+                q = q if isinstance(q, dict) else {}
+                err = experiment.approve(x.group(1), dict(bars_hash=q.get("bars_hash") or None, setup_hash=q.get("setup_hash") or None))
+                if not err:   # the command stored by `experiment.py ready`, never anything of this request, starts if nothing else is missing
+                    try:
+                        lab_launch(x.group(1))
+                    except Exception:  # noqa: BLE001  the next look at the experiments tries again
+                        pass
+                return self.send(json.dumps(dict(error=err) if err else dict(ok=True)), "application/json")
             if m:
                 return self.send(json.dumps(cast_post(m.group(1), m.group(2), q if isinstance(q, dict) else {})), "application/json")
             if path == "/api/archmage":
@@ -1309,7 +2211,7 @@ class H(BaseHTTPRequestHandler):
                 if "refresh" in qs:
                     poll_once()
                 with LOCK:
-                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_today(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"]), cast_now=cast_now(), now=time.time())), "application/json")
+                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_today(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], refused=arch_refused()), experiments=exp_running(), rules=rules_view(), cast_now=cast_now(), now=time.time())), "application/json")
             if path == "/api/archmage":
                 return self.send(json.dumps(arch_view()), "application/json")
             if path == "/machines":
@@ -1346,7 +2248,7 @@ class H(BaseHTTPRequestHandler):
                 rel = os.path.join(rel, "index.md"); full = os.path.join(PAGES, rel)
             if rel.endswith(".md") and os.path.exists(full):
                 body, toc, title = render_md(rel)
-                return self.send(shell(title, "/" + rel, f'<article class="prose">{body}</article>', toc))
+                return self.send(shell(title, "/" + rel, f'<article class="prose">{page_extras(rel, body)}</article>', toc))
             if os.path.isfile(full):
                 return self.send(open(full, "rb").read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
             return self.send(shell("Not found", "", "<h1>Not found</h1><p>No such page.</p>"), code=404)
@@ -1375,6 +2277,7 @@ def check():
     for rel in sorted(all_pages()):
         try:
             body, _, _ = render_md(rel)
+            page_extras(rel, body)   # the header of an experiment page, the tables of a card and the audit marks must render too
         except Exception as e:  # noqa: BLE001
             print(f"FAIL {rel}: {e!r}"); bad += 1; continue
         for href in re.findall(r'href="([^"#]+)(?:#[^"]*)?"', body):
@@ -1385,6 +2288,11 @@ def check():
         for src in re.findall(r'<img\b[^>]*?\bsrc="([^"#?]+)"', body):
             if not re.match(r"[a-z]+:", src) and not src.startswith("/") and not link_ok(rel, src):
                 print(f"MISSING PICTURE in {rel}: {src}"); bad += 1
+    for name, rec in sorted(experiment.load().items()):   # noticed, not counted: a run that ended without the two reports
+        if isinstance(rec, dict) and rec.get("launch") and rec.get("ended"):
+            for f, who in (("time.md", "the Clockwright's report on time"), ("resources.md", "the Vaultwarden's report on resources")):
+                if not os.path.exists(os.path.join(PAGES, "experiments", name, f)):
+                    print(f"NOTE experiments/{name}: the run ended and {who} ({f}) is not in its folder")
     print(f"{sum(1 for _ in all_pages())} pages checked, {bad} problem{'s' if bad != 1 else ''}")
     return bad
 
@@ -1397,5 +2305,6 @@ def serve(port=None):
     httpd = ThreadingHTTPServer(("127.0.0.1", port), H)   # this computer only
     threading.Thread(target=poller, daemon=True).start()
     threading.Thread(target=herald_loop, daemon=True).start()
+    threading.Thread(target=rules_loop, daemon=True).start()
     print(f"Research Lab for {project.config()['project'] or ROOT} at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     httpd.serve_forever()

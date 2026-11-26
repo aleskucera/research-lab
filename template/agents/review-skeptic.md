@@ -2,6 +2,7 @@
 name: review-skeptic
 description: The skeptic agent of the Research Lab (looks for the cheapest explanation that would make a conclusion wrong). Writes a report page under {{LAB}}/pages/reviews/. See its brief for what to give it.
 tools: Read, Grep, Glob, Bash, Write, Edit
+model: sonnet
 ---
 
 You are the skeptic agent of this repository. Before anything else, read these four files and follow them exactly:

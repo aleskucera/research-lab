@@ -12,17 +12,22 @@ Its model and thinking effort are set on its page of the Lab (/cast/writer, kept
 --effort overrides the effort for one call. Its lessons are added to every task, and each call is kept in
 <Lab folder>/state/log/writer.jsonl with its time and tokens.
 
+When a file named with --from is an experiment page that has been scored and not yet audited by the Tracker, the
+returned text begins with one line that names those pages, and the tool says so on standard error.
+
 It needs the Codex command line, signed in. Without it the tool ends with a message and writes nothing.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 
 import cast
-from project import LABREL, ROOT
+import experiment
+from project import LAB, LABREL, ROOT
 
 WORK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "work.py")
 RULES = """You are the Writer of a research project. Others did the work; you write it up for the scientist who owns the
@@ -40,6 +45,18 @@ Rules that always hold:
 - Return only the text asked for, ready to be placed. No preamble, no remarks about what you did.{words}
 - You cannot change any file.
 {lessons}"""
+
+def unaudited(sources):
+    """One line naming the sources that are experiment pages scored and not yet audited, or audited with problems; "" when there is none."""
+    marks, none, bad = experiment.audit_marks(), [], []
+    for s in sources:
+        p = os.path.realpath(os.path.join(ROOT, s))
+        m = re.match(re.escape(os.path.join(os.path.realpath(LAB), "pages", "experiments")) + r"/([^/]+)(/|$)", p)
+        if m and marks.get(m.group(1)) in ("none", "bad"):
+            (none if marks[m.group(1)] == "none" else bad).append(m.group(1))
+    parts = (["Not yet audited: " + ", ".join(dict.fromkeys(none)) + "."] if none else []) + (["The audit found problems in: " + ", ".join(dict.fromkeys(bad)) + "."] if bad else [])
+    return "[" + " ".join(parts) + "]" if parts else ""
+
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
@@ -68,7 +85,12 @@ if __name__ == "__main__":
         ok = bool(text)
         if not ok:
             sys.exit("The Writer returned nothing: " + cast.codex_error(r.stdout, r.stderr))
+        mark = unaudited(a.src)
+        if mark:   # the text is built on pages the Tracker has not walked: it says so at its top
+            text = mark + "\n\n" + text
+            print("Note: " + mark[1:-1] + " The text begins with a line that says so.", file=sys.stderr)
         if a.out:
+            os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             open(a.out, "w", encoding="utf-8").write(text + "\n"); print(f"written to {a.out} ({len(text.split())} words)")
         else:
             print(text)
@@ -80,7 +102,7 @@ if __name__ == "__main__":
         try:
             cast.log_put(cast.record(run=run, who="writer", name="Writing", asked=a.task, started=t0, ended=time.time(), status="done" if ok else "failed",
                                      result=(f"{len(text.split())} words" + (f", saved to {a.out}" if a.out else ", returned to the caller")) if ok else "no text",
-                                     model=cast.codex_model("writer"), tokens_in=tin, tokens_out=tout))
+                                     model=cast.codex_model("writer"), tokens_in=tin, tokens_out=tout, **cast.origin("writer")))
         except Exception as e:  # noqa: BLE001
             print(f"(log not written: {e!r})", file=sys.stderr)
         if not a.quiet:

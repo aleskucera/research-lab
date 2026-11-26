@@ -2,6 +2,7 @@
 name: review-viewer
 description: The viewer agent of the Research Lab (looks at pages and figures in a browser and reports what cannot be read). Writes a report page under {{LAB}}/pages/reviews/. See its brief for what to give it.
 tools: Read, Grep, Glob, Bash, Write, Edit
+model: haiku
 ---
 
 You are the viewer agent of this repository. Before anything else, read these four files and follow them exactly:

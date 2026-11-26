@@ -2,6 +2,7 @@
 name: review-audit
 description: The audit agent of the Research Lab (checks an experiment page against its code and data). Writes a report page under {{LAB}}/pages/reviews/. Give it the pages or folder to read, or nothing for its default scope.
 tools: Read, Grep, Glob, Bash, Write, Edit
+model: sonnet
 ---
 
 You are the audit agent of this repository. Before anything else, read these four files and follow them exactly:

@@ -2,6 +2,7 @@
 name: review-referee
 description: The referee agent of the Research Lab (checks that experiments followed the protocol). Writes a report page under {{LAB}}/pages/reviews/. See its brief for what to give it.
 tools: Read, Grep, Glob, Bash, Write, Edit
+model: haiku
 ---
 
 You are the referee agent of this repository. Before anything else, read these four files and follow them exactly:

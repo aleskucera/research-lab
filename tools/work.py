@@ -14,10 +14,25 @@ the tokens a subagent used:
 
     python <Lab folder>/tools/work.py done "Maintainability review" --who maintainability --asked "read src/model" --result "10 findings" --tokens 84000
 
+Who started the work and why, and the page it concerns, are kept with it and shown in the Lab:
+
+    python <Lab folder>/tools/work.py start "Protocol check" --who referee --sent-by rule --because "before an experiment starts" --page experiments/<folder>
+
+Work started from the Lab's chat is marked by itself (sent by the Archmage, or by you when you asked for a character
+from its page). A review ends with a ruling and one sentence of reason:
+
+    python <Lab folder>/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "Three bars, each with a number."
+
+The rulings are fine, flag and return; before a launch the Judge rules "may launch" or "not yet". With a ruling
+on an experiment page, marks of the page's Bars and Setup sections are stored too: experiment.py compares them at
+the launch. A reviewer that returns a running experiment adds `--saves <minutes>`, the time that stopping, fixing and
+relaunching saves; the Lab passes it on with the return.
+
 Each finished run is also kept for good in <Lab folder>/state/log/<who>.jsonl (see tools/cast.py).
 
 Entries live in <Lab folder>/state/work.json. The app shows running ones under "Working now" and those that ended
-today under "Finished today". The name identifies an entry: "done" closes the running entry of that name.
+today under "Finished today". The name identifies an entry: "done" closes the running entry of that name (when two of the same name run at once, the
+one of the same rule run or the same page).
 
 In a project the command is the wrapper <Lab folder>/tools/work.py, which finds the app and names the Lab folder.
 """
@@ -28,6 +43,7 @@ import tempfile
 import time
 
 import cast
+import experiment
 from project import STATE
 
 PATH = os.path.join(STATE, "work.json")
@@ -66,31 +82,61 @@ if __name__ == "__main__":
     ap.add_argument("--tokens", type=int, default=None, help="total tokens, when the split is not known")
     ap.add_argument("--cost", type=float, default=None, help="cost in USD, where known")
     ap.add_argument("--model", default=None)
+    ap.add_argument("--blocked", type=int, default=None, help="for the Archmage: how many of his own steps the Lab refused in this run")
     ap.add_argument("--no-log", action="store_true", help="the caller writes the log record itself")
+    ap.add_argument("--sent-by", default=None, choices=list(cast.SENT_BY), help="who started this work: you, the Archmage, or a rule")
+    ap.add_argument("--because", default=None, help="why it was started: the name of the rule, or a few words")
+    ap.add_argument("--page", default=None, help="the page it concerns: the folder name of an experiment, or a path under pages/")
+    ap.add_argument("--ruling", default=None, choices=list(experiment.RULINGS), help="how a review ends; \"may launch\" and \"not yet\" are the Judge's, before a launch")
+    ap.add_argument("--reason", default=None, help="one sentence of reason for the ruling")
+    ap.add_argument("--saves", type=float, default=None, metavar="MINUTES", help="with the ruling return on a running experiment: the minutes that stopping, fixing and relaunching saves")
     a = ap.parse_args()
+    if a.ruling in experiment.BEFORE and a.who != "referee":
+        ap.error(f"only the Judge (--who referee) rules \"{a.ruling}\"")
+    if a.page is not None:
+        page = experiment.page_of(a.page)
+        if page is None or experiment.page_text(page) is None:
+            print(f"(note: there is no page {a.page!r} under pages/; kept as written)")
+        a.page = page or a.page
     items, now = load(), time.time()
-    cur = next((w for w in reversed(items) if w["name"] == a.name and w.get("ended") is None), None)
+    # The entry this call is about. Several runs may carry the same name at once (two experiments, each with its
+    # Clockwright): a run that the Lab started by a rule is told apart by the id of its rule run, any other by its page.
+    live = [w for w in items if w["name"] == a.name and w.get("ended") is None]
+    rule_run = os.environ.get("LAB_RULE_RUN") if os.environ.get("LAB_SENT_BY") == "rule" else None
+    if rule_run:
+        live = [w for w in live if w.get("rule_run") == rule_run]
+    elif a.page and any(w.get("page") == a.page for w in live):
+        live = [w for w in live if w.get("page") == a.page]
+    else:
+        live = [w for w in live if not w.get("rule_run")] or live
+    cur = live[-1] if live else None
     if a.verb == "start" or cur is None:
         cur = dict(name=a.name, kind="agent", where=a.where or "local", started=now, ended=None, run=cast.new_run())
+        cur.update({k: v for k, v in cast.origin(a.who).items() if v is not None})   # started from the Lab's chat: marked by itself
         items.append(cur)
     cur["status"] = STATUS[a.verb]
     if a.verb in ("done", "fail"):
         cur["ended"] = now
-    for k in ("where", "note", "link", "who", "say", "task"):
+    for k in ("where", "note", "link", "who", "say", "task", "sent_by", "because", "page", "ruling", "reason"):
         if getattr(a, k) is not None:
             cur[k] = getattr(a, k)
     if a.asked is not None or (a.verb == "start" and a.note):
         cur["asked"] = a.asked if a.asked is not None else a.note
-    for k, v in (("tokens_in", a.tokens_in), ("tokens_out", a.tokens_out), ("tokens_total", a.tokens), ("cost_usd", a.cost), ("model", a.model), ("result", a.result)):
+    for k, v in (("tokens_in", a.tokens_in), ("tokens_out", a.tokens_out), ("tokens_total", a.tokens), ("cost_usd", a.cost), ("model", a.model), ("result", a.result), ("blocked", a.blocked)):
         if v is not None:
             cur[k] = v
+    if a.saves is not None:
+        cur["saving_min"] = a.saves
+    if a.ruling is not None and experiment.name_of(cur.get("page")):   # the Bars the ruling was given on
+        cur.update(experiment.marks_of(cur["page"]))
     cur.setdefault("run", cast.new_run())
     save(items)
     if cur.get("who") and not a.no_log:   # the permanent log: opened at the start if the character is known, closed at the end
         try:
             new = dict(run=cur["run"], who=cur["who"], name=cur["name"], asked=cur.get("asked"), started=cur["started"], ended=cur["ended"], status=cur["status"],
                        result=cur.get("result") or cur.get("say") or (cur.get("note") if cur["ended"] else None), link=cur.get("link"), model=cur.get("model"),
-                       tokens_in=cur.get("tokens_in"), tokens_out=cur.get("tokens_out"), tokens_total=cur.get("tokens_total"), cost_usd=cur.get("cost_usd"))
+                       tokens_in=cur.get("tokens_in"), tokens_out=cur.get("tokens_out"), tokens_total=cur.get("tokens_total"), cost_usd=cur.get("cost_usd"), blocked=cur.get("blocked"),
+                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min")})
             cast.log_change(cur["who"], cur["run"], lambda old: cast.record(**dict({k: v for k, v in (old or {}).items() if v is not None}, **{k: v for k, v in new.items() if v is not None or k in ("ended",)})), add=True)
         except Exception as e:  # noqa: BLE001  the list of work must not fail because the log could not be written
             print(f"(log not written: {e!r})")

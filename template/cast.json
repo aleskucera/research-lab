@@ -15,7 +15,8 @@
    "agent": null,
    "settings": {
     "model": "",
-    "permission_mode": "auto"
+    "permission_mode": "auto",
+    "may_work": false
    }
   },
   {

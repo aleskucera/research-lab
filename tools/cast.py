@@ -25,8 +25,27 @@ from project import LAB, ROOT, STATE
 REGISTRY = os.path.join(LAB, "cast.json")
 LOG_DIR = os.path.join(STATE, "log")
 FIELDS = ("run", "who", "name", "asked", "started", "ended", "seconds", "status", "result", "link", "model", "tokens_in", "tokens_out", "tokens_total",
-          "cost_usd", "verdict", "verdict_note")
+          "cost_usd", "verdict", "verdict_note", "blocked",   # blocked: how many of his own steps the Lab refused (the Archmage only)
+          "sent_by", "because", "page",                      # who started the run, why in words, and the page it concerns (a path under pages/)
+          "ruling", "reason")                                # how a review ended (see RULINGS in experiment.py), with one sentence of reason
 EFFORTS = ("low", "medium", "high")
+SENT_BY = ("you", "archmage", "rule")
+
+
+def origin(who):
+    """Who started a run of this character, as far as the environment says: {sent_by, because, turn}, or {}.
+    The Lab's chat gives these variables to Claude Code, so every tool that the Archmage or one of his helpers
+    runs in a turn sees them: LAB_SENT_BY (archmage), LAB_TURN (the turn of the chat), LAB_BECAUSE (a reason in words)
+    and LAB_SUMMON (the character the owner asked for from its page in this turn: that one was sent by "you").
+    A reviewer that the Lab started by a rule gets LAB_SENT_BY=rule, the name of the rule in LAB_BECAUSE, and the id of
+    its entry in the queue of rule runs in LAB_RULE_RUN, by which the server finds its record afterwards."""
+    sent = os.environ.get("LAB_SENT_BY")
+    if sent not in SENT_BY:
+        return {}
+    turn = os.environ.get("LAB_TURN") or None
+    if who and os.environ.get("LAB_SUMMON") == who:
+        return dict(sent_by="you", because="asked for from its page", turn=turn)
+    return dict(sent_by=sent, because=os.environ.get("LAB_BECAUSE") or None, turn=turn, rule_run=os.environ.get("LAB_RULE_RUN") or None)
 
 
 def registry():

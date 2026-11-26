@@ -22,6 +22,7 @@ Lab shows the three sections below; keep them short.
 | [Experiments](experiments/index.md) | One page per experiment: question, bars, results, reading | No, a page is a record |
 | [Log](log/index.md) | Each working day in order | No |
 | [Reviews](reviews/index.md) | The reports of the reviewers | No |
+| [Cards](cards/index.md) | One card per family of similar scripts: how long runs took, open flags, what the runs need | By the reviewers, after each run |
 | [Guide](guide/index.md) | How text, figures, animations and experiments are done here | When a rule changes |
 
 Use the search box at the top to find any word in any page.

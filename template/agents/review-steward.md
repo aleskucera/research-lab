@@ -2,6 +2,7 @@
 name: review-steward
 description: The steward agent of the Research Lab (keeps the list of open items). Writes a report page under {{LAB}}/pages/reviews/. Give it the pages or folder to read, or nothing for its default scope.
 tools: Read, Grep, Glob, Bash, Write, Edit
+model: haiku
 ---
 
 You are the steward agent of this repository. Before anything else, read these four files and follow them exactly:
