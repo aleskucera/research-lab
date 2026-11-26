@@ -1,0 +1,286 @@
+// Bar status (machine dots, background work), the side drawer, the chats, search key. Runs on every page.
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+const bar = (f, cls) => `<span class="meter"><i class="${cls || ""}" style="width:${Math.min(100, Math.max(0, f * 100)).toFixed(0)}%"></i></span>`;
+const WORDS = {free: "free", mine: "my work", other: "others", down: "not reachable", unknown: "not checked yet"};
+let S = null, OPEN = null;
+// The project: its name, its machines (from lab.json) and the sizes each portrait exists in. Put into the page by the server.
+const LAB = window.NB_LAB || {machines: [], portraits: {}};
+const machines = () => (S && S.machines) || LAB.machines || [];
+const mKey = n => "m:" + n, mOf = key => machines().find(m => mKey(m.name) === key);
+const slurms = () => machines().filter(m => m.kind === "slurm" && S.hosts[m.name] && S.hosts[m.name].ok);
+// One portrait as an <img>: the smallest file that is large enough for px, and the next one for a dense screen.
+function pic(name, px, attrs) {
+  const stem = String(name).replace(/\.[a-z]+$/, ""), z = (LAB.portraits || {})[stem], rest = ` width="${px}" height="${px}" ${attrs || 'alt=""'}>`;
+  if (!z || !z.length) return `<img src="/assets/cast/${esc(name)}"` + rest;
+  const pick = w => z.find(v => v >= w) || z[z.length - 1], a = pick(px), b = pick(2 * px), url = v => `/assets/cast/${esc(stem)}-${v}.webp`;
+  return `<img src="${url(a)}"${b !== a ? ` srcset="${url(a)} 1x, ${url(b)} 2x"` : ""}` + rest;
+}
+
+addEventListener("keydown", e => {
+  if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
+  if (e.key === "Escape" && OPEN) openDrawer(null);
+});
+addEventListener("load", () => { if (window.renderMathInElement) renderMathInElement(document.body, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]}); });
+
+const dotOf = h => !h ? "unknown" : !h.ok ? "down" : h.dot;
+function boxDetail(name, h) {
+  if (!h) return '<p class="muted">Not checked yet.</p>';
+  if (!h.ok) return `<p><span class="pill bad">not reachable</span></p><p class="muted small">${esc(h.error || "")}${h.last_ok ? " · last answer " + ago(h.last_ok) : ""}</p>`;
+  return `<p class="say"><i class="dot ${h.dot}"></i>${esc(h.say)}</p>` + h.gpus.map(g => `<div class="gpu"><div class="gpu-h"><b>GPU ${g.index}</b><span class="muted">${esc(g.name)}</span></div>
+    <div class="row"><span>memory</span>${bar(g.mem_used / g.mem_total)}<span class="num">${g.mem_used.toFixed(1)} / ${g.mem_total.toFixed(0)} GB</span></div>
+    <div class="row"><span>in use</span>${bar(g.util / 100)}<span class="num">${g.util.toFixed(0)} %</span></div>
+    <div class="muted small">${g.users.length ? g.users.map(u => (u.mine ? "me" : esc(u.user)) + " " + u.gb.toFixed(1) + " GB").join(", ") : "nobody"}</div></div>`).join("")
+    + `<div class="gpu"><div class="row"><span>cores busy</span>${bar(h.load / h.cores)}<span class="num">${h.load.toFixed(1)} / ${h.cores}</span></div>
+    <div class="row"><span>memory</span>${bar(h.mem_used / h.mem_total)}<span class="num">${h.mem_used.toFixed(0)} / ${h.mem_total.toFixed(0)} GB</span></div></div>
+    <p class="muted small">checked ${ago(h.checked)}${h.fallback ? ", through " + esc(h.via) : ""}</p>`;
+}
+function slurmDetail(h, cap) {
+  if (!h) return '<p class="muted">Not checked yet.</p>';
+  if (!h.ok) return `<p><span class="pill bad">not reachable</span></p><p class="muted small">${esc(h.error || "")}</p>`;
+  return `<p class="say"><i class="dot ${h.dot}"></i>${esc(h.say)}</p><div class="gpu">` + Object.entries(h.parts).map(([p, d]) =>
+    `<div class="row"><span>${esc(p)}</span>${bar(d.total ? 1 - d.free / d.total : 0)}<span class="num">${d.free} of ${d.total} free</span></div>`).join("")
+    + (cap ? `<div class="row"><span>my GPUs</span>${bar(h.gpus_in_use / cap, h.gpus_in_use >= cap ? "full" : "")}<span class="num">${h.gpus_in_use} of ${cap} allowed</span></div>`
+      : `<div class="row"><span>my GPUs</span>${bar(0)}<span class="num">${h.gpus_in_use} in use</span></div>`) + `</div><p class="muted small">checked ${ago(h.checked)}${h.fallback ? ", through " + esc(h.via) : ""}</p>`;
+}
+function workItems() {
+  const H = S.hosts, live = [], done = [], idle = [];
+  for (const m of machines()) {
+    const h = H[m.name]; if (!h || !h.ok) continue;
+    if (m.kind === "box") for (const p of h.mine)
+      (p.cpu >= 10 && hms(p.elapsed) >= 60 ? live : idle).push({kind: "job", where: m.label, name: p.cmd, status: "running", since: p.elapsed.replace(/^(\d+)-.*/, "$1 days"), note: `${(p.cpu / 100).toFixed(1)} cores, ${p.gb.toFixed(1)} GB`});
+    else {
+      for (const j of h.jobs) live.push({kind: "job", where: m.label, name: j.name, status: j.state, since: j.elapsed + " of " + j.limit, note: `${j.gres || "no GPU"}, ${j.cpus} cores, ${j.mem}`});
+      for (const j of h.done) done.push({kind: "job", where: m.label, name: j.name, status: j.state, since: "ran " + j.elapsed, note: j.max_gb ? `used ${j.max_gb.toFixed(1)} of ${j.req_gb.toFixed(0)} GB` : "", flags: j.flags});
+    }
+  }
+  for (const a of (S.agents || [])) (/(running|working|waiting)/.test(a.status) ? live : done).push(Object.assign({kind: "agent"}, a));
+  return {live, done, idle};
+}
+// The cast as characters: portrait, name and color by the "who" of an entry.
+const CAST = window.NB_CAST || {};   // from the project's cast.json, put into the page by the server
+// A Hand's light has the color of its kind of work.
+const HAND = {code: "blue", experiment: "green", search: "amber", figure: "violet", other: "white"};
+const faceOf = w => w.who === "worker" ? `hand_${HAND[w.task] || "white"}` : CAST[w.who].img;
+const sayKey = w => w.key || (w.name + "|" + Math.trunc((w.started || 0) * 1000));
+let SAYING = null, TYPER = null;
+function seen() { try { return JSON.parse(localStorage.getItem("nb-said") || "[]"); } catch (e) { return []; } }
+function say(w) {
+  const c = CAST[w.who]; if (!c || !w.say) return;
+  SAYING = sayKey(w); try { localStorage.setItem("nb-said", JSON.stringify(seen().concat(SAYING).slice(-80))); } catch (e) {}
+  let b = $("say"); if (!b) { b = document.createElement("aside"); b.id = "say"; b.className = "say-box"; document.body.appendChild(b); }
+  b.style.setProperty("--who", c.col); b.classList.toggle("gpt", !!c.gpt); b.hidden = false; b.classList.remove("in"); void b.offsetWidth; b.classList.add("in");
+  const src = w.source && w.source !== "herald" ? CAST[w.source] : null;
+  b.innerHTML = `${pic(c.img, 128, `alt="${esc(c.name)}"`)}${src ? pic(src.img, 44, `class="say-src" alt="${esc(src.name)}" title="Reported by ${esc(src.name)}"`) : ""}<div class="say-m"><div class="say-h"><b>${esc(w.headline || c.name)}</b><span>${w.headline ? esc(c.name) + (src ? " · from " + esc(src.name) : "") : esc(c.job) + (c.plain ? "" : " review")}${/fail/.test(w.status || "") ? " · did not finish" : ""}</span></div>
+    <p id="say-t"></p><div class="say-f">${w.link ? `<a href="${esc(w.link)}">Read the report</a>` : ""}<button type="button" id="say-x">Close</button></div></div>`;
+  const t = $("say-t"), full = w.say; clearInterval(TYPER);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) t.textContent = full;
+  else { let k = 0; TYPER = setInterval(() => { k += 2; t.textContent = full.slice(0, k); if (k >= full.length) clearInterval(TYPER); }, 18); t.addEventListener("click", () => { clearInterval(TYPER); t.textContent = full; }); }
+  $("say-x").addEventListener("click", () => { clearInterval(TYPER); b.hidden = true; SAYING = null; newMessages(); });
+}
+// What rises in the message box: what the Herald judged worth interrupting for, and long replies of the Archmage.
+const asSay = d => ({key: d.key, who: "herald", source: d.source, headline: d.headline, say: d.text, link: d.link, ended: d.t, importance: d.importance, needs_you: d.needs_you, raw: d.raw});
+function newMessages() {
+  if (SAYING || !S) return;
+  const s = seen(), d = (S.digest || []).slice().reverse().find(x => x.importance === "now" && !s.includes(x.key));
+  const w = d ? asSay(d) : (S.agents || []).find(a => a.who === "main" && a.say && a.ended && !s.includes(sayKey(a)) && OPEN !== "archmage");
+  if (w) say(w);
+}
+function item(w) {
+  const cls = /running|working/.test(w.status) ? "mid" : /completed|done/.test(w.status) ? "good" : /pending|waiting/.test(w.status) ? "warn" : "bad";
+  const name = w.link ? `<a href="${esc(w.link)}">${esc(w.name)}</a>` : esc(w.name);
+  const face = CAST[w.who] ? `<button type="button" class="face" data-say="${esc(sayKey(w))}" title="${esc(CAST[w.who].name)}${w.say ? ": hear the message again" : ""}">${pic(faceOf(w), 36)}</button>` : "";
+  return `<li>${face}<div class="w-h"><span class="tag">${w.kind}</span><span class="mono w-n">${name}</span><span class="pill ${cls}">${esc(w.status)}</span></div>
+    <div class="muted small">${esc(w.where || "")}${w.since ? " · " + esc(w.since) : ""}${w.note ? " · " + esc(w.note) : ""}</div>
+    ${(w.flags || []).length ? `<div class="flags">${w.flags.map(f => `<span class="pill warn">${esc(f)}</span>`).join(" ")}</div>` : ""}</li>`;
+}
+function workDetail() {
+  const {live, done, idle} = workItems(), nflag = done.filter(w => (w.flags || []).length).length;
+  return `<h3>Working now</h3>${live.length ? `<ul class="work">${live.map(item).join("")}</ul>` : '<p class="muted">Nothing is working in the background.</p>'}
+    <h3>Finished today</h3>${nflag ? `<p class="muted small">${nflag} job${nflag > 1 ? "s" : ""} asked for much more than ${nflag > 1 ? "they" : "it"} used.</p>` : ""}
+    ${done.length ? `<ul class="work">${done.map(item).join("")}</ul>` : '<p class="muted">Nothing has finished today.</p>'}
+    ${idle.length ? `<details><summary>${idle.length} of my processes are idle</summary><ul class="work">${idle.map(item).join("")}</ul></details>` : ""}`;
+}
+// ---- the owl: questions answered by Codex. The conversation lives in this browser tab only and is not saved.
+let OWL = [], OWL_QUOTE = "", OWL_BUSY = false;
+try { OWL = JSON.parse(sessionStorage.getItem("nb-owl") || "[]"); } catch (e) {}
+const owlKeep = () => { try { sessionStorage.setItem("nb-owl", JSON.stringify(OWL.slice(-30))); } catch (e) {} };
+const owlPage = () => { const p = decodeURIComponent(location.pathname).replace(/^\//, ""); return p.endsWith(".md") ? p : (p === "" ? "index.md" : ""); };
+function owlLog() {
+  const l = $("owl-log"); if (!l) return;
+  l.innerHTML = (OWL.length ? "" : `<p class="muted small">Ask about the page you are reading, or select a passage on it and press "Ask the owl". She reads the files of the project and cannot change anything. This conversation is not saved: it is gone when you close the tab or press Forget.</p>`)
+    + OWL.map(m => m.role === "you" ? `<div class="owl-q">${m.quote ? `<blockquote>${esc(m.quote)}</blockquote>` : ""}${esc(m.text)}</div>` : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.owl ? CAST.owl.img : "owl", 30)}<div class="prose">${m.html || esc(m.text)}</div></div>`).join("")
+    + (OWL_BUSY ? `<div class="owl-a">${pic(CAST.owl ? CAST.owl.img : "owl", 30)}<div class="muted">Reading…</div></div>` : "");
+  l.scrollTop = l.scrollHeight;
+  if (window.renderMathInElement) renderMathInElement(l, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]});
+}
+function owlQuote() { const q = $("owl-quote"); if (q) { q.hidden = !OWL_QUOTE; q.innerHTML = OWL_QUOTE ? `<span>${esc(OWL_QUOTE.slice(0, 160))}${OWL_QUOTE.length > 160 ? "…" : ""}</span><button type="button" id="owl-unq" aria-label="Drop the selected passage">×</button>` : ""; if ($("owl-unq")) $("owl-unq").addEventListener("click", () => { OWL_QUOTE = ""; owlQuote(); }); } }
+async function owlAsk() {
+  const t = $("owl-in"), text = t.value.trim(); if (OWL_BUSY || (!text && !OWL_QUOTE)) return;
+  const history = OWL.filter(m => !m.error).map(m => ({role: m.role, text: m.text})), quote = OWL_QUOTE;
+  OWL.push({role: "you", text: text || "Explain this passage.", quote}); t.value = ""; OWL_QUOTE = ""; OWL_BUSY = true; owlQuote(); owlLog();
+  try {
+    const r = await fetch("/api/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({page: owlPage(), selection: quote, question: text, history})}), d = await r.json();
+    OWL.push(d.error ? {role: "owl", text: "I could not answer: " + d.error, error: true} : {role: "owl", text: d.text, html: d.html});
+  } catch (e) { OWL.push({role: "owl", text: "I could not reach the Lab's server.", error: true}); }
+  OWL_BUSY = false; owlKeep(); owlLog();
+}
+function owlBuild() {
+  $("drawer-t").textContent = "Ask the owl";
+  $("drawer-b").innerHTML = `<div class="owl"><div id="owl-log" class="owl-log"></div><div id="owl-quote" class="owl-quote" hidden></div>
+    <form id="owl-form"><textarea id="owl-in" rows="3" placeholder="Ask about this page…"></textarea><div class="owl-f"><button type="button" id="owl-forget">Forget</button><button type="submit">Ask</button></div></form></div>`;
+  $("owl-form").addEventListener("submit", e => { e.preventDefault(); owlAsk(); });
+  $("owl-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); owlAsk(); } });
+  $("owl-forget").addEventListener("click", () => { OWL = []; owlKeep(); owlLog(); });
+  owlQuote(); owlLog();
+}
+addEventListener("mouseup", e => {
+  const b = $("owl-sel"); if (!b || e.target.closest("#owl-sel")) return;
+  setTimeout(() => {
+    const sel = getSelection(), txt = sel ? sel.toString().trim() : "", main = document.querySelector(".main");
+    if (txt.length < 3 || !main || !sel.rangeCount || !main.contains(sel.anchorNode)) { b.hidden = true; return; }
+    const r = sel.getRangeAt(0).getBoundingClientRect(); b.hidden = false; b.dataset.q = txt;
+    b.style.top = (scrollY + r.bottom + 6) + "px"; b.style.left = Math.max(8, Math.min(scrollX + r.left, innerWidth - 150)) + "px";
+  }, 0);
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("#owl-sel"); if (!b) return;
+  OWL_QUOTE = b.dataset.q || ""; b.hidden = true; if (OPEN !== "owl") openDrawer("owl"); owlQuote(); if ($("owl-in")) $("owl-in").focus();
+});
+// ---- the Archmage: a chat with Claude Code, run by the Lab's server. The conversation is kept there.
+let ARCH = null, ARCH_T = null;
+const mins = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + " s" : Math.round(s / 60) + " min"; };
+function archLog() {
+  const l = $("arch-log"); if (!l || !ARCH) return;
+  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60, n = l.dataset.n, sig = ARCH.chat.length + "|" + ARCH.busy + "|" + ARCH.activity + "|" + (ARCH.partial || "").length;
+  if (n === sig) { const w = $("arch-since"); if (w && ARCH.busy) w.textContent = mins(ARCH.since); return; }
+  l.dataset.n = sig;
+  l.innerHTML = (ARCH.chat.length ? "" : `<p class="muted small">The Archmage is the main agent. He can read and change the project, run commands, use the machines and start the reviewers. Nobody approves his steps here; he works in the permission mode set on <a href="/cast/main#settings">his page</a>. This conversation is kept and continues until you press New conversation. He does not know what was said in the terminal.</p>`)
+    + ARCH.chat.map(m => m.role === "you" ? `<div class="owl-q">${esc(m.text)}</div>` : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div class="prose">${m.html || esc(m.text)}</div></div>`).join("")
+    + (ARCH.busy ? `<div class="owl-a">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div>${ARCH.partial ? `<div class="prose muted">${ARCH.partial}</div>` : ""}<div class="muted small arch-act"><i class="ring on"></i> ${esc(ARCH.activity || "Thinking")} · <span id="arch-since">${mins(ARCH.since)}</span></div></div></div>` : "");
+  if (atEnd || ARCH.busy) l.scrollTop = l.scrollHeight;
+  if (window.renderMathInElement) renderMathInElement(l, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]});
+  if ($("arch-stop")) $("arch-stop").hidden = !ARCH.busy; if ($("arch-send")) $("arch-send").disabled = ARCH.busy;
+}
+async function archLoad() { try { ARCH = await (await fetch("/api/archmage")).json(); archLog(); } catch (e) {} clearTimeout(ARCH_T); if (OPEN === "archmage") ARCH_T = setTimeout(archLoad, ARCH && ARCH.busy ? 1500 : 8000); }
+async function archPost(url, body) { try { const d = await (await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})})).json(); if (d.error) { ARCH.chat.push({role: "archmage", text: d.error, error: true}); archLog(); } } catch (e) {} archLoad(); }
+function archSend() { const t = $("arch-in"), text = t.value.trim(); if (!text || (ARCH && ARCH.busy)) return; t.value = ""; if (ARCH) { ARCH.chat.push({role: "you", text}); ARCH.busy = true; ARCH.since = Date.now() / 1000; ARCH.activity = ""; ARCH.partial = ""; archLog(); } archPost("/api/archmage", {text}); }
+function archBuild() {
+  $("drawer-t").textContent = "The Archmage";
+  $("drawer-b").innerHTML = `<div class="owl"><div id="arch-log" class="owl-log"></div>
+    <form id="arch-form"><textarea id="arch-in" rows="3" placeholder="Tell the Archmage what to do, or ask him…"></textarea><div class="owl-f"><button type="button" id="arch-new">New conversation</button><span><button type="button" id="arch-stop" hidden>Stop</button> <button type="submit" id="arch-send">Send</button></span></div></form></div>`;
+  $("arch-form").addEventListener("submit", e => { e.preventDefault(); archSend(); });
+  $("arch-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); archSend(); } });
+  $("arch-stop").addEventListener("click", () => archPost("/api/archmage/stop"));
+  $("arch-new").addEventListener("click", () => { if ($("arch-new").dataset.sure) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; archPost("/api/archmage/new"); } else { $("arch-new").dataset.sure = 1; $("arch-new").textContent = "Forget this one? Press again"; setTimeout(() => { if ($("arch-new")) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; } }, 4000); } });
+  archLoad();
+}
+function renderDrawer() {
+  if (OPEN === "owl") { if (!$("owl-form")) owlBuild(); return; }
+  if (OPEN === "archmage") { if (!$("arch-form")) archBuild(); return; }
+  if (!OPEN || !S) return;
+  const H = S.hosts, m = mOf(OPEN);
+  if (OPEN !== "work" && OPEN !== "news" && !m) return openDrawer(OPEN);   // a machine that is no longer in lab.json: close
+  if (OPEN === "news") store("nb-read", store("nb-read").concat(inbox().map(sayKey)).filter((v, i, x) => x.indexOf(v) === i));
+  $("drawer-t").textContent = OPEN === "work" ? "Background work" : OPEN === "news" ? "News" : m.label;
+  $("drawer-b").innerHTML = (OPEN === "news" ? newsDetail() : OPEN === "work" ? workDetail() : m.kind === "slurm" ? slurmDetail(H[m.name], m.gpu_cap) : boxDetail(m.name, H[m.name]))
+    + (machines().length ? `<p class="drawer-f"><button id="refresh2" type="button">Check now</button> <a href="/machines">All machines on one page</a></p>` : "");
+  if ($("refresh2")) $("refresh2").addEventListener("click", () => load(true));
+}
+function openDrawer(what) {
+  OPEN = what === OPEN ? null : what;
+  $("drawer").hidden = !OPEN; document.body.classList.toggle("drawer-open", !!OPEN);
+  document.querySelectorAll(".bar [data-open]").forEach(b => b.classList.toggle("on", b.dataset.open === OPEN));
+  try { OPEN ? sessionStorage.setItem("nb-drawer", OPEN) : sessionStorage.removeItem("nb-drawer"); } catch (e) {}
+  renderDrawer();
+}
+// ---- the party bar: who needs you, who is working, when the next job ends, news, the Archmage, the owl
+const hms = s => { if (!s) return 0; let d = 0; if (s.includes("-")) { d = +s.split("-")[0]; s = s.split("-")[1]; } const p = s.split(":").map(Number); while (p.length < 3) p.unshift(0); return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]; };
+const span = s => s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify(v.slice(-200))); } catch (e) { return []; } };
+function needs() {
+  const ack = store("nb-ack"), out = [];
+  for (const a of (S.agents || [])) {
+    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.who === "main" || !a.who ? "archmage" : "work"});
+    else if (/fail/.test(a.status) && !ack.includes(sayKey(a))) out.push({who: a.who || "main", why: a.note || "did not finish", level: "bad", open: "work", key: sayKey(a)});
+  }
+  for (const d of (S.digest || [])) if (d.needs_you && !ack.includes(d.key)) out.push({who: d.source || "herald", why: d.headline, level: "warn", open: "news", key: d.key});
+  for (const m of slurms()) for (const j of S.hosts[m.name].done) { const key = "job|" + m.name + "|" + j.id;
+    if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key}); }
+  return out.sort((x, y) => (x.level === "bad" ? 0 : 1) - (y.level === "bad" ? 0 : 1));
+}
+function inbox() { return (S.digest || []).map(asSay); }
+function newsDetail() {
+  const H = S.hosts, all = inbox(), items = all.filter(m => m.importance !== "skip"), minor = all.filter(m => m.importance === "skip");
+  const row = m => { const c = CAST[m.source] || CAST.herald; return `<li><button type="button" class="face" data-say="${esc(m.key)}" title="Hear it again">${pic(c.img, 36)}</button><div class="w-h"><b>${esc(m.headline)}</b>${m.needs_you ? '<span class="pill warn">needs you</span>' : m.importance === "now" ? '<span class="pill mid">now</span>' : ""}</div><div class="small">${esc(m.say)}</div><div class="muted small">${esc(c.name)} · ${new Date(m.ended * 1000).toTimeString().slice(0, 5)}${m.link ? ` · <a href="${esc(m.link)}">full report</a>` : ""}</div></li>`; };
+  return (machines().length ? `<h3>Machines</h3><div class="mrow">${machines().map(m => { const h = H[m.name]; return `<button type="button" class="st" data-goto="${esc(mKey(m.name))}"><i class="dot ${dotOf(h)}"></i>${esc(m.label)}<span class="muted small">${esc(h && h.ok ? h.say : WORDS[dotOf(h)])}</span></button>`; }).join("")}</div>` : "") + `
+    <h3>Today</h3>${items.length ? `<ul class="work">${items.map(row).join("")}</ul>` : '<p class="muted">The Herald has nothing for you today.</p>'}
+    ${minor.length ? `<details><summary>${minor.length} left out as minor</summary><ul class="work">${minor.map(row).join("")}</ul></details>` : ""}
+    <p class="muted small">She decides by <a href="/guide/what-matters.md">what matters to me</a>.</p>`;
+}
+function render() {
+  const H = S.hosts, now = S.now || Date.now() / 1000;
+  const {live, done} = workItems(), bad = live.concat(done).filter(w => /fail|timeout|cancel|error|waiting/.test(w.status)).length;
+  // who needs you: the first one steps into the bar with a mark over the head
+  const nd = needs(), n0 = nd[0], nb = $("need");
+  if (nb) nb.innerHTML = n0 ? `<button type="button" class="quest ${n0.level}" data-need="0" title="${esc(n0.why)}">${pic((CAST[n0.who] || CAST.herald).img, 44)}<i class="mark">!</i><span class="pp-t">${esc((CAST[n0.who] || CAST.herald).name)}<small>${esc(n0.why.slice(0, 44))}</small></span>${nd.length > 1 ? `<span class="more">+${nd.length - 1}</span>` : ""}</button>` : "";
+  if (n0) nb.querySelector(".quest").onclick = () => { if (n0.key) store("nb-ack", store("nb-ack").concat(nd.filter(x => x.key).map(x => x.key))); if (OPEN !== n0.open) openDrawer(n0.open); render(); };
+  // who is working: faces with a thin bar (time run against the usual time), and a count of jobs on the machines
+  const ag = live.filter(w => w.kind === "agent" && CAST[w.who] && w.who !== "main" && /running|working/.test(w.status)), jobs = live.filter(w => w.kind === "job"), wk = $("working");
+  if (wk) { wk.hidden = !(ag.length || jobs.length);
+    wk.innerHTML = ag.map(w => `<span class="mini${CAST[w.who].gpt ? " gpt" : ""}" title="${esc(CAST[w.who].name)}: ${esc(w.note || w.name)}">${pic(faceOf(w), 30)}<i><b style="width:${Math.min(100, 100 * (now - w.started) / (w.typical || 300)).toFixed(0)}%"></b></i></span>`).join("") + (jobs.length ? `<span class="chip"><i class="ring on"></i>${jobs.length} job${jobs.length > 1 ? "s" : ""}</span>` : ""); }
+  // when the next thing ends: cluster jobs by their time limit (the latest it can end), agents by their usual time
+  const ends = [];
+  for (const m of slurms()) for (const j of H[m.name].jobs) if (j.state === "running") { const r = hms(j.limit) - hms(j.elapsed); if (r > 0) ends.push([r, "within"]); }
+  for (const w of ag) { const r = (w.typical || 300) - (now - w.started); if (r > 0) ends.push([r, "in about"]); }
+  ends.sort((x, y) => x[0] - y[0]); const ne = $("next-end");
+  if (ne) { ne.hidden = !ends.length; if (ends.length) ne.innerHTML = `next ends ${ends[0][1]} <b>${span(ends[0][0])}</b>`; }
+  // news on the Herald, the state of the Archmage
+  const read = store("nb-read"), unread = inbox().filter(m => m.importance !== "skip" && !read.includes(sayKey(m))).length;
+  if ($("news-n")) { $("news-n").hidden = !unread; $("news-n").textContent = unread; $("news-s").textContent = unread ? unread + " new" : "no news"; }
+  const A = S.arch || {}; if ($("pp-arch")) { $("pp-arch").classList.toggle("busy", !!A.busy); $("arch-s").textContent = A.busy ? (A.activity || "thinking").slice(0, 26) : "talk"; }
+  renderDrawer(); newMessages(); castNow();
+  if ($("hosts")) {   // the page with all machines
+    $("upd").textContent = S.updated ? "checked " + ago(S.updated) : "";
+    $("hosts").innerHTML = machines().map(m => `<article class="host"><header><h3>${esc(m.label)}</h3></header>${m.kind === "slurm" ? slurmDetail(H[m.name], m.gpu_cap) : boxDetail(m.name, H[m.name])}</article>`).join("");
+    if ($("done")) $("done").innerHTML = done.length ? `<ul class="work">${done.map(item).join("")}</ul>` : '<p class="muted">Nothing has finished today.</p>';
+  }
+  if ($("attention-live")) $("attention-live").innerHTML = bad ? `<p><span class="pill bad">${bad}</span> background job${bad > 1 ? "s" : ""} failed or waiting. <a href="#" id="see-work">See them</a></p>` : "";
+  if ($("see-work")) $("see-work").addEventListener("click", e => { e.preventDefault(); if (OPEN !== "work") openDrawer("work"); });
+  clearTimeout(LOAD_T); LOAD_T = setTimeout(() => load(false), (A.busy || ag.length) ? 4000 : 20000);
+}
+let LOAD_T = null;
+async function load(force) { try { const r = await fetch("/api/status" + (force ? "?refresh=1" : "")); S = await r.json(); render(); } catch (e) {} }
+document.querySelectorAll(".bar [data-open]").forEach(b => b.addEventListener("click", () => openDrawer(b.dataset.open)));
+document.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) openDrawer(g.dataset.goto); });
+$("drawer-x").addEventListener("click", () => openDrawer(null));
+if ($("refresh")) $("refresh").addEventListener("click", () => load(true));
+try { const h = decodeURIComponent(location.hash.slice(1)), saved = sessionStorage.getItem("nb-drawer");
+  const d = ["work", "owl", "archmage", "news"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved); if (d) openDrawer(d); } catch (e) {}
+load(false);
+document.addEventListener("click", e => { const f = e.target.closest(".face[data-say]"); if (!f || !S) return; const w = inbox().concat(S.agents || []).find(a => sayKey(a) === f.dataset.say); if (w) { SAYING = null; say(w); } });
+// ---- the character pages (/cast and /cast/<id>): what each is doing now, verdicts, lessons, instruction, settings, summon
+function castNow() {
+  const N = S && S.cast_now; if (!N) return;
+  document.querySelectorAll("[data-now]").forEach(el => { const it = N[el.dataset.now] || []; el.textContent = it.length ? it.map(i => i.what + ", for " + mins(i.since)).join("; ") : "idle"; });
+}
+const CP = document.querySelector("[data-cast]");
+if (CP) {
+  const post = async (act, body) => { try { return await (await fetch("/api/cast/" + CP.dataset.cast + "/" + act, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } };
+  const tell = (form, d, ok) => { const m = form.querySelector(".form-msg"); if (m) { m.textContent = d.error ? d.error : ok; m.classList.toggle("bad", !!d.error); } return !d.error; };
+  const verdict = async (f, v) => { const li = f.closest("li"), d = await post("verdict", {run: li.dataset.run, key: li.dataset.key, verdict: v, note: f.querySelector(".v-note").value}); if (!d.error) { f.dataset.verdict = d.verdict; if (d.verdict === "none") f.querySelector(".v-note").value = ""; } else alert(d.error); };
+  CP.addEventListener("click", async e => {
+    const vb = e.target.closest(".vb"), vl = e.target.closest("[data-lesson]"), del = e.target.closest("[data-del-lesson]");
+    if (vb) { const f = vb.closest(".run-f"); verdict(f, f.dataset.verdict === vb.dataset.v ? "none" : vb.dataset.v); }
+    if (vl) { const t = $("lesson-in"); t.value = vl.dataset.lesson; t.scrollIntoView({block: "center"}); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    if (del) { if (del.dataset.sure) { const d = await post("lesson", {delete: del.dataset.delLesson}); if (d.error) alert(d.error); else location.reload(); } else { del.dataset.sure = 1; del.textContent = "Delete? Press again"; setTimeout(() => { delete del.dataset.sure; del.textContent = "Delete"; }, 4000); } }
+  });
+  CP.addEventListener("change", e => { const n = e.target.closest(".v-note"); if (n) { const f = n.closest(".run-f"); if (f.dataset.verdict !== "none") verdict(f, f.dataset.verdict); } });
+  CP.addEventListener("submit", async e => {
+    e.preventDefault(); const f = e.target;
+    if (f.id === "lesson-form") { if (tell(f, await post("lesson", {add: $("lesson-in").value}), "Added.")) location.reload(); }
+    else if (f.classList.contains("instr-form")) tell(f, await post("instruction", {which: +f.dataset.which, text: f.querySelector("textarea").value}), "Saved at " + new Date().toTimeString().slice(0, 5) + ". Used from the next run.");
+    else if (f.id === "settings-form") { const b = {}; f.querySelectorAll("[name]").forEach(i => { b[i.name] = i.type === "checkbox" ? i.checked : i.value.trim(); }); if (tell(f, await post("settings", b), "Saved.")) setTimeout(() => location.reload(), 600); }
+    else if (f.id === "summon-form") { const t = f.querySelector("textarea"); if (tell(f, await post("summon", {text: t.value}), "Sent to the Archmage.")) { t.value = ""; if (OPEN !== "archmage") openDrawer("archmage"); else archLoad(); } }
+  });
+}

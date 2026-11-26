@@ -1,0 +1,5 @@
+{
+ "project": "{{PROJECT}}",
+ "port": 8000,
+ "machines": []
+}

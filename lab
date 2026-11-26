@@ -1,0 +1,6 @@
+#!/bin/bash
+# Research Lab.   lab init <project root>   lab serve <Lab folder>   lab check <Lab folder>   lab doctor [<Lab folder>]   lab --help
+# Runs with uv, which fetches the one package the app needs (a Markdown reader) outside any project environment.
+here="$(cd "$(dirname "$0")" && pwd)"
+command -v uv >/dev/null || { echo "The Research Lab needs uv: https://docs.astral.sh/uv/" >&2; exit 1; }
+exec uv run --no-project --with markdown==3.7 python "$here/lab.py" "$@"

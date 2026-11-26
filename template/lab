@@ -1,0 +1,12 @@
+#!/bin/bash
+# The Research Lab of this project.    ./lab serve    ./lab check    ./lab doctor    ./lab portraits <folder of pictures>
+# The app itself lives elsewhere: in the folder named by RESEARCH_LAB_HOME, or in the one written in state/lab_home.
+here="$(cd "$(dirname "$0")" && pwd)"
+home="${RESEARCH_LAB_HOME:-$(cat "$here/state/lab_home" 2>/dev/null)}"
+if [ ! -x "$home/lab" ]; then
+  echo "The Research Lab app was not found${home:+ in $home}." >&2
+  echo "Set RESEARCH_LAB_HOME to the folder of your copy of it, or run once:  <that folder>/lab serve $here" >&2
+  exit 1
+fi
+cmd="${1:-serve}"; [ $# -gt 0 ] && shift
+exec "$home/lab" "$cmd" "$here" "$@"
