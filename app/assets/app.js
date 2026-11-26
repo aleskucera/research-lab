@@ -61,7 +61,8 @@ function workItems() {
 const CAST = window.NB_CAST || {};   // from the project's cast.json, put into the page by the server
 // A Hand's light has the color of its kind of work.
 const HAND = {code: "blue", experiment: "green", search: "amber", figure: "violet", other: "white"};
-const faceOf = w => w.who === "worker" ? `hand_${HAND[w.task] || "white"}` : CAST[w.who].img;
+const faceOf = w => w.who === "worker" ? `hand_${HAND[w.task] || "white"}` : CAST[w.who].img;   // a Searcher's portrait is the amber Hand
+const shortName = c => c.name.replace(/^The /, ""), isAdvisor = id => !!(CAST[id] && CAST[id].tier === "advisor");
 const sayKey = w => w.key || (w.name + "|" + Math.trunc((w.started || 0) * 1000));
 let SAYING = null, TYPER = null;
 function seen() { try { return JSON.parse(localStorage.getItem("nb-said") || "[]"); } catch (e) { return []; } }
@@ -87,8 +88,10 @@ function newMessages() {
   if (w) say(w);
 }
 // Who started a piece of work: a small mark ("A" the Archmage, "§" a rule; none when you asked for it yourself) and the reason in words.
-const sentMark = w => w.sent_by === "archmage" ? `<span class="corner" title="Sent by the Archmage">A</span>` : w.sent_by === "rule" ? `<span class="corner rule" title="Started by a rule${w.because ? ": " + esc(w.because) : ""}">§</span>` : "";
-const sentWords = w => w.sent_by === "rule" ? "started by a rule" + (w.because ? ": " + w.because : "") : w.sent_by === "archmage" ? "sent by the Archmage" + (w.because ? ": " + w.because : "") : w.sent_by === "you" ? "you asked for it" : "";
+const sentMark = w => w.sent_by === "archmage" ? `<span class="corner" title="Sent by the Archmage">A</span>` : w.sent_by === "rule" ? `<span class="corner rule" title="Started by a rule${w.because ? ": " + esc(w.because) : ""}">§</span>`
+  : isAdvisor(w.sent_by) ? `<span class="corner adv" title="Sent by ${esc(CAST[w.sent_by].name.replace(/^T/, "t"))}">${esc(shortName(CAST[w.sent_by])[0])}</span>` : "";
+const sentWords = w => w.sent_by === "rule" ? "started by a rule" + (w.because ? ": " + w.because : "") : w.sent_by === "archmage" ? "sent by the Archmage" + (w.because ? ": " + w.because : "") : w.sent_by === "you" ? "you asked for it"
+  : isAdvisor(w.sent_by) ? "sent by " + CAST[w.sent_by].name.replace(/^T/, "t") : "";
 function item(w) {
   const cls = /running|working/.test(w.status) ? "mid" : /completed|done/.test(w.status) ? "good" : /pending|waiting/.test(w.status) ? "warn" : "bad";
   const name = w.link ? `<a href="${esc(w.link)}">${esc(w.name)}</a>` : esc(w.name);
@@ -137,18 +140,22 @@ function owlBuild() {
   $("owl-forget").addEventListener("click", () => { OWL = []; owlKeep(); owlLog(); });
   owlQuote(); owlLog();
 }
+// Under a selected passage: ask the owl, discuss with the Arithmancer, ask the Librarian.
 addEventListener("mouseup", e => {
   const b = $("owl-sel"); if (!b || e.target.closest("#owl-sel")) return;
   setTimeout(() => {
     const sel = getSelection(), txt = sel ? sel.toString().trim() : "", main = document.querySelector(".main");
     if (txt.length < 3 || !main || !sel.rangeCount || !main.contains(sel.anchorNode)) { b.hidden = true; return; }
     const r = sel.getRangeAt(0).getBoundingClientRect(); b.hidden = false; b.dataset.q = txt;
-    b.style.top = (scrollY + r.bottom + 6) + "px"; b.style.left = Math.max(8, Math.min(scrollX + r.left, innerWidth - 150)) + "px";
+    b.style.top = (scrollY + r.bottom + 6) + "px"; b.style.left = Math.max(8, Math.min(scrollX + r.left, innerWidth - b.offsetWidth - 12)) + "px";
   }, 0);
 });
-document.addEventListener("click", e => {
-  const b = e.target.closest("#owl-sel"); if (!b) return;
-  OWL_QUOTE = b.dataset.q || ""; b.hidden = true; if (OPEN !== "owl") openDrawer("owl"); owlQuote(); if ($("owl-in")) $("owl-in").focus();
+document.addEventListener("click", async e => {
+  const c = e.target.closest("#owl-sel [data-sel]"); if (!c) return;
+  const b = $("owl-sel"), q = b.dataset.q || "", who = c.dataset.sel; b.hidden = true;
+  if (who === "owl") { OWL_QUOTE = q; if (OPEN !== "owl") openDrawer("owl"); owlQuote(); if ($("owl-in")) $("owl-in").focus(); return; }
+  const d = await advPost(who, "new", {quote: q, page: owlPage()});   // a new thread of that advisor, with the passage quoted and the page named
+  if (d.thread) advOpen(who, d.thread);
 });
 // ---- the Archmage: a chat with Claude Code, run by the Lab's server. The conversation is kept there.
 let ARCH = null, ARCH_T = null;
@@ -161,11 +168,20 @@ const mono = t => `<span class="mono">${esc(String(t).length > 90 ? String(t).sl
 function traceWhy(r) {
   if (r.sent_by === "rule") return `because of a rule: <b>${esc(r.because || "not named")}</b>`;
   if (r.sent_by === "you") return "you asked for it from its page";
+  if (isAdvisor(r.sent_by)) return "sent by " + esc(CAST[r.sent_by].name.replace(/^T/, "t"));
   return r.because ? esc(r.because) : "his own decision";
 }
-function traceRow(r) {
+// A step the Lab refused in an advisor's run: who tried what, and the reason the check gave.
+function refusedAdv(r) {
+  const who = r.agent ? "A Searcher" : "", t = r.tool || "", w = mono(r.what || "?"), sub = who ? who + " tried" : "Tried";
+  const what = t === "WebSearch" ? `${sub} to search the web for ${w}` : t === "WebFetch" ? `${sub} to open ${w}` : t === "Bash" ? `${sub} to run ${w}` : /Edit|Write/.test(t) ? `${sub} to change ${w}`
+    : /^(Agent|Task)$/.test(t) ? `${sub} to start a helper of the type ${w}` : `${sub} to use the tool ${esc(t || "?")}${r.what ? " on " + w : ""}`;
+  return what + `<span class="why">${r.by === "claude" ? "Claude Code's own check refused it." : r.private ? "It contained a private word, so nothing was sent." : "Refused by the Lab" + (r.why ? ": " + esc(r.why) : "") + "."}</span>`;
+}
+function traceRow(r, adv) {
   const li = (k, ico, t, no) => `<li><span class="k${no ? " no" : ""}">${k}</span>${ico}<span class="t">${t}</span></li>`, ico = (c, no) => `<span class="ico${no ? " no" : ""}">${c}</span>`;
   if (r.k === "read") { const w = r.what || []; return li("read", ico("▤"), w.slice(0, 3).map(mono).join(", ") + (w.length > 3 ? " and " + (w.length - 3) + " more" : "")); }
+  if (r.k === "refused" && adv) return li("refused", ico("⛨", 1), refusedAdv(r), 1);
   if (r.k === "refused") {
     const what = r.tool === "Bash" ? `Tried to run ${mono(r.what || "a command")} himself` : /Edit|Write/.test(r.tool || "") ? `Tried to change ${mono(r.what || "a file")} himself`
       : /^(Agent|Task)$/.test(r.tool || "") ? `Tried to start a helper of the type ${mono(r.what || "?")}` : `Tried to use the tool ${esc(r.tool || "?")}${r.what ? " on " + mono(r.what) : ""}`;
@@ -182,18 +198,18 @@ function traceRow(r) {
   return li("did", ico("·"), esc(r.tool || "") + (r.what ? " " + mono(r.what) : ""));
 }
 function traceSum(rows) {
-  const n = f => rows.filter(f).length, h = n(r => r.who === "worker"), v = n(r => (CAST[r.who] || {}).kind === "reviewer"), w = n(r => r.k === "writer"), x = n(r => r.k === "refused");
-  return plural(rows.length, "step") + (h ? " · " + plural(h, "Hand") : "") + (v ? " · " + plural(v, "reviewer") : "") + (w ? " · the Writer" : "") + (x ? ` · <span class="no">${x} refused</span>` : "");
+  const n = f => rows.filter(f).length, h = n(r => r.who === "worker"), v = n(r => (CAST[r.who] || {}).kind === "reviewer"), w = n(r => r.k === "writer"), x = n(r => r.k === "refused"), q = n(r => r.who === "searcher");
+  return plural(rows.length, "step") + (h ? " · " + plural(h, "Hand") : "") + (q ? " · " + plural(q, "Searcher") : "") + (v ? " · " + plural(v, "reviewer") : "") + (w ? " · the Writer" : "") + (x ? ` · <span class="no">${x} refused</span>` : "");
 }
 const TRACE_OPEN = new Set(), TRACE_ASK = /[?&]trace=open/.test(location.search);   // which traces the reader unfolded; ?trace=open unfolds the newest
 let LIVE_SHUT = false;
-function traceHtml(rows, key, open) {
+function traceHtml(rows, key, open, adv) {
   if (!rows || !rows.length) return "";
-  return `<details class="trace" data-tk="${esc(key)}"${open ? " open" : ""}><summary>${traceSum(rows)}</summary><ul class="steps">${rows.map(traceRow).join("")}</ul></details>`;
+  return `<details class="trace" data-tk="${esc(key)}"${open ? " open" : ""}><summary>${traceSum(rows)}</summary><ul class="steps">${rows.map(r => traceRow(r, adv)).join("")}</ul></details>`;
 }
 function traceLive() {
   const rows = ARCH.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(ARCH.activity || "Thinking")} · <span id="arch-since">${mins(ARCH.since)}</span></span></li>`;
-  return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(traceRow).join("")}${now}</ul></details>`;
+  return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(r => traceRow(r)).join("")}${now}</ul></details>`;
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details.trace")) return; if (d.dataset.tk === "live") LIVE_SHUT = !d.open; else d.open ? TRACE_OPEN.add(d.dataset.tk) : TRACE_OPEN.delete(d.dataset.tk); }, true);
 function archLog() {
@@ -223,9 +239,104 @@ function archBuild() {
   $("arch-new").addEventListener("click", () => { if ($("arch-new").dataset.sure) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; archPost("/api/archmage/new"); } else { $("arch-new").dataset.sure = 1; $("arch-new").textContent = "Forget this one? Press again"; setTimeout(() => { if ($("arch-new")) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; } }, 4000); } });
   archLoad();
 }
+// ---- the advisors (the Librarian, the Arithmancer): chats with Claude Code, kept by the server as threads, one per topic
+const ADV = {};   // per advisor: {tid: the open thread or null for the list, list, thread, timer}
+const MATH_D = {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]};
+const advOf = () => OPEN && OPEN.startsWith("adv:") ? OPEN.slice(4) : null;
+const advSt = id => ADV[id] || (ADV[id] = {tid: (() => { try { return sessionStorage.getItem("nb-adv-" + id) || null; } catch (e) { return null; } })(), list: null, thread: null, t: null});
+async function advPost(id, act, body) { try { return await (await fetch(`/api/advisor/${id}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } }
+function advOpen(id, tid) {
+  const a = advSt(id); a.tid = tid || null; a.thread = null; try { tid ? sessionStorage.setItem("nb-adv-" + id, tid) : sessionStorage.removeItem("nb-adv-" + id); } catch (e) {}
+  if (OPEN !== "adv:" + id) openDrawer("adv:" + id); else { $("drawer-b").innerHTML = ""; advBuild(id); }
+}
+const dayOf = t => { const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : d.toLocaleDateString("en-US", {day: "numeric", month: "short"}); };
+function advListHtml(id) {
+  const a = advSt(id), L = a.list, c = CAST[id]; if (!L) return '<p class="muted">Loading…</p>';
+  const row = t => `<li><button type="button" class="th" data-thread="${esc(t.id)}"><b>${esc(t.title)}</b><span class="muted small">${t.busy ? '<i class="ring on"></i> working · ' : ""}${dayOf(t.updated)} · ${plural(t.n, "message")}</span></button></li>`;
+  const live = L.threads.filter(t => !t.archived), old = L.threads.filter(t => t.archived);
+  return `<form id="adv-new" class="adv-new"><input type="text" id="adv-new-in" placeholder="New thread: its topic" autocomplete="off"><button type="submit">New thread</button></form>
+    ${L.discuss.length ? `<h3>${plural(L.discuss.length, "thing")} to discuss</h3><ul class="adv-disc">${L.discuss.map(i => `<li><button type="button" class="th" data-discuss="${esc(i.id)}"><b>${esc(i.title)}</b><span class="muted small">${esc(i.when)}${i.page ? " · " + esc(i.page) : ""}</span></button></li>`).join("")}</ul>` : ""}
+    <h3>Threads</h3>${live.length ? `<ul class="adv-threads">${live.map(row).join("")}</ul>` : `<p class="muted small">No thread yet. Name a topic above, or select a passage on a page and choose ${esc(c.name.replace(/^T/, "t"))} under it.</p>`}
+    ${old.length ? `<details><summary>${plural(old.length, "archived thread")}</summary><ul class="adv-threads">${old.map(row).join("")}</ul></details>` : ""}
+    <p class="muted small adv-foot"><a href="/cast/${id}">${esc(c.name)}'s page</a>: questions others asked, lessons, instruction, settings.</p>`;
+}
+function advLog(id) {
+  const a = advSt(id), T = a.thread, l = $("adv-log"), c = CAST[id]; if (!l || !T) return;
+  const sig = T.chat.length + "|" + T.busy + "|" + T.activity + "|" + (T.partial || "").length + "|" + JSON.stringify(T.trace || []) + "|" + l.querySelectorAll(".prop .pill.good").length + "|" + T.title;
+  if (l.dataset.n === sig) { const w = $("arch-since"); if (w && T.busy) w.textContent = mins(T.since); return; }
+  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; l.dataset.n = sig;
+  const face = pic(c.img, 30), tk = (m, i) => T.id + ":" + (m.turn || i);
+  const live = () => { const rows = T.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(T.activity || "Thinking")} · <span id="arch-since">${mins(T.since)}</span></span></li>`;
+    return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(r => traceRow(r, id)).join("")}${now}</ul></details>`; };
+  l.innerHTML = (T.chat.length ? "" : `<p class="muted small">${id === "proof" ? "The Arithmancer explains step by step, with every symbol introduced before it is used. She reads the project and changes nothing. When a point is settled she proposes a line for the <a href=\"/guide/notation.md\">notation page</a>, and you adopt it with one click."
+      : "The Librarian answers what is known, checks what a cited work says, and tests whether an idea is new. He marks every claim as read or from memory, says how deep he looked, and keeps a note in the <a href=\"/library/index.md\">Library</a> for each work he reads. His web searches are read by the Lab before they leave."} This thread is kept and continues.</p>`)
+    + (T.kind === "consult" ? `<p class="why">A consultation: asked by ${esc(T.by || "someone")} with ask.py.</p>` : "")
+    + T.chat.map((m, i) => m.role === "you" ? `<div class="owl-q">${m.quote ? `<blockquote>${esc(m.quote)}</blockquote>` : ""}${m.page ? `<span class="why">on ${esc(m.page)}</span>` : ""}${esc(m.text)}</div>`
+      : `<div class="owl-a${m.error ? " err" : ""}">${face}<div><div class="prose">${m.html || esc(m.text)}</div>${traceHtml(m.trace, tk(m, i), TRACE_ASK || TRACE_OPEN.has(tk(m, i)), id)}</div></div>`).join("")
+    + (T.busy ? `<div class="owl-a">${face}<div>${T.partial ? `<div class="prose muted">${T.partial}</div>` : ""}${live()}</div></div>` : "");
+  if (atEnd || T.busy) l.scrollTop = l.scrollHeight;
+  if (window.renderMathInElement) renderMathInElement(l, MATH_D);
+  const q = $("adv-quote"); if (q) { q.hidden = !T.pending; q.innerHTML = T.pending ? `<span>${T.pending.quote ? esc(T.pending.quote.slice(0, 220)) + (T.pending.quote.length > 220 ? "…" : "") : ""}${T.pending.page ? `<i class="why">on ${esc(T.pending.page)}</i>` : ""}</span>` : ""; }
+  if ($("adv-stop")) $("adv-stop").hidden = !T.busy; if ($("adv-send")) $("adv-send").disabled = T.busy;
+  if ($("adv-title") && !$("adv-title-in")) $("adv-title").textContent = T.title;
+  if ($("adv-arch")) $("adv-arch").textContent = T.archived ? "Restore" : "Archive";
+}
+async function advLoad(id) {
+  const a = advSt(id); clearTimeout(a.t); if (advOf() !== id) return;
+  try {
+    if (a.tid) { const d = await (await fetch(`/api/advisor/${id}/thread/${a.tid}`)).json(); if (d.error) return advOpen(id, null); a.thread = d; advLog(id); }
+    else { a.list = await (await fetch(`/api/advisor/${id}`)).json(); const b = $("adv-list"); if (b && !(document.activeElement && document.activeElement.id === "adv-new-in" && $("adv-new-in").value)) { b.innerHTML = advListHtml(id); } }
+  } catch (e) {}
+  if (advOf() === id) a.t = setTimeout(() => advLoad(id), a.thread && a.tid && a.thread.busy ? 1500 : 8000);
+}
+async function advSend(id) {
+  const a = advSt(id), t = $("adv-in"), text = t.value.trim(); if (!text || !a.thread || a.thread.busy) return;
+  t.value = ""; a.thread.chat.push(Object.assign({role: "you", text}, a.thread.pending || {})); a.thread.pending = null; a.thread.busy = true; a.thread.since = Date.now() / 1000; a.thread.activity = ""; a.thread.partial = ""; a.thread.trace = []; advLog(id);
+  const d = await advPost(id, "send", {thread: a.tid, text}); if (d.error) { a.thread.chat.push({role: "advisor", text: d.error, error: true}); a.thread.busy = false; advLog(id); }
+  advLoad(id);
+}
+function advBuild(id) {
+  const a = advSt(id), c = CAST[id]; $("drawer-t").textContent = c.name;
+  if (!a.tid) { $("drawer-b").innerHTML = `<div id="adv-list" class="adv" data-adv-panel="${id}">${advListHtml(id)}</div>`; advLoad(id); return; }
+  $("drawer-b").innerHTML = `<div class="owl adv" data-adv-panel="${id}"><div class="adv-head"><button type="button" id="adv-back" title="All threads">‹ Threads</button><b id="adv-title"></b><span><button type="button" id="adv-ren" class="quiet">Rename</button><button type="button" id="adv-arch" class="quiet">Archive</button></span></div>
+    <div id="adv-log" class="owl-log"></div><div id="adv-quote" class="owl-quote" hidden></div>
+    <form id="adv-form"><textarea id="adv-in" rows="3" placeholder="${id === "proof" ? "Ask about a formula, a symbol, a derivation…" : "Ask what is known, what a work says, whether an idea is new…"}"></textarea><div class="owl-f"><span></span><span><button type="button" id="adv-stop" hidden>Stop</button> <button type="submit" id="adv-send">Send</button></span></div></form></div>`;
+  $("adv-form").addEventListener("submit", e => { e.preventDefault(); advSend(id); });
+  $("adv-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); advSend(id); } });
+  $("adv-back").addEventListener("click", () => advOpen(id, null));
+  $("adv-stop").addEventListener("click", async () => { await advPost(id, "stop", {thread: a.tid}); advLoad(id); });
+  $("adv-arch").addEventListener("click", async () => { await advPost(id, "archive", {thread: a.tid, archived: !(a.thread && a.thread.archived)}); advOpen(id, null); });
+  $("adv-ren").addEventListener("click", () => {
+    const h = $("adv-title"); if ($("adv-title-in")) return; h.innerHTML = `<input type="text" id="adv-title-in" value="${esc(a.thread ? a.thread.title : "")}">`; const i = $("adv-title-in"); i.focus(); i.select();
+    const save = async () => { const v = i.value.trim(); i.remove(); if (v && a.thread && v !== a.thread.title) { await advPost(id, "rename", {thread: a.tid, title: v}); a.thread.title = v; } h.textContent = a.thread ? a.thread.title : ""; };
+    i.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") { e.stopPropagation(); i.value = ""; save(); } }); i.addEventListener("blur", save);
+  });
+  advLoad(id);
+}
+// in the drawer of an advisor: choose a thread or an item to discuss, start a thread, adopt a proposed line
+document.addEventListener("click", async e => {
+  const panel = e.target.closest("[data-adv-panel]"); if (!panel) return; const id = panel.dataset.advPanel;
+  const th = e.target.closest("[data-thread]"), di = e.target.closest("[data-discuss]"), ad = e.target.closest("button.adopt");
+  if (th) return advOpen(id, th.dataset.thread);
+  if (di) { const d = await advPost(id, "new", {discuss: di.dataset.discuss}); if (d.thread) advOpen(id, d.thread); return; }
+  if (ad) { ad.disabled = true; const d = await advPost(id, "adopt", {thread: advSt(id).tid, msg: +ad.dataset.msg, k: +ad.dataset.k}), m = ad.parentNode.querySelector(".form-msg");
+    if (d.error) { ad.disabled = false; if (m) { m.textContent = d.error; m.classList.add("bad"); } } else { const l = $("adv-log"); if (l) l.dataset.n = ""; advLoad(id); } }
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "adv-new") return; e.preventDefault(); const id = e.target.closest("[data-adv-panel]").dataset.advPanel, title = $("adv-new-in").value.trim();
+  const d = await advPost(id, "new", {title}); if (d.thread) advOpen(id, d.thread);
+});
+// on any page: a link that opens an advisor's chat, a thread of it, or an item of its list (the advisor's own page uses these)
+document.addEventListener("click", async e => {
+  const el = e.target.closest("[data-adv]"); if (!el || el.closest(".bar") || el.closest("[data-adv-panel]")) return; e.preventDefault(); const id = el.dataset.adv;
+  if (el.dataset.discussDone) { await advPost(id, "discuss", {id: el.dataset.discussDone}); location.reload(); return; }
+  if (el.dataset.discuss) { const d = await advPost(id, "new", {discuss: el.dataset.discuss}); if (d.thread) advOpen(id, d.thread); return; }
+  advOpen(id, el.dataset.thread || null);
+});
 function renderDrawer() {
   if (OPEN === "owl") { if (!$("owl-form")) owlBuild(); return; }
   if (OPEN === "archmage") { if (!$("arch-form")) archBuild(); return; }
+  if (advOf()) { if (!CAST[advOf()]) return openDrawer(OPEN); const p = document.querySelector("[data-adv-panel]"); if (!p || p.dataset.advPanel !== advOf()) advBuild(advOf()); return; }
   if (!OPEN || !S) return;
   const H = S.hosts, m = mOf(OPEN);
   if (OPEN !== "work" && OPEN !== "news" && !m) return openDrawer(OPEN);   // a machine that is no longer in lab.json: close
@@ -237,6 +348,7 @@ function renderDrawer() {
 }
 function openDrawer(what) {
   OPEN = what === OPEN ? null : what;
+  if (!OPEN || !OPEN.startsWith("adv:") || !document.querySelector(`[data-adv-panel="${OPEN.slice(4)}"]`)) $("drawer-b").innerHTML = "";   // each drawer builds its own content
   $("drawer").hidden = !OPEN; document.body.classList.toggle("drawer-open", !!OPEN);
   document.querySelectorAll(".bar [data-open]").forEach(b => b.classList.toggle("on", b.dataset.open === OPEN));
   try { OPEN ? sessionStorage.setItem("nb-drawer", OPEN) : sessionStorage.removeItem("nb-drawer"); } catch (e) {}
@@ -249,7 +361,7 @@ const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStor
 function needs() {
   const ack = store("nb-ack"), out = [];
   for (const a of (S.agents || [])) {
-    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.page ? "page:/" + a.page : a.who === "main" || !a.who ? "archmage" : "work"});
+    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.link === "/commit" ? "page:/commit" : a.page ? "page:/" + a.page : a.who === "main" || !a.who ? "archmage" : "work"});
     else if (/fail/.test(a.status) && !ack.includes(sayKey(a))) out.push({who: a.who || "main", why: a.note || "did not finish", level: "bad", open: "work", key: sayKey(a)});
   }
   for (const d of (S.digest || [])) if (d.needs_you && !ack.includes(d.key)) out.push({who: d.source || "herald", why: d.headline, level: "warn", open: "news", key: d.key});
@@ -289,6 +401,11 @@ function render() {
   if ($("news-n")) { $("news-n").hidden = !unread; $("news-n").textContent = unread; $("news-s").textContent = unread ? unread + " new" : "no news"; }
   const A = S.arch || {}; if ($("pp-arch")) { $("pp-arch").classList.toggle("busy", !!A.busy); $("arch-s").textContent = A.busy ? (A.activity || "thinking").slice(0, 26) : "talk";
     const sh = $("arch-shield"); if (sh) { sh.hidden = !A.refused; sh.textContent = A.refused || ""; sh.title = A.refused ? `The Lab refused ${plural(A.refused, "step")} of his own in ${A.busy ? "this turn" : "his latest reply"}: he tried to do the work himself and was told to send a Hand. Open his chat to see which.` : ""; } }
+  // the advisors: what each is doing, how many things wait to be discussed (a quiet count), and steps the Lab refused
+  for (const [id, v] of Object.entries(S.advisors || {})) { const b = document.querySelector(`.bar [data-adv="${id}"]`); if (!b) continue;
+    b.classList.toggle("busy", !!v.busy); b.querySelector("small").textContent = v.busy ? (v.activity || "thinking").slice(0, 26) : v.discuss ? v.discuss + " to discuss" : "idle";
+    b.classList.toggle("wants", !!v.discuss && !v.busy); const n = b.querySelector(".count"); n.hidden = !v.discuss; n.textContent = v.discuss || ""; n.title = v.discuss ? plural(v.discuss, "thing") + " to discuss, on the list in the chat" : "";
+    const sh = b.querySelector(".shield"); sh.hidden = !v.refused; sh.textContent = v.refused || ""; sh.title = v.refused ? `The Lab refused ${plural(v.refused, "step")} in ${v.busy ? "this run" : "the latest reply"}. Open the thread to see which.` : ""; }
   renderDrawer(); newMessages(); castNow();
   if ($("hosts")) {   // the page with all machines
     $("upd").textContent = S.updated ? "checked " + ago(S.updated) : "";
@@ -297,7 +414,7 @@ function render() {
   }
   if ($("attention-live")) $("attention-live").innerHTML = bad ? `<p><span class="pill bad">${bad}</span> background job${bad > 1 ? "s" : ""} failed or waiting. <a href="#" id="see-work">See them</a></p>` : "";
   if ($("see-work")) $("see-work").addEventListener("click", e => { e.preventDefault(); if (OPEN !== "work") openDrawer("work"); });
-  clearTimeout(LOAD_T); LOAD_T = setTimeout(() => load(false), (A.busy || ag.length) ? 4000 : 20000);
+  clearTimeout(LOAD_T); LOAD_T = setTimeout(() => load(false), (A.busy || ag.length || Object.values(S.advisors || {}).some(v => v.busy)) ? 4000 : 20000);
 }
 let LOAD_T = null;
 async function load(force) { try { const r = await fetch("/api/status" + (force ? "?refresh=1" : "")); S = await r.json(); render(); } catch (e) {} }
@@ -306,7 +423,8 @@ document.addEventListener("click", e => { const g = e.target.closest("[data-goto
 $("drawer-x").addEventListener("click", () => openDrawer(null));
 if ($("refresh")) $("refresh").addEventListener("click", () => load(true));
 try { const h = decodeURIComponent(location.hash.slice(1)), saved = sessionStorage.getItem("nb-drawer");
-  const d = ["work", "owl", "archmage", "news"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved); if (d) openDrawer(d); } catch (e) {}
+  const av = /^adv:([a-z]+)(?::([a-z0-9]+))?$/.exec(h); if (av && isAdvisor(av[1]) && av[2]) advSt(av[1]).tid = av[2];
+  const d = av && isAdvisor(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isAdvisor(saved.slice(4)) ? null : saved); if (d) openDrawer(d); } catch (e) {}
 load(false);
 document.addEventListener("click", e => { const f = e.target.closest(".face[data-say]"); if (!f || !S) return; const w = inbox().concat(S.agents || []).find(a => sayKey(a) === f.dataset.say); if (w) { SAYING = null; say(w); } });
 // ---- the character pages (/cast and /cast/<id>): what each is doing now, verdicts, lessons, instruction, settings, summon
@@ -341,3 +459,36 @@ if ($("exp-approve")) $("exp-approve").addEventListener("click", async e => {
     if (d.error) { m.textContent = d.error; m.classList.add("bad"); b.disabled = false; } else location.reload();
   } catch (err) { m.textContent = "The Lab's server did not answer."; m.classList.add("bad"); b.disabled = false; }
 });
+// ---- the commit page: tick files, edit the message, press Commit; then, as its own step, Push
+if ($("cm-form") || $("cm-push")) {
+  const ticks = () => [...document.querySelectorAll(".cm-tick")];
+  const count = () => { const n = ticks().filter(t => t.checked).length; if ($("cm-count")) $("cm-count").textContent = n ? `${n} file${n > 1 ? "s" : ""} ticked` : "nothing ticked"; };
+  const mark = (box, k) => { box.checked = k.length > 0 && k.every(t => t.checked); box.indeterminate = !box.checked && k.some(t => t.checked); };
+  const sync = () => { document.querySelectorAll(".cm-fold").forEach(f => mark(f, ticks().filter(t => t.dataset.in === f.dataset.folder)));
+    document.querySelectorAll(".cm-all").forEach(a => mark(a, [...a.closest(".cm-g").querySelectorAll(".cm-tick")])); count(); };
+  document.querySelectorAll(".cm-fold").forEach(f => f.addEventListener("change", () => { ticks().filter(t => t.dataset.in === f.dataset.folder).forEach(t => { t.checked = f.checked; }); sync(); }));
+  document.querySelectorAll(".cm-all").forEach(a => a.addEventListener("change", () => { a.closest(".cm-g").querySelectorAll(".cm-tick").forEach(t => { t.checked = a.checked; }); sync(); }));
+  ticks().forEach(t => t.addEventListener("change", sync)); sync();
+  document.querySelectorAll(".cm-diff").forEach(d => d.addEventListener("toggle", async () => { if (!d.open || d.dataset.done) return; d.dataset.done = 1; const pre = d.querySelector("pre");
+    try { const r = await (await fetch("/api/commit/diff?path=" + encodeURIComponent(d.dataset.path))).json(); pre.textContent = r.error || (r.text || "(no difference)") + (r.more ? `\n… ${r.more} more line${r.more > 1 ? "s" : ""} not shown` : ""); }
+    catch (e) { pre.textContent = "The Lab's server did not answer."; } }));
+  const say = (b, text, bad) => { const m = b.parentNode.querySelector(".form-msg"); m.textContent = text; m.classList.toggle("bad", !!bad); };
+  if ($("cm-commit")) $("cm-commit").addEventListener("click", async e => {
+    const b = e.currentTarget, files = ticks().filter(t => t.checked).map(t => t.value), staged = (document.querySelector('input[name="cm-staged"]:checked') || {}).value || null;
+    if (!files.length) return say(b, "Nothing is ticked.", true);
+    if (!$("cm-msg").value.trim()) return say(b, "The message is empty.", true);
+    b.disabled = true; say(b, "Committing…");
+    try { const d = await (await fetch("/api/commit", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({files, message: $("cm-msg").value, staged, token: $("cm-form").dataset.token})})).json();
+      if (d.error) { say(b, d.error, true); b.disabled = false; return; }
+      $("cm-done").innerHTML = `<div class="cm-ok"><p><span class="pill good">committed</span> <code>${esc(d.short)}</code> ${esc(d.summary)}</p><pre class="mono small">${esc(d.stat || "")}</pre><p class="small">${d.files.length} file${d.files.length > 1 ? "s" : ""} in the commit. The page reloads in a moment to show what is left and the Push step.</p></div>`;
+      say(b, ""); setTimeout(() => location.reload(), 2500);
+    } catch (err) { say(b, "The Lab's server did not answer.", true); b.disabled = false; }
+  });
+  if ($("cm-push-b")) $("cm-push-b").addEventListener("click", async e => {
+    const b = e.currentTarget; b.disabled = true; say(b, "Pushing…");
+    try { const d = await (await fetch("/api/commit/push", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})).json();
+      if (d.error) { say(b, d.error, true); b.disabled = false; } else say(b, `Pushed to ${d.upstream}.`);
+    } catch (err) { say(b, "The Lab's server did not answer.", true); b.disabled = false; }
+  });
+  const bl = $("cm-builder"); if (bl && /waiting|running/.test(bl.dataset.state)) { const poll = async () => { try { const r = await (await fetch("/api/commit/builder")).json(); const n = document.createElement("div"); n.innerHTML = r.html; const nb = n.firstElementChild; if (nb) { $("cm-builder").replaceWith(nb); if (/waiting|running/.test(nb.dataset.state)) setTimeout(poll, 8000); } } catch (e) { setTimeout(poll, 15000); } }; setTimeout(poll, 8000); }
+}

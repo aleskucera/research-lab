@@ -27,9 +27,24 @@ LOG_DIR = os.path.join(STATE, "log")
 FIELDS = ("run", "who", "name", "asked", "started", "ended", "seconds", "status", "result", "link", "model", "tokens_in", "tokens_out", "tokens_total",
           "cost_usd", "verdict", "verdict_note", "blocked",   # blocked: how many of his own steps the Lab refused (the Archmage only)
           "sent_by", "because", "page",                      # who started the run, why in words, and the page it concerns (a path under pages/)
-          "ruling", "reason")                                # how a review ended (see RULINGS in experiment.py), with one sentence of reason
+          "ruling", "reason",                                # how a review ended (see RULINGS in experiment.py), with one sentence of reason
+          "asked_by", "thread")                              # an advisor's run: who asked (you, archmage, worker, a reviewer's id, terminal) and in which thread
 EFFORTS = ("low", "medium", "high")
-SENT_BY = ("you", "archmage", "rule")
+ADVISORS = {"librarian": "citations", "arithmancer": "proof"}   # the name an advisor is asked by: its id in cast.json
+SENT_BY = ("you", "archmage", "rule") + tuple(ADVISORS.values())   # an advisor sends Searchers
+TIERS = (("main", "The main agent"), ("advisor", "The advisors"), ("worker", "The workers"), ("reviewer", "The reviewers"), ("voice", "The voices"))
+
+
+def tier(c):
+    """The tier of a character: main agent, advisor, worker, reviewer or voice. An entry of cast.json may name it
+    ("tier"); otherwise it follows from the kind."""
+    return c.get("tier") or {"main": "main", "worker": "worker", "searcher": "worker", "reviewer": "reviewer"}.get(c.get("kind"), "voice")
+
+
+def advisors():
+    """The advisors of this project, by id: the Librarian, then the Arithmancer."""
+    reg = registry()
+    return {cid: reg[cid] for cid in ADVISORS.values() if cid in reg and tier(reg[cid]) == "advisor"}
 
 
 def origin(who):

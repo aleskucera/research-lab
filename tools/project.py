@@ -8,7 +8,11 @@ project is read from that folder; the app's own folder holds no project data.
     ROOT      the top of the git repository that contains it (the working directory of `claude` and `codex`)
     LABREL    the Lab folder as written from ROOT, for example "lab"
     PAGES     LAB/pages          STATE    LAB/state (never in git)
-    config()  lab.json, checked: project name, port, machines
+    config()  lab.json, checked: project name, port, machines, private_words (words that may not leave the machine in a
+              web search of an advisor), watch (files outside the Lab whose change starts a character by a rule), and for
+              the commit page commit_large_file_mb (files above it are marked; 1), builder_evening (when the Builder looks
+              at the code changed on a day without a proposal; "18:00") and report_dir (the folder of the report, from
+              the top; by default docs/report, report or paper when one exists)
 """
 import json
 import os
@@ -55,7 +59,7 @@ def check_config(raw):
     """(config, problems). The config always has every field; a machine with a problem is left out and named."""
     problems = []
     if not isinstance(raw, dict):
-        return dict(project="", port=8000, machines=[]), ["lab.json must hold one object"]
+        return dict(project="", port=8000, machines=[], private_words=[], watch=[], commit_large_file_mb=1, builder_evening="18:00", report_dir=None), ["lab.json must hold one object"]
     port = raw.get("port", 8000)
     if not isinstance(port, int) or not 1024 <= port <= 65535:
         problems.append(f"port {port!r} is not a number from 1024 to 65535; 8000 is used"); port = 8000
@@ -77,7 +81,27 @@ def check_config(raw):
             problems.append(f"machine {name}: gpu_cap must be a whole number above zero, or left out"); cap = None
         seen.add(name)
         machines.append(dict(name=name, label=str(m.get("label") or name)[:24], kind=kind, ssh=aliases, partitions=parts, gpu_cap=cap))
-    return dict(project=str(raw.get("project") or "")[:80], port=port, machines=machines), problems
+    words = raw.get("private_words") or []
+    if not isinstance(words, list) or not all(isinstance(w, str) for w in words):
+        problems.append("private_words must be a list of words; until it is, no web search of an advisor is let through"); words = []
+    watch = []
+    for w in raw.get("watch") or [] if isinstance(raw.get("watch") or [], list) else [None]:
+        glob, who = (str(w.get("glob") or ""), w.get("who")) if isinstance(w, dict) else ("", None)
+        who = [who] if isinstance(who, str) else who
+        if not glob or os.path.isabs(glob) or ".." in glob.split("/") or not isinstance(who, list) or not who or not all(isinstance(x, str) and re.fullmatch(r"[a-z]+", x) for x in who):
+            problems.append(f"watch entry {w!r}: it needs \"glob\" (a path or pattern from the top of the project) and \"who\" (a list of character ids)"); continue
+        watch.append(dict(glob=glob, who=who, reason=" ".join(str(w.get("reason") or "").split())[:120]))
+    big = raw.get("commit_large_file_mb", 1)
+    if isinstance(big, bool) or not isinstance(big, (int, float)) or big <= 0:
+        problems.append(f"commit_large_file_mb {big!r} is not a number above zero; 1 is used"); big = 1
+    eve = raw.get("builder_evening", "18:00")
+    if not isinstance(eve, str) or not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", eve):
+        problems.append(f"builder_evening {eve!r} is not a time of day such as \"18:00\"; 18:00 is used"); eve = "18:00"
+    rep = raw.get("report_dir")
+    if rep is not None and (not isinstance(rep, str) or os.path.isabs(rep) or ".." in rep.split("/")):
+        problems.append(f"report_dir {rep!r} must be a folder from the top of the project; it is not used"); rep = None
+    return dict(project=str(raw.get("project") or "")[:80], port=port, machines=machines, private_words=[w.strip() for w in words if w.strip()], watch=watch,
+                commit_large_file_mb=big, builder_evening=eve, report_dir=rep), problems
 
 
 def config():

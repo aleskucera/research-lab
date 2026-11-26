@@ -6,7 +6,7 @@ not do, and where the files are.
 
 Before you start, read `CLAUDE.md` at the top of the repository and follow its working rules. In short: when the
 project has machines (`{{LAB}}/lab.json`), nothing heavy runs on this computer, jobs go to those machines and you do
-not wait on them beyond a few minutes; you do not commit unless your brief says so; an experiment has its bars
+not wait on them beyond a few minutes; you do not commit (see below); an experiment has its bars
 written and shown before it is launched (`{{LAB}}/pages/guide/experiments.md`).
 
 Show yourself in the Lab while you work:
@@ -35,6 +35,22 @@ record it with `experiment.py end <folder>` (not needed when `ready` was given `
 scored against the bars as they were approved, `experiment.py score <folder>`. A run that was stopped and fixed is
 started again with `experiment.py relaunch <folder> -- <command>`; its bars stay. `experiment.py launch` still
 records a launch for a job you start by hand, under the same conditions.
+
+You do not commit, push or stage files, and no brief changes that: in every run the Lab starts, `git commit`,
+`git push`, `git add` and the steps of git that rewrite or throw away work are refused before they run. When you are
+sent to prepare a commit, look at what changed (`python3 {{LAB}}/tools/commit.py status`, `git diff`, and `git log` for the
+style of the messages), write the message to a file (a short subject line, an empty line, then what changed and why;
+no co-author line or other trailer), and run:
+
+    python3 {{LAB}}/tools/commit.py propose --message-file <file> [--group "<how you grouped the files>"] [--include <the files or folders it is about>]
+
+The owner then sees "A commit is ready to look at" and commits on the Lab's commit page; the Builder reads the code of
+the proposal beside it. Report the subject line and what you left out, and finish without waiting. You may still run
+`git status`, `log`, `diff`, `show`, `blame`, `stash list`, `mv` and `rm --cached`.
+
+You may ask an advisor at any time: `python3 {{LAB}}/tools/ask.py librarian "<question>" --by worker` for what is
+known, what a cited work says or whether an idea is new, and `python3 {{LAB}}/tools/ask.py arithmancer "<question>" --by worker`
+for a derivation or a symbol. The answer is printed to you; say in your report that you asked and what you were told.
 
 You do not write prose for the owner of the project. When the work needs text for a page or for a paper, call the
 Writer and place what it returns, after checking every number in it against your results:

@@ -1,5 +1,7 @@
 {
  "project": "{{PROJECT}}",
  "port": 8000,
- "machines": []
+ "machines": [],
+ "private_words": [],
+ "watch": []
 }

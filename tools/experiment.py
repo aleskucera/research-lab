@@ -2,7 +2,7 @@
 Used from the project root:
 
     python <Lab folder>/tools/experiment.py ready    <page folder> [--where <machine>] [--minutes <expected length>] [--until-exit] -- <the command that starts the run>
-    python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>]
+    python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>] [-- <the command you start>]
     python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [-- <the command that starts the run>]
     python <Lab folder>/tools/experiment.py end      <page folder>
     python <Lab folder>/tools/experiment.py score    <page folder>
@@ -40,6 +40,13 @@ and ruling when its Bars and Setup are unchanged; a run that is still recorded a
 
 A launch queues the Clockwright at once and the Vaultwarden a few minutes later; `score` queues the Judge and the
 Tracker. No reviewer and no rule stops a job.
+
+Every launch, by the Lab or by hand, and every relaunch, records what produced the run (`provenance`): the exact
+command (for a launch by hand, the one given after `--`), the working folder, the machine, the time, the commit of the
+project's repository, the uncommitted files with a hash of the full diff (the diff itself is kept in
+<Lab folder>/state/experiments/<page folder>/launch-<time>.diff, cut at 2 MB), the versions of Python and of the
+packages the script imports as read on this computer, and the Setup section as approved. The page shows it in one
+line under its header, and the page /launch/<page folder> shows the whole record.
 
 A stored command is run only by the server, exactly as it was given to `ready` or `relaunch` in this project: one word
 is run through `bash -c`, several words are run as they are, without a shell. Its output goes to
@@ -548,9 +555,134 @@ def make_ready(name, argv, where=None, minutes=None, until_exit=False, sync=Fals
     return st
 
 
-def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss=(), by="hand", pid=None):
+# ------------------------------------------------------------------ what produced a run: kept with every launch
+DIFF_CAP = 2_000_000   # bytes of the stored diff; the hash is of the whole of it
+HASH_CAP = 50_000_000  # an untracked file larger than this is hashed by its size and time, not its content
+
+
+def _git(*args, timeout=30):
+    try:
+        r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, timeout=timeout, env=dict(os.environ, LC_ALL="C", GIT_OPTIONAL_LOCKS="0", GIT_PAGER="cat"))
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def script_modules(script):
+    """The top-level names a Python script imports, without the standard library and the project's own modules."""
+    import ast
+    path = os.path.join(ROOT, script or "")
+    if not script or not script.endswith(".py") or not os.path.isfile(path):
+        return []
+    try:
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+    except (SyntaxError, ValueError, OSError):
+        return []
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            names.update(a.name.split(".")[0] for a in n.names)
+        elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+            names.add(n.module.split(".")[0])
+    here = os.path.dirname(path)
+    local = lambda m: os.path.exists(os.path.join(here, m + ".py")) or os.path.isdir(os.path.join(here, m))  # noqa: E731
+    return sorted(m for m in names if m not in sys.stdlib_module_names and not local(m))
+
+
+def versions(modules):
+    """(python version, {package: version}, the Python that was asked, a note) on this computer, read without importing
+    the packages: the project's .venv when there is one, else python3 in PATH. Gives up after 15 seconds."""
+    import shutil
+    py = os.path.join(ROOT, ".venv", "bin", "python")
+    py = py if os.access(py, os.X_OK) else shutil.which("python3")
+    if not py:
+        return None, {}, None, "no Python found"
+    code = ("import sys, json, importlib.metadata as m\n"
+            "pd = m.packages_distributions()\n"
+            "out = {}\n"
+            "for mod in json.loads(sys.argv[1]):\n"
+            "    for dist in pd.get(mod, [mod]):\n"
+            "        try: out[mod if dist.lower() == mod.lower() else f'{mod} ({dist})'] = m.version(dist)\n"
+            "        except Exception: pass\n"
+            "print(json.dumps(dict(python=sys.version.split()[0], packages=out)))")
+    try:
+        r = subprocess.run([py, "-I", "-c", code, json.dumps(modules)], capture_output=True, text=True, timeout=15, cwd=ROOT)
+        d = json.loads(r.stdout)
+        missing = [m for m in modules if not any(k == m or k.startswith(m + " (") for k in d["packages"])]
+        return d["python"], d["packages"], py, ("not found there: " + ", ".join(missing)) if missing else None
+    except (OSError, ValueError, subprocess.TimeoutExpired, KeyError) as e:
+        return None, {}, py, f"could not be read ({type(e).__name__})"
+
+
+def provenance(name, st, command=None, where=None, by="hand"):
+    """What produced a run, recorded at its launch: the command, the folder, the machine, the time, the commit of the
+    project's repository, the uncommitted changes (the files, a hash of the full diff, and the diff itself in the run's
+    state folder, cut at DIFF_CAP), the versions of Python and of the packages the script imports as read on this
+    computer, and the Setup section as the owner approved it."""
+    import socket
+    now = time.time()
+    rec = dict(t=now, command=command or None, cwd=ROOT, machine=where or "local", host=socket.gethostname(), by=by)
+    head = _git("rev-parse", "-q", "--verify", "HEAD")
+    rec["commit"] = head.decode().strip() if head else None
+    br = _git("symbolic-ref", "--short", "-q", "HEAD")
+    rec["branch"] = br.decode().strip() if br else None
+    raw = _git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames") or b""
+    entries = [e.decode("utf-8", "surrogateescape") for e in raw.split(b"\0") if e]
+    rec["changed"] = [e[3:] for e in entries]
+    if rec["changed"]:
+        diff = (_git("diff", "HEAD", "--binary", "--no-color", "--no-ext-diff", timeout=60) if head else _git("diff", "--cached", "--binary", "--no-color")) or b""
+        h = hashlib.sha256(diff)
+        extra = []
+        for e in entries:
+            if not e.startswith("??"):
+                continue
+            p = os.path.join(ROOT, e[3:])
+            try:
+                size = os.path.getsize(p)
+                if size > HASH_CAP:
+                    tag = f"size {size} mtime {os.path.getmtime(p):.0f}"
+                else:
+                    with open(p, "rb") as f:
+                        tag = hashlib.sha256(f.read()).hexdigest()
+            except OSError:
+                tag = "unreadable"
+            h.update(f"\nuntracked {e[3:]} {tag}".encode("utf-8", "surrogateescape"))
+            extra.append(f"untracked {e[3:]}  sha256 {tag}")
+        rec["diff_sha"] = h.hexdigest()
+        body = diff + ("\n# untracked files, by content hash (their content is not stored here):\n" + "\n".join(extra) + "\n").encode("utf-8", "surrogateescape") if extra else diff
+        rec["diff_cut"] = len(body) > DIFF_CAP
+        fn = "launch-" + time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + ".diff"
+        try:
+            os.makedirs(state_dir(name), exist_ok=True)
+            with open(os.path.join(state_dir(name), fn), "wb") as f:
+                f.write(body[:DIFF_CAP])
+            rec["diff_file"] = fn
+        except OSError:
+            rec["diff_file"] = None
+    script = (st.get("ready") or {}).get("script") or cards.script_of(next((v for k, v in setup_of(st.get("setup_text")).items() if "script" in k), "")) if st else None
+    mods = script_modules(script)
+    rec["script"] = script
+    rec["python"], rec["packages"], rec["python_path"], rec["packages_note"] = versions(mods) if mods or script else (None, {}, None, "no Python script is named in Setup")
+    apv = st.get("approved") if st else None
+    rec["setup"], rec["setup_from"] = (apv["setup"], "approval") if apv and apv.get("setup") is not None else (st.get("setup_text") if st else None, "page")
+    return rec
+
+
+def record_words(r):
+    """One line for the header of an experiment page, or None."""
+    if not r:
+        return None
+    n = len(r.get("changed") or [])
+    return (f"run from commit {(r.get('commit') or '')[:7]}" if r.get("commit") else "run from no commit") + (f", with uncommitted changes in {n} file{'s' if n != 1 else ''}" if n else ", with no uncommitted changes")
+
+
+def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss=(), by="hand", pid=None, command=None):
     """Record a launch and queue the two reviewers that look at every run. Returns the note of the launch."""
     now, s, rd = time.time(), st["seen"], st["ready"] or {}
+    try:
+        prov = provenance(name, st, st["command"] if by == "lab" else (command or None), where or rd.get("where"), by)
+    except Exception as e:  # noqa: BLE001  the launch is recorded all the same
+        prov = dict(t=now, error=repr(e)[:300])
     note = "relaunch of the same page, with the same bars and setup" if rd.get("relaunch") and not rd.get("done") else \
         f"repeat of {s['of']}, same bars and setup as approved on {day(s['t'])}" if s and not s["own"] else None
     minutes = minutes if minutes is not None else rd.get("minutes")
@@ -563,7 +695,7 @@ def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss
         for k in RUN_KEYS:
             rec.pop(k, None)
         rec.update(launch=dict(st["marks"], t=now, where=where, job=job, minutes=minutes, forced=force if force and miss else None, missing=list(miss) if force else [],
-                               judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None), ended=None, scored=None)
+                               judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None, record=prov), ended=None, scored=None)
         if rec.get("ready"):
             rec["ready"]["done"] = True
             rec.setdefault("family", rec["ready"].get("family"))
@@ -792,7 +924,7 @@ def main():
                 item_raise(st)
             print(refusal(name, st, miss, need_owner, running, rec), file=sys.stderr)
             sys.exit(2)
-        note = launch_record(name, st, a.where, a.job, a.minutes, a.force.strip() if a.force else None, miss)
+        note = launch_record(name, st, a.where, a.job, a.minutes, a.force.strip() if a.force else None, miss, command=command_words(cmd) if cmd else None)
         print(f"Launch of {name} recorded at {when(now)}" + (f"; expected to end about {time.strftime('%H:%M', time.localtime(now + a.minutes * 60))}" if a.minutes else "")
               + (f" ({note})" if note else "") + (f". Recorded as launched without approval ({'; '.join(miss)}): {a.force.strip()}" if a.force and miss else ".") + " Now start the job.")
         return

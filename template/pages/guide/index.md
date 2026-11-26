@@ -10,4 +10,5 @@ guide first and then the page.
 - [Experiments](experiments.md): the protocol. Bars first, then the run, then the score.
 - [What matters to me](what-matters.md): what the Herald tells you at once, what she keeps for later, and what she leaves out.
 - [The cast](cast.md): who does what, and which model each runs on.
+- [Notation](notation.md): every symbol the project uses, in one table.
 - [How the Writer writes](writer.md): the standing instruction for text.

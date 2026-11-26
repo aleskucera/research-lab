@@ -38,6 +38,24 @@
    }
   },
   {
+   "id": "searcher",
+   "name": "A Searcher",
+   "label": "searching",
+   "job": "A helper the Librarian sends with one question: it reads and searches the web, returns passages with their citations, and changes nothing.",
+   "kind": "searcher",
+   "family": "claude",
+   "portrait": "hand_amber",
+   "color": "#e2a84a",
+   "plain": true,
+   "instruction": ".claude/agents/searcher.md",
+   "lessons": "{{LAB}}/pages/guide/lessons/searcher.md",
+   "agent": ".claude/agents/searcher.md",
+   "subagent": "searcher",
+   "settings": {
+    "may_interrupt": true
+   }
+  },
+  {
    "id": "writer",
    "name": "The Writer",
    "label": "writing",
@@ -264,38 +282,42 @@
   {
    "id": "proof",
    "name": "The Arithmancer",
-   "label": "proof check",
-   "job": "Derives the equations of a page again and checks that symbols are used the same way everywhere.",
+   "label": "arithmancer",
+   "job": "An advisor: derives equations again, explains them step by step, and keeps the notation page with you.",
    "kind": "reviewer",
    "family": "claude",
    "portrait": "arithmancer",
    "color": "#b48cf0",
    "plain": false,
-   "instruction": "{{LAB}}/pages/reviews/briefs/proof.md",
+   "instruction": "{{LAB}}/pages/guide/briefs/arithmancer.md",
    "lessons": "{{LAB}}/pages/guide/lessons/proof.md",
    "agent": ".claude/agents/review-proof.md",
    "subagent": "review-proof",
    "settings": {
     "may_interrupt": true
-   }
+   },
+   "tier": "advisor",
+   "advisor": "arithmancer"
   },
   {
    "id": "citations",
    "name": "The Librarian",
-   "label": "citation check",
-   "job": "Checks that each cited work exists and says what we say it says.",
+   "label": "librarian",
+   "job": "An advisor: answers what is known, tests whether an idea is new, checks what a cited work says, and keeps the Library.",
    "kind": "reviewer",
    "family": "claude",
    "portrait": "librarian",
    "color": "#c99a62",
    "plain": false,
-   "instruction": "{{LAB}}/pages/reviews/briefs/citations.md",
+   "instruction": "{{LAB}}/pages/guide/briefs/librarian.md",
    "lessons": "{{LAB}}/pages/guide/lessons/citations.md",
    "agent": ".claude/agents/review-citations.md",
    "subagent": "review-citations",
    "settings": {
     "may_interrupt": true
-   }
+   },
+   "tier": "advisor",
+   "advisor": "librarian"
   }
  ]
 }

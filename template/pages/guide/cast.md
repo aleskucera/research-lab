@@ -2,21 +2,57 @@
 
 Who does what in this project. Each is an agent or a part of the Lab, shown with a face.
 
+## The main agent
+
+The Archmage plans work, decides who does it, and checks what comes back.
+
 | | Who | What they do | Runs on |
 |---|---|---|---|
 | [![archmage](../assets/cast/archmage.webp){: width="72"}](/cast/main) | **The Archmage** | The main agent, and the one you talk with. He plans, decides who does what, and checks what comes back. He does not do the work himself. | Claude |
-| [![hand](../assets/cast/hand.webp){: width="72"}](/cast/worker) | **The Hand** | A worker the Archmage conjures for one piece of work: code, an experiment, a search, a figure. Several can work at once. You do not talk to them. | Claude |
+
+## The advisors
+
+The Librarian and the Arithmancer can be asked at any time, talked with at length, and keep the Library and the notation page, respectively.
+
+| | Who | What they do | Runs on |
+|---|---|---|---|
+| [![librarian](../assets/cast/librarian.webp){: width="72"}](/cast/citations) | **The Librarian** | Answers what is known, checks what a cited work says, and tests whether an idea is new. He marks every claim as read or from memory, and keeps the Library: one note per work he has read. | Claude |
+| [![arithmancer](../assets/cast/arithmancer.webp){: width="72"}](/cast/proof) | **The Arithmancer** | Derives equations again and explains them step by step, with every symbol introduced. She proposes lines for the notation page, and you adopt them. | Claude |
+
+Anyone may ask an advisor at any time. You talk with one in a chat with a thread per topic: click the portrait in the bar, or select a passage on any page and choose the advisor under it. The Archmage, a Hand or a reviewer asks with `python3 {{LAB}}/tools/ask.py librarian|arithmancer "<question>"`; each question is kept on the advisor's page with who asked. Both also check as reviewers do: the Librarian the citations, the Arithmancer the mathematics. The Librarian keeps [the Library](../library/index.md), and the Arithmancer keeps [the notation page](notation.md).
+
+## The workers
+
+The Archmage sends a Hand to do a piece of work, and the Librarian can send a Searcher to look up sources.
+
+| | Who | What they do | Runs on |
+|---|---|---|---|
+| [![hand](../assets/cast/hand.webp){: width="72"}](/cast/worker) | **The Hand** | A worker the Archmage conjures for one piece of work: code, an experiment, a search, a figure. Several can work at once. You do not talk to them. No Hand can commit: it prepares a proposal, and you commit on the [commit page](/commit). | Claude |
+| [![searcher](../assets/cast/hand_amber.webp){: width="72"}](/cast/searcher) | **The Searcher** | A helper the Librarian sends to look up sources. For each claim, it returns the passage and full citation, marked read (full text), read (abstract only), or from memory. It never invents a reference. | Claude |
+
+## The reviewers
+
+The nine reviewers each check something and report what should change.
+
+| | Who | What they do | Runs on |
+|---|---|---|---|
+| | **The nine reviewers** | Each reads something and reports what should change. See [Reviews](../reviews/index.md). | Claude |
+
+## The voices
+
+The Writer, the Herald, and the owl turn work and messages into text for you.
+
+| | Who | What they do | Runs on |
+|---|---|---|---|
 | [![writer](../assets/cast/writer.webp){: width="72"}](/cast/writer) | **The Writer** | Turns finished work into text, following [how the Writer writes](writer.md). | ChatGPT |
 | [![herald](../assets/cast/herald.webp){: width="72"}](/cast/herald) | **The Herald** | Every message from an agent or a machine goes to her. She decides by [what matters to me](what-matters.md) whether to tell you now, later or not at all, and writes what you read. | ChatGPT |
 | [![owl](../assets/cast/owl.webp){: width="72"}](/cast/owl) | **The owl** | Explains a page or a passage when you ask. Her chat is not saved. | ChatGPT |
-| | **The eleven reviewers** | Each reads something and reports what should change. See [Reviews](../reviews/index.md). | Claude |
 
-A round frame marks those who run on ChatGPT; a square frame, those who run on Claude. Click a portrait to open
-the character's page.
+A round frame marks those who run on ChatGPT; a square frame, those who run on Claude. Click a portrait to open the character's page.
 
 ## A page for each character
 
-Each of the 16 characters in [the cast](/cast) has a page at `/cast/<id>`. The page shows what the character is doing,
+Each of the 17 characters in [the cast](/cast) has a page at `/cast/<id>`. The page shows what the character is doing,
 what it has done, and how you can guide or start its work.
 
 - **Who and Now:** A portrait, name, job, and model, followed by what the character is doing and for how long, or
@@ -32,6 +68,8 @@ what it has done, and how you can guide or start its work.
 - **Settings:** Set the available model and thinking effort, permission mode, or session model, depending on the
   character. For every character except the Archmage and the owl, a "may interrupt me" checkbox controls whether its
   messages may be shown at once or are always kept for later.
+- **Threads, To discuss, Consultations:** On an advisor's page: your threads with the advisor, the list of things the
+  advisor wants to discuss with you, and the questions others asked with `ask.py`, each with who asked.
 - **Summon:** On a reviewer's or the Hand's page, write what to look at or do. The Archmage receives the message and
   starts the character.
 

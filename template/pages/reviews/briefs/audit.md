@@ -32,6 +32,9 @@ none is named, the experiment pages of the last seven days that have no audit ye
 - **Every sentence about the method.** "The same inputs as", "one core", "double precision", "trained for 100 000
   steps", "the held-out set": find the line of code that makes it true. Follow imports; a setting changed by an
   imported file counts. Report each sentence that the code does not support.
+- **What produced the run.** Every launch carries a record of the command, the commit and the uncommitted files,
+  the versions read on the launching computer and the Setup as approved (linked from the header of the page, at
+  `/launch/<folder>`); check the page's Setup against that record.
 - **The bars.** Each bar is scored against the number it names, with "holds" or "fails", and its wording is the
   same in the Bars and Scored sections.
 - **What the result file records.** Does it hold the settings that matter (device, threads, precision,

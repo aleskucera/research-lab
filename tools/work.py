@@ -84,6 +84,8 @@ if __name__ == "__main__":
     ap.add_argument("--model", default=None)
     ap.add_argument("--blocked", type=int, default=None, help="for the Archmage: how many of his own steps the Lab refused in this run")
     ap.add_argument("--no-log", action="store_true", help="the caller writes the log record itself")
+    ap.add_argument("--usage-scope", default=None, choices=["turn"], help="for the Archmage: the tokens and cost are this turn's share, not the total of the conversation")
+    ap.add_argument("--session", default=None, help="for the Archmage: the session of the conversation")
     ap.add_argument("--sent-by", default=None, choices=list(cast.SENT_BY), help="who started this work: you, the Archmage, or a rule")
     ap.add_argument("--because", default=None, help="why it was started: the name of the rule, or a few words")
     ap.add_argument("--page", default=None, help="the page it concerns: the folder name of an experiment, or a path under pages/")
@@ -122,7 +124,8 @@ if __name__ == "__main__":
             cur[k] = getattr(a, k)
     if a.asked is not None or (a.verb == "start" and a.note):
         cur["asked"] = a.asked if a.asked is not None else a.note
-    for k, v in (("tokens_in", a.tokens_in), ("tokens_out", a.tokens_out), ("tokens_total", a.tokens), ("cost_usd", a.cost), ("model", a.model), ("result", a.result), ("blocked", a.blocked)):
+    for k, v in (("tokens_in", a.tokens_in), ("tokens_out", a.tokens_out), ("tokens_total", a.tokens), ("cost_usd", a.cost), ("model", a.model), ("result", a.result), ("blocked", a.blocked),
+                 ("usage_scope", a.usage_scope), ("session", a.session)):
         if v is not None:
             cur[k] = v
     if a.saves is not None:
@@ -136,7 +139,7 @@ if __name__ == "__main__":
             new = dict(run=cur["run"], who=cur["who"], name=cur["name"], asked=cur.get("asked"), started=cur["started"], ended=cur["ended"], status=cur["status"],
                        result=cur.get("result") or cur.get("say") or (cur.get("note") if cur["ended"] else None), link=cur.get("link"), model=cur.get("model"),
                        tokens_in=cur.get("tokens_in"), tokens_out=cur.get("tokens_out"), tokens_total=cur.get("tokens_total"), cost_usd=cur.get("cost_usd"), blocked=cur.get("blocked"),
-                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min")})
+                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min", "usage_scope", "session")})
             cast.log_change(cur["who"], cur["run"], lambda old: cast.record(**dict({k: v for k, v in (old or {}).items() if v is not None}, **{k: v for k, v in new.items() if v is not None or k in ("ended",)})), add=True)
         except Exception as e:  # noqa: BLE001  the list of work must not fail because the log could not be written
             print(f"(log not written: {e!r})")

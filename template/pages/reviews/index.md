@@ -19,10 +19,10 @@ with. **The owl** explains: press "Ask" in the bar, or select a passage on any p
 | [![duelist](../assets/cast/duelist.webp){: width="72"}](/cast/skeptic) | **The Duelist**, second opinion | The cheapest explanation that would make a conclusion wrong | [brief](briefs/skeptic.md) |
 | [![painter](../assets/cast/painter.webp){: width="72"}](/cast/viewer) | **The Painter**, look | Pages and figures that cannot be read, overlap or say nothing | [brief](briefs/viewer.md) |
 | [![judge](../assets/cast/judge.webp){: width="72"}](/cast/referee) | **The Judge**, protocol check | Experiments that did not follow the protocol: bars, scoring, rewording | [brief](briefs/referee.md) |
-| [![arithmancer](../assets/cast/arithmancer.webp){: width="72"}](/cast/proof) | **The Arithmancer**, proof check | Equations that do not follow, and symbols used inconsistently | [brief](briefs/proof.md) |
-| [![librarian](../assets/cast/librarian.webp){: width="72"}](/cast/citations) | **The Librarian**, citation check | Cited works that do not exist as cited or do not say what we say | [brief](briefs/citations.md) |
+| [![arithmancer](../assets/cast/arithmancer.webp){: width="72"}](/cast/proof) | **The Arithmancer**, proof check | Equations that do not follow, and symbols used inconsistently | [instruction](../guide/briefs/arithmancer.md) |
+| [![librarian](../assets/cast/librarian.webp){: width="72"}](/cast/citations) | **The Librarian**, citation check | Cited works that do not exist as cited or do not say what we say | [instruction](../guide/briefs/librarian.md) |
 
-All eleven follow [the rules for every reviewer](briefs/common.md). To run one, ask the main agent, for example "run
+The Arithmancer and the Librarian are advisors who also check: besides these reviews, anyone may ask them at any time (see [the cast](../guide/cast.md)). All eleven follow [the rules for every reviewer](briefs/common.md). To run one, ask the main agent, for example "run
 the maintainability reviewer on src/model", or use the box "Summon" on the reviewer's page: click a
 portrait above. That page also shows what the reviewer did and what it cost, and holds its lessons and its settings.
 Nothing runs on a schedule.

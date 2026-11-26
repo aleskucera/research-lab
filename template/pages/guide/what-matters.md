@@ -12,6 +12,7 @@ stands here is a default: replace it with what matters to you.
 - A question only I can decide: a launch waiting for the bars to be seen, a choice between two directions, a commit.
 - A machine that stops answering while work of mine runs on it.
 - A result that fails a bar I expected to hold, or holds one I expected to fail.
+- A published work that already does what we thought was new.
 
 ## Keep for later
 

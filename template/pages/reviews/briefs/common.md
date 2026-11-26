@@ -20,6 +20,12 @@ rules hold for all of them. Each reviewer also has its own brief.
 6. **No finding for taste.** Naming, formatting and style are left alone unless they caused, or will cause, a
    mistake.
 
+## Asking an advisor
+
+You may ask the Librarian or the Arithmancer at any time, with `python3 {{LAB}}/tools/ask.py librarian "<question>" --by <your name for --who>`
+or `python3 {{LAB}}/tools/ask.py arithmancer "<question>" --by <your name for --who>`. The answer is printed to you; a finding that
+rests on it says so.
+
 ## Reporting into the Lab
 
 At the start, with the name given in your brief:
