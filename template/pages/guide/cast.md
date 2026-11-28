@@ -12,14 +12,15 @@ The Archmage plans work, decides who does it, and checks what comes back.
 
 ## The advisors
 
-The Librarian and the Arithmancer can be asked at any time, talked with at length, and keep the Library and the notation page, respectively.
+The Librarian, the Arithmancer and the Duelist can be asked at any time and talked with at length. The Librarian keeps the Library, the Arithmancer the notation page, and the Duelist the list of proposed runs.
 
 | | Who | What they do | Runs on |
 |---|---|---|---|
 | [![librarian](../assets/cast/librarian.webp){: width="72"}](/cast/citations) | **The Librarian** | Answers what is known, checks what a cited work says, and tests whether an idea is new. He marks every claim as read or from memory, and keeps the Library: one note per work he has read. | Claude |
 | [![arithmancer](../assets/cast/arithmancer.webp){: width="72"}](/cast/proof) | **The Arithmancer** | Derives equations again and explains them step by step, with every symbol introduced. She proposes lines for the notation page, and you adopt them. | Claude |
+| [![duelist](../assets/cast/duelist.webp){: width="72"}](/cast/skeptic) | **The Duelist** | Takes one conclusion and the page it stands on, without the reasoning of whoever wrote it, and looks for the cheapest explanation that would make it wrong. She names the smallest run that would settle a rival; it is listed on [Proposals](/proposals) and becomes an experiment only through a page, the Judge and your approval. She is not in the bar. | Claude |
 
-Anyone may ask an advisor at any time. You talk with one in a chat with a thread per topic: click the portrait in the bar, or select a passage on any page and choose the advisor under it. The Archmage, a Hand or a reviewer asks with `python3 {{LAB}}/tools/ask.py librarian|arithmancer "<question>"`; each question is kept on the advisor's page with who asked. Both also check as reviewers do: the Librarian the citations, the Arithmancer the mathematics. The Librarian keeps [the Library](../library/index.md), and the Arithmancer keeps [the notation page](notation.md).
+Anyone may ask an advisor at any time. You talk with one in a chat with a thread per topic: click the portrait in the bar (the Librarian, the Arithmancer), open the chat from the advisor's page, or select a passage on any page and choose the advisor under it ("Test this with the Duelist" for her). The Archmage, a Hand or a reviewer asks with `python3 {{LAB}}/tools/ask.py librarian|arithmancer|duelist "<question>"`; each question is kept on the advisor's page with who asked. All three also check as reviewers do: the Librarian the citations, the Arithmancer the mathematics, the Duelist a surprising result, a conclusion before it goes onto a findings page and a claim before it goes into the report. The Librarian keeps [the Library](../library/index.md), and the Arithmancer keeps [the notation page](notation.md).
 
 ## The workers
 
@@ -32,11 +33,11 @@ The Archmage sends a Hand to do a piece of work, and the Librarian can send a Se
 
 ## The reviewers
 
-The nine reviewers each check something and report what should change.
+The eight reviewers each check something and report what should change.
 
 | | Who | What they do | Runs on |
 |---|---|---|---|
-| | **The nine reviewers** | Each reads something and reports what should change. See [Reviews](../reviews/index.md). | Claude |
+| | **The eight reviewers** | Each reads something and reports what should change. See [Reviews](../reviews/index.md). | Claude |
 
 ## The voices
 

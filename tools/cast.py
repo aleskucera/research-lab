@@ -30,7 +30,7 @@ FIELDS = ("run", "who", "name", "asked", "started", "ended", "seconds", "status"
           "ruling", "reason",                                # how a review ended (see RULINGS in experiment.py), with one sentence of reason
           "asked_by", "thread")                              # an advisor's run: who asked (you, archmage, worker, a reviewer's id, terminal) and in which thread
 EFFORTS = ("low", "medium", "high")
-ADVISORS = {"librarian": "citations", "arithmancer": "proof"}   # the name an advisor is asked by: its id in cast.json
+ADVISORS = {"librarian": "citations", "arithmancer": "proof", "duelist": "skeptic"}   # the name an advisor is asked by: its id in cast.json
 SENT_BY = ("you", "archmage", "rule") + tuple(ADVISORS.values())   # an advisor sends Searchers
 TIERS = (("main", "The main agent"), ("advisor", "The advisors"), ("worker", "The workers"), ("reviewer", "The reviewers"), ("voice", "The voices"))
 
@@ -42,9 +42,34 @@ def tier(c):
 
 
 def advisors():
-    """The advisors of this project, by id: the Librarian, then the Arithmancer."""
+    """The advisors of this project, by id: the Librarian, the Arithmancer, then the Duelist."""
     reg = registry()
     return {cid: reg[cid] for cid in ADVISORS.values() if cid in reg and tier(reg[cid]) == "advisor"}
+
+
+def in_bar(c):
+    """Is this advisor's portrait in the bar? An entry of cast.json may say "in_bar": false (the Duelist): she is
+    reached from her page and from a selected passage, not from the bar."""
+    return c.get("in_bar", True) is not False
+
+
+def resolve(who):
+    """The ids of cast.json for a list of characters, each named by its id or by its name ("scribe" for the Scribe,
+    "painter", "duelist", "arithmancer", "librarian", "hand"), in the order given; names not in the cast are left out."""
+    reg, out = registry(), []
+    by_name = {}
+    for cid, c in reg.items():
+        words = str(c.get("name") or "").lower().split()
+        if words and words[0] in ("the", "a", "an"):
+            words = words[1:]
+        if words:
+            by_name.setdefault(" ".join(words), cid)
+    by_name.update({k: v for k, v in ADVISORS.items() if v in reg})
+    for w in who or []:
+        cid = w if w in reg else by_name.get(str(w).lower())
+        if cid and cid not in out:
+            out.append(cid)
+    return out
 
 
 def origin(who):

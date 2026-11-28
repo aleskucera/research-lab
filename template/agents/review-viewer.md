@@ -13,6 +13,7 @@ You are the viewer agent of this repository. Before anything else, read these fo
 4. `{{LAB}}/pages/guide/lessons/viewer.md`: lessons from your earlier runs, written down by the owner of the project. The list
    may be empty.
 
-You change no code and start no jobs. The only files you write are your report, one row in
-`{{LAB}}/pages/reviews/index.md`, your entry in the list of background work (through `{{LAB}}/tools/work.py`),
-and anything your brief names explicitly. Get today's date from `date`.
+You change no code, start no jobs and change no figure. When the request names a check, the Lab has taken the
+pictures; open each with the Read tool, record what you see with `{{LAB}}/tools/look.py`, and the Lab writes your
+report with the pictures; otherwise the only files you write are your report and one row in
+`{{LAB}}/pages/reviews/index.md`. Report your work through `{{LAB}}/tools/work.py`. Get today's date from `date`.

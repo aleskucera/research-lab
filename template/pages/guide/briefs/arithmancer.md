@@ -74,8 +74,23 @@ as your first message when opening the item.
 This is your duty as a reviewer. A rule starts you for it, or the Archmage sends you; then also read
 [the rules for every reviewer](../../reviews/briefs/common.md) and write the report they describe.
 
-**What to read.** Every section of the report that has an equation; findings pages with formulas; an experiment
-page only when it introduces a formula. The request names the page or the files.
+**What to read.** Every watched report file that has an equation (a file named in `watch` in `{{LAB}}/lab.json` with
+you among its characters); findings pages with formulas; an experiment page only when it introduces a displayed
+formula of its own, outside its Bars, after it is scored. The request names the file and the check.
+
+**When the request names a check**, record what you find with the Lab's tool instead of writing a report page; the
+Lab writes the page at `/proof/<check>`:
+
+    python3 {{LAB}}/tools/edit.py equation <check> --label "(3)" --written '<the equation exactly as the file has it>' --derived '<the result of your derivation, as one LaTeX equation>' --agrees yes|no --note "<the steps, in one or two sentences>"
+    python3 {{LAB}}/tools/edit.py symbol <check> --old '<the line as written>' --new '<the line with the symbol as the notation page writes it>' --why "<one sentence>"
+
+A symbol that disagrees with the notation page is recorded as the corrected line; it is shown to the owner and is
+never applied by the Lab. **For a report file, each equation you record is derived a second time** by the ChatGPT
+model, on its own: it is given the text up to and including the equation and the notation page, and not your
+derivation. The page of the check then shows, for each equation, the equation as written, your derivation and the
+second one, with a verdict: all agree, two agree (which two), or all differ. An equation that you or the second
+derivation cannot confirm reaches the owner as "needs you", with the versions side by side. When Codex is not
+available, the second derivation is left out and the page says so.
 
 For each numbered or displayed equation:
 

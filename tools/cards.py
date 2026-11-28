@@ -15,7 +15,8 @@ it always holds this form. This file is the library behind those verbs:
 
     open_flags()                  every flag that is not fixed, of all families
     closure(script)               the files of the project a script reads in through Python imports, itself included
-    by_code(flag, files)          does the flagged file or function belong to those files? (exact)
+    by_code(flag, files, script)  does the script run the flagged function, or is it the flagged file? (exact, by use; see callgraph.py)
+    by_code_look(...)             the same, with the flags that are only imported or where the calls cannot be followed
     by_reading(script, flags)     which flags a fast model finds in the script from their "recognize" sentences (one Codex call)
     saving(flag, minutes)         the minutes a flag would save on a run of that expected length
     request_of(text)              the numbers in a machine request written in words
@@ -116,6 +117,22 @@ def flag_set(fid, state, reason, pages=()):
     return None
 
 
+def flag_edit(fid, changes, by=None):
+    """Change fields of a recorded flag (what, seen, recognize, saving_min, share, file, function). The earlier values
+    are kept in the flag's list "edits". Returns the flag with the names of the fields that changed, or None."""
+    for fam in families():
+        d = load(fam)
+        for f in d["flags"]:
+            if f.get("id") == fid:
+                was = {k: f.get(k) for k in changes if f.get(k) != changes[k]}
+                if was:
+                    f.update(changes)
+                    f.setdefault("edits", []).append(dict(t=time.time(), by=by, was=was))
+                    save(d)
+                return dict(f, family=fam, changed=sorted(was))
+    return None
+
+
 def put_off_for(f, name):
     return next((p for p in reversed(f.get("put_off") or []) if p.get("page") == name), None)
 
@@ -203,19 +220,37 @@ def closure(script, limit=400):
     return out
 
 
-def by_code(f, files):
-    """Why a flag applies to these files, exactly, or None: the flagged file is among them and, when the flag names a
-    function, that function is still defined there and used somewhere in them."""
+def by_code(f, files, script=None):
+    """Why a flag applies to these files, exactly, or None. It applies by use, not by import: the script is the flagged
+    file, or it runs the flagged function (directly or through what it calls; see callgraph.py). See by_code_look for
+    the flags that are only in a file the script imports, or where the calls could not be followed."""
+    verdict, why = by_code_look(f, files, script)
+    return why if verdict == "runs" else None
+
+
+def by_code_look(f, files, script=None):
+    """(verdict, why) for one flag and the files of a script: "runs" (it applies and may hold the launch), "imports"
+    (the flagged code is in a file the script imports and not in the code it runs), "unknown" (the calls could not be
+    followed; it does not hold the launch), or (None, None) when the flagged file is not read in at all, or the flagged
+    function is no longer defined there."""
+    import callgraph
     path = f.get("file")
     if not path or path not in files:
-        return None
+        return None, None
     fn = f.get("function")
-    if not fn:
-        return f"the run reads in {path}"
-    if not re.search(rf"^\s*(?:async\s+)?def\s+{re.escape(fn)}\b", files[path], re.M):
-        return None
-    uses = sum(len(re.findall(rf"(?<![\w.]){re.escape(fn)}\b|\.{re.escape(fn)}\b", src)) for src in files.values())
-    return f"the run reads in {path} and uses {fn}" if uses >= 2 else None
+    if fn and path.endswith(".py") and not re.search(rf"^\s*(?:async\s+)?def\s+{re.escape(fn)}\b|^\s*class\s+{re.escape(fn)}\b", files[path], re.M):
+        return None, None
+    if not path.endswith(".py") or not script:
+        return "runs", f"the run reads in {path}"
+    try:
+        verdict, why = callgraph.reach(script, files, path, fn)
+    except Exception as e:  # noqa: BLE001  the look itself failed: it cannot tell, and does not hold
+        return "unknown", f"the calls could not be followed ({type(e).__name__})"
+    if verdict == "imports":
+        why = f"in a file this script imports ({path}), not in the code it runs"
+    elif verdict == "unknown":
+        why = "could not tell: " + why
+    return verdict, why
 
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["applies"], "properties": {"applies": {"type": "array", "items": {

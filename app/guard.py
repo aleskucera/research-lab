@@ -10,20 +10,28 @@ by a subagent (a Hand, a reviewer, a Searcher) carries the field "agent_id"; a c
 not. Each profile is an allow-list: what is not on it is refused, and if the input cannot be read, the profile is not
 known, or the check itself fails, the call is refused.
 
-    archmage (the default)   his own calls: reading, searching, starting helpers, a few commands. He does not do the
-                             work himself. Calls of his helpers pass untouched: they keep everything they could do.
+    archmage (the default)   his own calls: reading, searching, starting helpers, a few commands (the Lab's work.py,
+                             write.py, ask.py and line.py among them). He does not do the work himself. Calls of his helpers pass untouched: they keep everything they could do.
     librarian                his own calls: reading and searching files, WebSearch and WebFetch, starting a Searcher
                              (subagent type "searcher"; also "web-fetch", through which Claude Code opens a web page)
                              and no other helper, searching files with grep, rg, find, cat, head, tail, wc, writing Markdown files inside
                              <Lab>/pages/library/, the Lab's tools (work.py, ask.py, discuss.py, library.py) and the
                              read-only git, ls and pwd. Calls of his helpers: reading, searching files and the web.
     arithmancer              her own calls: reading and searching files (also with grep, rg, find, cat, head, tail, wc), the Lab's tools (work.py, ask.py,
-                             discuss.py), the read-only git, ls and pwd. No edits, no web, no helpers.
-    librarian-check, arithmancer-check
+                             discuss.py, edit.py, which records what she finds in a check and changes no text), the read-only git, ls and pwd.
+                             No edits, no web, no helpers.
+    duelist                  her own calls: reading and searching files (also with grep, rg, find, cat, head, tail, wc), the Lab's tools (work.py, ask.py,
+                             discuss.py, propose.py), the read-only git, ls and pwd. No edits, no web, no helpers.
+    librarian-check, arithmancer-check, duelist-check
                              the same for a run that a rule started, where the advisor writes a report as a reviewer:
                              in addition Markdown files inside <Lab>/pages/reviews/, `date`, and the Lab's page check.
     open                     everything, apart from the rule below: for a reviewer that a rule started, and for the
                              Archmage when "May do the work himself" is on.
+    steward                  the Chatelaine's look: reading and searching files (also with grep, rg, find, cat, head,
+                             tail, wc), the read-only git, ls, pwd and date, the Lab's tools work.py, chatelaine.py (check,
+                             list), line.py list, commit.py status and experiment.py status, approved and flag list; writing
+                             <Lab>/pages/open-items.md, and in <Lab>/pages/index.md only the section "Needs your attention".
+                             No helpers, no web.
 
 In every profile, and for the calls of every helper (a Hand, a reviewer, a Searcher), the steps of git that commit,
 push, stage files, rewrite commits or throw work away are refused first (see "nobody but the owner commits" below):
@@ -116,8 +124,8 @@ def bash(cmd, cwd, root, labrel):
     if w[0] in ("python3", "python") and len(w) >= 2:
         tools = os.path.join(root, labrel, "tools")
         tool = os.path.realpath(os.path.join(cwd, w[1]))
-        if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py"))):   # ask.py: a question to an advisor
-            return None
+        if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py")), os.path.realpath(os.path.join(tools, "line.py"))):
+            return None   # ask.py: a question to an advisor; line.py: proposals about lines of inquiry, which the owner confirms (it writes no page)
         if tool == os.path.realpath(os.path.join(tools, "write.py")):
             drafts = os.path.join(root, labrel, "state", "drafts")
             for i, a in enumerate(w[2:], 2):
@@ -170,7 +178,9 @@ SEARCH_BAD = {"find": ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint
 # "web-fetch" is the helper through which Claude Code 2.1.3xx opens a web page for a session; its WebFetch call is read like any other.
 ADVISOR = {"librarian": dict(name="the Librarian", does="he reads, searches and keeps the Library", web=True, helpers={"searcher", "web-fetch"}, write=("library",), tools=("work.py", "ask.py", "discuss.py", "library.py")),
            "arithmancer": dict(name="the Arithmancer", does="she reads, derives and proposes; the notation page is written by the Lab when the owner presses Adopt", web=False, helpers=set(), write=(),
-                               tools=("work.py", "ask.py", "discuss.py"))}
+                               tools=("work.py", "ask.py", "discuss.py", "edit.py")),
+           "duelist": dict(name="the Duelist", does="she reads, tests a claim and proposes the smallest run that would settle a rival; she changes no file and starts nothing", web=False,
+                           helpers=set(), write=(), tools=("work.py", "ask.py", "discuss.py", "propose.py"))}
 SEP = r"(?:\s|[+_.\-/]|%20)+"
 
 
@@ -278,6 +288,83 @@ def judge_advisor(d, root, labrel, profile):
         why = bash_advisor(str(inp.get("command") or ""), str(d.get("cwd") or root), root, labrel, p, check)
         return ("allow", "", "") if why is None else ("refuse", "this command is not allowed: " + why, "")
     return "refuse", f"the tool {name} is not on the list", ""
+
+
+# ------------------------------------------------------------------ the Chatelaine: her page, and one section of the home page
+ATTENTION = "Needs your attention"
+
+
+def outside_section(text, head=ATTENTION):
+    """The text of a page without the section `## <head>` (its heading kept): what she may not change."""
+    m = re.search(rf"^## +{re.escape(head)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return text if not m else text[:m.start(1)] + "\0" + text[m.end(1):]
+
+
+def steward_write(d, root, labrel):
+    """None when this change of a file is hers to make, else the reason."""
+    name, inp = d.get("tool_name"), d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
+    path = os.path.realpath(os.path.join(str(d.get("cwd") or root), str(inp.get("file_path") or inp.get("notebook_path") or "")))
+    items, home = os.path.realpath(os.path.join(root, labrel, "pages", "open-items.md")), os.path.realpath(os.path.join(root, labrel, "pages", "index.md"))
+    if path == items and name in ("Write", "Edit", "MultiEdit"):
+        return None
+    if path != home or name not in ("Write", "Edit", "MultiEdit"):
+        return f"she may change only {labrel}/pages/open-items.md and the section \"{ATTENTION}\" of {labrel}/pages/index.md"
+    try:
+        cur = open(home, encoding="utf-8").read()
+    except OSError:
+        return f"{labrel}/pages/index.md could not be read"
+    if name == "Write":
+        new = str(inp.get("content") or "")
+    else:
+        new = cur
+        for e in (inp.get("edits") if name == "MultiEdit" else [inp]) or []:
+            old_s, new_s = str(e.get("old_string") or ""), str(e.get("new_string") or "")
+            if not old_s or old_s not in new:
+                return "the text to replace is not in the page as it is now"
+            new = new.replace(old_s, new_s) if e.get("replace_all") else new.replace(old_s, new_s, 1)
+    if outside_section(new) != outside_section(cur):
+        return f"the change reaches outside the section \"{ATTENTION}\" of the home page"
+    return None
+
+
+def steward_bash(cmd, cwd, root, labrel):
+    w, glob = words(cmd)
+    if w is None:
+        return "it is more than one plain command (a pipe, a redirection, a second command, a variable, a substitution or an escape)"
+    if not w:
+        return "it is empty"
+    if w[0] in ("ls", "pwd") or (w[0] == "date" and all(a.startswith("+") for a in w[1:])):
+        return None
+    if w[0] in SEARCH:
+        bad = [a for a in w[1:] if a.split("=")[0] in SEARCH_BAD.get(w[0], ())]
+        return f"the option {bad[0]} runs a program or changes files" if bad else None
+    if glob:
+        return "it has a wildcard outside quotes"
+    if w[0] == "git":
+        if len(w) < 2 or w[1] not in GIT_READ:
+            return "of git only status, log, diff and show are allowed, with the word right after git"
+        return "that option of git writes a file or runs a program" if any(a.startswith(("--ou", "--ext")) for a in w[2:]) else None
+    if w[0] in ("python3", "python") and len(w) >= 2:
+        tool = os.path.realpath(os.path.join(cwd, w[1]))
+        t = lambda n: os.path.realpath(os.path.join(root, labrel, "tools", n))  # noqa: E731
+        rest = w[2:]
+        if tool == t("work.py") or (tool == t("chatelaine.py") and rest[:1] in (["check"], ["list"])) or (tool == t("line.py") and rest[:1] == ["list"]) \
+                or (tool == t("commit.py") and rest[:1] == ["status"]) or (tool == t("experiment.py") and (rest[:1] in (["status"], ["approved"]) or rest[:2] == ["flag", "list"])):
+            return None
+    return "it is not one of the commands on her list"
+
+
+def judge_steward(d, root, labrel):
+    name, inp = d.get("tool_name"), d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
+    if name in ADV_READ or name in PLAN or name in STEER or name in HELPER:
+        return "pass", ""
+    if name in WRITE:
+        why = steward_write(d, root, labrel)
+        return ("allow", "") if why is None else ("refuse", why)
+    if name == "Bash":
+        why = steward_bash(str(inp.get("command") or ""), str(d.get("cwd") or root), root, labrel)
+        return ("allow", "") if why is None else ("refuse", "this command is not allowed: " + why)
+    return "refuse", f"the tool {name} is not on her list (no helpers, no web)"
 
 
 # ------------------------------------------------------------------ nobody but the owner commits
@@ -640,6 +727,21 @@ def main():
               + ("" if helper or kind == "private" else f"Commands on the list, each as one plain command: {tools}, git status, git log, git diff, git show, ls, pwd, grep, rg, find, cat, head, tail, wc. "
                  "If the work needs more, say so in your answer."), file=sys.stderr)
         return 2
+    if profile == "steward":
+        try:
+            verdict, why = judge_steward(d, root, labrel)
+        except Exception as e:  # noqa: BLE001
+            verdict, why = "refuse", f"the Lab's check failed ({e!r})"
+        if verdict == "pass":
+            return 0
+        if verdict == "allow":
+            return allow("on the Chatelaine's list in the Lab")
+        note(notes, blocked=str(d.get("tool_name")), what=what, why=why[:300])
+        print(f"Refused by the Lab: {why}. The Chatelaine keeps the list and does none of the items. Do not try another way. "
+              f"She may write {labrel}/pages/open-items.md and the section \"{ATTENTION}\" of {labrel}/pages/index.md, and run, each as one plain command: "
+              f"python3 {labrel}/tools/work.py ..., python3 {labrel}/tools/chatelaine.py check|list, python3 {labrel}/tools/line.py list, python3 {labrel}/tools/commit.py status, "
+              f"python3 {labrel}/tools/experiment.py status|approved <folder>, git status, git log, git diff, git show, ls, pwd, date, grep, rg, find, cat, head, tail, wc.", file=sys.stderr)
+        return 2
     if profile != "archmage":
         note(notes, blocked=str(d.get("tool_name")), what=what, why="unknown profile")
         print(f"Refused by the Lab: the check was started with a profile it does not know ({profile!r}), so every step is refused.", file=sys.stderr)
@@ -658,7 +760,8 @@ def main():
     print(f"Refused by the Lab: in the Lab's chat the Archmage does not do the work himself; {why}. "
           f"Do not try another way. For any change or any command, send a Hand (subagent type \"hand\") with a complete brief; for text, use the Writer. "
           f"What you may run yourself, as one plain command each: python3 {labrel}/tools/work.py ..., python3 {labrel}/tools/write.py ... "
-          f"(--out only under {labrel}/state/drafts/), python3 {labrel}/tools/ask.py librarian|arithmancer \"<question>\", git status, git log, git diff, git show, ls, pwd.", file=sys.stderr)
+          f"(--out only under {labrel}/state/drafts/), python3 {labrel}/tools/ask.py librarian|arithmancer \"<question>\", python3 {labrel}/tools/line.py list|propose|assign|close-proposal ..., "
+          "git status, git log, git diff, git show, ls, pwd.", file=sys.stderr)
     return 2
 
 

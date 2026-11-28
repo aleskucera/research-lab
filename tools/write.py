@@ -15,6 +15,9 @@ Its model and thinking effort are set on its page of the Lab (/cast/writer, kept
 When a file named with --from is an experiment page that has been scored and not yet audited by the Tracker, the
 returned text begins with one line that names those pages, and the tool says so on standard error.
 
+With --out, the task and the --from files are kept beside the draft in <Lab folder>/state/writer_sources.json, so that a
+passage of it that the Scribe sends back can go to the Writer again with the material it was written from.
+
 It needs the Codex command line, signed in. Without it the tool ends with a message and writes nothing.
 """
 import argparse
@@ -58,6 +61,30 @@ def unaudited(sources):
     return "[" + " ".join(parts) + "]" if parts else ""
 
 
+SOURCES = os.path.join(LAB, "state", "writer_sources.json")   # for each draft written with --out: the task and the --from files
+
+
+def keep_sources(out, task, src):
+    """Keep the task and the --from files beside the draft, so that a passage taken from it can be sent back to the
+    Writer later with the material it was written from (the Scribe's one round). The newest 300 drafts are kept."""
+    import fcntl
+    import json
+    try:
+        os.makedirs(os.path.dirname(SOURCES), exist_ok=True)
+        with open(SOURCES + ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                d = json.load(open(SOURCES, encoding="utf-8"))
+            except (OSError, ValueError):
+                d = {}
+            d = d if isinstance(d, dict) else {}
+            d[os.path.realpath(out)] = dict(task=task[:4000], sources=[os.path.relpath(os.path.realpath(os.path.join(os.getcwd(), x)), ROOT) for x in src], t=time.time())
+            d = dict(sorted(d.items(), key=lambda kv: kv[1].get("t") or 0)[-300:])
+            cast.write_atomic(SOURCES, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001  the draft is written; only the note of its sources is missing
+        print(f"(the sources of the draft were not kept: {e!r})", file=sys.stderr)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("task")
@@ -92,6 +119,7 @@ if __name__ == "__main__":
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             open(a.out, "w", encoding="utf-8").write(text + "\n"); print(f"written to {a.out} ({len(text.split())} words)")
+            keep_sources(a.out, a.task, a.src)
         else:
             print(text)
     except subprocess.TimeoutExpired:

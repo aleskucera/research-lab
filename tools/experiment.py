@@ -5,7 +5,7 @@ Used from the project root:
     python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>] [-- <the command you start>]
     python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [-- <the command that starts the run>]
     python <Lab folder>/tools/experiment.py end      <page folder>
-    python <Lab folder>/tools/experiment.py score    <page folder>
+    python <Lab folder>/tools/experiment.py score    <page folder> [--surprise "<bar>: expected holds, failed" ...]
     python <Lab folder>/tools/experiment.py status   <page folder>
     python <Lab folder>/tools/experiment.py approved <page folder>            the Bars and Setup as the owner approved them
     python <Lab folder>/tools/experiment.py estimate <page folder> --minutes <minutes from now until the run ends> [--by speed]
@@ -14,6 +14,7 @@ Used from the project root:
     python <Lab folder>/tools/experiment.py flag add --family <family> --by <speed|resources> --what "..." --seen "..." --recognize "..." --saving <minutes per run> [--share <part of the run, 0 to 1>] [--file <path> [--function <name>]]
     python <Lab folder>/tools/experiment.py flag <id> fixed  "<what was changed>"
     python <Lab folder>/tools/experiment.py flag <id> notnow "<reason>" [--page <page folder>]
+    python <Lab folder>/tools/experiment.py flag edit <id> [--what "..."] [--seen "..."] [--recognize "..."] [--saving <minutes>] [--share <0 to 1>] [--file <path> [--function <name>]] [--by <who>]
     python <Lab folder>/tools/experiment.py flag list
 
 The page folder is the name of the experiment's folder under <Lab folder>/pages/experiments/.
@@ -35,7 +36,11 @@ are evened out):
 
 `launch` records a launch under the same three conditions for a run that is started by hand right after it, and
 refuses with exit code 2 when one is missing. `--force "<reason>"` records the launch anyway; the page then shows
-"launched without approval" with the reason. `relaunch` records a new run of the same page under the same approval
+"launched without approval" with the reason. When `ready` stored a start command and no command is given after `--`,
+a forced launch has the server start that stored command, exactly as at its own launch (environment, run.log, the
+end recorded at exit under --until-exit). Only the owner's click on the page approves; the override is the only
+other route. When a run ends (`end`, or the exit of the stored command under --until-exit), the rule "a run has
+ended" queues a Hand that scores the page (pages/guide/briefs/scoring.md). `relaunch` records a new run of the same page under the same approval
 and ruling when its Bars and Setup are unchanged; a run that is still recorded as running is recorded as stopped.
 
 A launch queues the Clockwright at once and the Vaultwarden a few minutes later; `score` queues the Judge and the
@@ -291,6 +296,13 @@ def run_log(name):
     return os.path.join(state_dir(name), "run.log")
 
 
+HOW = {"code": "in the code", "reading": "by reading the script", "imports": "listed only", "unknown": "listed only"}
+
+
+def how_words(f):
+    return HOW.get(f.get("how"), f.get("how") or "")
+
+
 def flags_for(name, rd):
     """The flags found for this page when it was declared ready, as they stand now: each flag of the card with how it
     was found, what it would save on this run, and whether it still holds the launch."""
@@ -300,7 +312,8 @@ def flags_for(name, rd):
         if not f:
             continue
         s, po = cards.saving(f, rd.get("minutes")), cards.put_off_for(f, name)
-        out.append(dict(f, how=e.get("how"), why=e.get("why"), saving=s, put_off_here=po, blocks=f.get("state") != "fixed" and not po and s >= cards.BLOCKS_MIN))
+        held = e.get("how") in ("code", "reading")   # "imports" and "unknown" are listed and hold nothing
+        out.append(dict(f, how=e.get("how"), why=e.get("why"), saving=s, put_off_here=po, blocks=held and f.get("state") != "fixed" and not po and s >= cards.BLOCKS_MIN))
     return out
 
 
@@ -332,7 +345,10 @@ def status(name):
         differs = None   # nothing was ever seen
     audit = next((r for r in reversed(ruled) if r["who"] == "audit" and r["ruling"] not in BEFORE and scored and r["ended"] >= scored), None)
     on_page = bool(section(text, "Scored"))   # a page written before this record existed says so itself
-    older = not rec and not revs and (on_page or bool(section(text, "Results")))
+    # A page that was scored before the Lab kept runs (a Scored section with text, and no launch and no `ready` in the
+    # record) is finished: it never asks for approval and raises no item, whatever reviews were logged on it since.
+    scored_before = on_page and not launch and not rd and not scored
+    older = scored_before or (not rec and not revs and (on_page or bool(section(text, "Results"))))
     returned = []
     if launch:
         for who in ("speed", "resources"):
@@ -348,7 +364,7 @@ def status(name):
     return dict(name=name, page=page, exists=text is not None, bars=bool(now["bars_hash"]), setup=bool(now["setup_hash"]), marks=now, bars_text=bars, setup_text=setup,
                 setup_lacks=setup_lacks(setup) if setup else [], judge=judge, judge_ok=judge_ok, stale=bool(judge and judge["ruling"] == "may launch" and not judge_ok),
                 repeats=repeats, seen=seen, last_seen=dict(t=ap["t"], of=ap_page) if ap else None, differs=differs,
-                launch=launch, ended=rec.get("ended"), scored=scored, scored_on_page=not rec and on_page, audit=audit, reviews=revs, older=older,
+                launch=launch, ended=rec.get("ended"), scored=scored, scored_on_page=(not rec or scored_before) and on_page, audit=audit, reviews=revs, older=older, scored_before=scored_before,
                 needs_approval=bool(now["bars_hash"]) and not seen and not older and (not launch or pending),
                 ready=rd, pending=pending, command=cmd, cmd_changed=cmd_changed, flags=flags, reading=reading, request=(rd or {}).get("request") or [],
                 family=rec.get("family") or (rd or {}).get("family"), estimate=rec.get("estimate"), returned=returned, stopped=rec.get("stopped"),
@@ -420,7 +436,10 @@ def item_close(title, note):
 
 
 def item_raise(st):
-    """Put (or refresh) the item that asks the owner to look at the bars of this page."""
+    """Put (or refresh) the item that asks the owner to look at the bars of this page. Never for a page scored before
+    the Lab kept runs."""
+    if st.get("older"):
+        return
     w = differs_words(st)
     item_wait(item_name(st["name"]), "referee", st["page"], "before an experiment starts", st["name"] + " waits for your approval. " + w[:1].upper() + w[1:])
 
@@ -474,6 +493,38 @@ def ask(kind, name):
 
 
 RULE_BEFORE, RULE_RUNNING, RULE_AFTER = "before an experiment starts", "an experiment is running", "after scoring"
+RULE_ENDED = "a run has ended"
+SCORING_LIMIT_S = 60 * 60   # the scoring Hand's time limit
+
+
+def scoring_ask(name, code=None, ended=None):
+    """What the scoring Hand is asked when a run has ended. The brief itself is a page the owner can edit."""
+    page, brief = f"{LABREL}/pages/experiments/{name}/index.md", f"{LABREL}/pages/guide/briefs/scoring.md"
+    bad = code not in (0, None)
+    return (f"The Lab started you by a rule ({RULE_ENDED}); nobody reads your last message, so what you write on the page and in `work.py done` is what is kept. "
+            f"The run of the experiment page {page} ended at {when(ended or time.time())}" + (f", and its start command ended with code {code}" if code is not None else "") + ". "
+            f"Read {brief} first and follow it exactly for this one page." + (" The run ended with an error: do what the brief says for that case, which is to report what the log says and not to score." if bad else "")
+            + f" Announce yourself with `python3 {LABREL}/tools/work.py start \"Scoring {name}\" --who worker --task experiment --page experiments/{name} --note \"...\"` and close the same entry with "
+            f"`work.py done` (or `fail`) with the same name and page. Output of the start command, when the Lab ran it: {os.path.relpath(run_log(name), ROOT)}. "
+            f"`python3 {LABREL}/tools/experiment.py status {name}` and `approved {name}` print the state and the bars as approved.")
+
+
+def queue_scoring(name, code=None):
+    """The rule "a run has ended": queue a Hand that scores the page (or, after an error, reports what the log says).
+    Once per run: the record keeps that it was queued."""
+    rec = load().get(name) or {}
+    if not rec.get("launch") or rec.get("scored") or (rec.get("launch") or {}).get("scoring_queued"):
+        return None
+
+    def put(d):
+        ln = (d.get(name) or {}).get("launch") or {}
+        if ln.get("scoring_queued"):
+            return False
+        ln["scoring_queued"] = time.time()
+        return True
+    if not change(put):
+        return None
+    return rules.put("worker", RULE_ENDED, f"experiments/{name}/index.md", scoring_ask(name, code, rec.get("ended")), limit_s=SCORING_LIMIT_S, model="opus")
 
 
 # ------------------------------------------------------------------ ready: the page is declared ready, with the command that starts the run
@@ -487,9 +538,11 @@ def scan_code(name, st):
     files = cards.closure(script) if script else {}
     found = []
     for f in cards.open_flags():
-        why = cards.by_code(f, files)
-        if why:
+        verdict, why = cards.by_code_look(f, files, script)
+        if verdict == "runs":
             found.append(dict(id=f["id"], how="code", why=why))
+        elif verdict:   # listed, and holds nothing: in a file it imports, not in the code it runs; or the calls could not be followed
+            found.append(dict(id=f["id"], how=verdict, why=why))
     req = cards.request_of(next((v for k, v in setup.items() if "machine" in k), ""))
     needs = cards.load(family)["needs"] if family in cards.families() else {}
     note = cards.more_than_needed(req, needs) if needs else []
@@ -499,14 +552,15 @@ def scan_code(name, st):
 def scan_reading(name):
     """The second look for flags, by a fast model that reads the script. Writes what it found into the record."""
     rd = (load().get(name) or {}).get("ready") or {}
-    have = {e["id"] for e in rd.get("flags") or []}
+    have = {e["id"] for e in rd.get("flags") or [] if e.get("how") == "code"}   # a flag only imported, or not followed, is read for again
     got, note = cards.by_reading(rd.get("script"), [f for f in cards.open_flags() if f["id"] not in have]) if rd.get("script") else ({}, "the Setup names no script that is a file of the project")
 
     def put(d):
         cur = (d.get(name) or {}).get("ready")
         if not cur or cur.get("t") != rd.get("t"):
             return
-        cur["flags"] = (cur.get("flags") or []) + [dict(id=i, how="reading", why=w) for i, w in got.items() if i not in {e["id"] for e in cur.get("flags") or []}]
+        keep = [e for e in cur.get("flags") or [] if e.get("how") == "code" or e["id"] not in got]   # the reading check found it: it holds, by reading
+        cur["flags"] = keep + [dict(id=i, how="reading", why=w) for i, w in got.items() if i not in {e["id"] for e in keep}]
         cur["reading"] = note or "done"
     change(put)
     flag_items(name)
@@ -521,7 +575,7 @@ def flag_items(name):
         if f["blocks"]:
             item_wait(item_name(name, f"Flag {f['id']}"), f.get("by") if f.get("by") in ("speed", "resources") else "speed", st["page"], "open flags before a launch",
                       f"For the Archmage: the launch of {name} waits for the open flag {f['id']}, which would save about {f['saving']:.0f} min on this run. {f.get('what') or ''} "
-                      f"Found {('in the code' if f['how'] == 'code' else 'by reading the script')}: {f.get('why') or ''}. Have it fixed and mark it fixed, or put it off: "
+                      f"Found {how_words(f)}: {f.get('why') or ''}. Have it fixed and mark it fixed, or put it off: "
                       f"python3 {LABREL}/tools/experiment.py flag {f['id']} notnow \"<reason>\" --page {name}")
 
 
@@ -531,7 +585,7 @@ def make_ready(name, argv, where=None, minutes=None, until_exit=False, sync=Fals
     st = status(name)
     script, family, found, note = scan_code(name, st)
     now = time.time()
-    others = [f for f in cards.open_flags() if f["id"] not in {e["id"] for e in found} and f.get("recognize")]
+    others = [f for f in cards.open_flags() if f["id"] not in {e["id"] for e in found if e["how"] == "code"} and f.get("recognize")]   # imported only, or not followed: read for too
     rd = dict(t=now, argv=list(argv) if argv else None, where=where, minutes=minutes, until_exit=bool(until_exit), script=script, family=family, flags=found,
               reading="pending" if others and script else ("no other open flag to look for" if script else "the Setup names no script that is a file of the project"),
               request=note, relaunch=bool(relaunch), done=False, **st["marks"])
@@ -694,7 +748,7 @@ def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss
             rec.setdefault("history", []).append({k: rec.get(k) for k in RUN_KEYS})
         for k in RUN_KEYS:
             rec.pop(k, None)
-        rec.update(launch=dict(st["marks"], t=now, where=where, job=job, minutes=minutes, forced=force if force and miss else None, missing=list(miss) if force else [],
+        rec.update(launch=dict(st["marks"], bars=st["bars_text"], setup=st["setup_text"], t=now, where=where, job=job, minutes=minutes, forced=force if force and miss else None, missing=list(miss) if force else [],
                                judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None, record=prov), ended=None, scored=None)
         if rec.get("ready"):
             rec["ready"]["done"] = True
@@ -744,7 +798,8 @@ def say(st):
     s = st["seen"]
     out.append("  seen by owner: " + ((f"approved at {when(s['t'])}" if s["own"] else f"same bars and setup as {s['of']}, approved at {when(s['t'])}") if s else "no" + ("; " + differs_words(st) if st["bars"] and not st["older"] else "")))
     if st["older"]:
-        out.append("  note:          this page is older than the reviews: no launch and no review was recorded for it")
+        out.append("  note:          " + ("this page was scored before the Lab kept a record of runs, so it needs no approval and no launch" if st.get("scored_before")
+                                          else "this page is older than the reviews: no launch and no review was recorded for it"))
     rd = st["ready"]
     if rd:
         out.append(f"  ready:         declared at {when(rd['t'])}" + (f"; start command: {st['command']}" if st["command"] else "; no start command, the run is started by hand")
@@ -755,7 +810,7 @@ def say(st):
     out.append("  family:        " + (f"{fam}  (card: {cards.lab_path(fam)})" if fam else f"not chosen yet; cards are in {LABREL}/pages/cards/, set it with:  python3 {LABREL}/tools/experiment.py family {st['name']} <family>"))
     for f in st["flags"]:
         out.append(f"  flag {f['id']}: {f['state']}" + (", put off for this page: " + f["put_off_here"]["reason"] if f["put_off_here"] else "") + f"; would save about {f['saving']:.0f} min"
-                   + ("; HOLDS THE LAUNCH" if f["blocks"] and st["pending"] else "") + f"; {cut(f.get('what') or '', 120)} (found {'in the code' if f['how'] == 'code' else 'by reading'}: {f.get('why')})")
+                   + ("; HOLDS THE LAUNCH" if f["blocks"] and st["pending"] else "") + f"; {cut(f.get('what') or '', 120)} ({how_words(f)}: {f.get('why')})")
     if rd and st["reading"] not in (None, "done"):
         out.append(f"  reading check: {st['reading']}")
     if st["request"]:
@@ -766,6 +821,8 @@ def say(st):
                    + (f"; without approval: {ln['forced']}" if ln.get("forced") else ""))
         if ln.get("exit_t"):
             out.append(f"  start command: ended at {when(ln['exit_t'])}" + (f" with code {ln['exit']}" if ln.get("exit") is not None else ""))
+    elif st.get("scored_before"):
+        out.append("  launched:      not recorded; none is needed")
     else:
         miss = missing(st)[0]
         out.append("  launched:      no" + ("; it may be launched" if not miss else ""))
@@ -804,14 +861,16 @@ def main():
     ap.add_argument("--where", default=None, help="ready, launch: the machine")
     ap.add_argument("--job", default=None, help="launch: the job id or process id there")
     ap.add_argument("--minutes", type=float, default=None, help="ready, launch: how long the run is expected to take; estimate: minutes from now until it ends; needs: the time a run needs")
-    ap.add_argument("--force", default=None, metavar="REASON", help="launch: record the launch without the ruling, the approval or the flags, with the reason")
+    ap.add_argument("--force", default=None, metavar="REASON", help="launch: record the launch without the ruling, the approval or the flags, with the reason; with a stored start command, the Lab starts it")
     ap.add_argument("--until-exit", action="store_true", help="ready: the start command runs for the whole experiment; the Lab records the end when it exits")
     ap.add_argument("--page", default=None, help="flag <id> notnow: the experiment page it is put off for")
-    ap.add_argument("--by", default=None, help="estimate, flag add, needs: who says so (speed, resources)")
+    ap.add_argument("--surprise", action="append", default=None, metavar="BAR: EXPECTED, OUTCOME",
+                    help="score: a bar whose outcome differs from the expectation written before the run, as \"<bar>: expected holds, failed\"; once per such bar")
+    ap.add_argument("--by", default=None, help="estimate, flag add, flag edit, needs: who says so (speed, resources)")
     for o in ("family", "what", "seen", "recognize", "file", "function", "machine", "note"):
-        ap.add_argument("--" + o, default=None, help="flag add / needs")
+        ap.add_argument("--" + o, default=None, help="flag add / flag edit / needs")
     for o in ("saving", "share", "gpus", "cores", "mem-gb"):
-        ap.add_argument("--" + o, type=float, default=None, help="flag add / needs")
+        ap.add_argument("--" + o, type=float, default=None, help="flag add / flag edit / needs")
     a = ap.parse_intermixed_args(argv)
     tool = f"python3 {LABREL}/tools/experiment.py"
     if a.verb == "flag":
@@ -840,6 +899,17 @@ def main():
         scan_reading(name); return
     if a.verb == "approved":
         apv = st["approved"]
+        ln = rec_launch = (load().get(name) or {}).get("launch") or {}
+        if not apv and ln.get("forced"):   # launched by the override: the bars the run was launched on are the ones to score against
+            bars = ln.get("bars") if ln.get("bars") is not None else (st["bars_text"] if ln.get("bars_hash") == st["marks"]["bars_hash"] else None)
+            setup = ln.get("setup") if ln.get("setup") is not None else (st["setup_text"] if ln.get("setup_hash") == st["marks"]["setup_hash"] else None)
+            if bars is None:
+                sys.exit(f"{name} was launched without approval ({ln['forced']}), and the Bars text of the launch is not stored and differs from the page now; score nothing and report this.")
+            print(f"The owner has not approved {name}: it was launched without approval at {when(ln['t'])} ({ln['forced']}). Score against the Bars and Setup as the run was launched on them, "
+                  "and say on the page under Scored that no approval was given.")
+            print("The Bars section of the page as it is now is " + ("the same text" if ln.get("bars_hash") == st["marks"]["bars_hash"] else "NOT the same text") + ".")
+            print("\n## Bars (as launched)\n\n" + bars + "\n\n## Setup (as launched)\n\n" + (setup or "(not stored)"))
+            return
         if not apv:
             sys.exit(f"The owner has not approved {name} or a page it repeats, so no approved bars are stored.")
         print(f"The Bars and Setup of {name} as the owner approved them at {when(apv['t'])}" + (f" on the page {st['approved_on']}, which it repeats" if st["approved_on"] != name else "") + ".")
@@ -886,7 +956,10 @@ def main():
             item_raise(st)
         print(f"{name} is declared ready." + (f" Stored start command: {st['command']}" if st["command"] else " No start command was given: start the run by hand with `launch` when everything is in place."))
         for f in st["flags"]:
-            print(f"  flag {f['id']} applies ({'in the code' if f['how'] == 'code' else 'by reading'}: {f.get('why')}); it would save about {f['saving']:.0f} min: {cut(f.get('what') or '', 160)}"
+            if f["how"] in ("imports", "unknown"):
+                print(f"  flag {f['id']}: {f.get('why')}. It does not hold the launch; the reading check looks at it too.")
+                continue
+            print(f"  flag {f['id']} applies ({how_words(f)}: {f.get('why')}); it would save about {f['saving']:.0f} min: {cut(f.get('what') or '', 160)}"
                   + ("  IT HOLDS THE LAUNCH." if f["blocks"] else "  It does not hold the launch."))
         if st["request"]:
             print("  The request is more than the card says is needed: " + "; ".join(st["request"]) + ". This does not hold the launch.")
@@ -919,6 +992,8 @@ def main():
         miss, need_owner = missing(st)
         if not miss and running or a.force and running:
             sys.exit(f"Not launched: {name} is recorded as running since {when(rec['launch']['t'])}. Record its end first:  {tool} end {name}")
+        if a.force and not cmd and st["pending"] and st["command"]:   # the stored command: the Lab's server starts it, as its own launch does
+            return force_stored(name, st, a, miss, tool)
         if miss and not a.force:
             if need_owner and not running:
                 item_raise(st)
@@ -934,18 +1009,67 @@ def main():
         if rec.get("ended"):
             sys.exit(f"The run of {name} is already recorded as ended at {when(rec['ended'])}.")
         end_record(name)
-        print(f"End of {name} recorded at {when(now)}, {(now - rec['launch']['t']) / 60:.0f} min after the launch.")
+        q = queue_scoring(name, rec["launch"].get("exit"))
+        print(f"End of {name} recorded at {when(now)}, {(now - rec['launch']['t']) / 60:.0f} min after the launch."
+              + (" A Hand that scores the page has been queued by the rule \"a run has ended\"; if you were sent to score it, say so in your report and do not score it twice." if q else ""))
     elif a.verb == "score":
+        surprises = [" ".join(x.split()) for x in a.surprise or [] if x.strip()]
+        bad = [x for x in surprises if ":" not in x or "expected" not in x.lower()]
+        if bad:
+            sys.exit(f"A surprise is written \"<bar>: expected holds, failed\" (or \"expected fails, held\"); not: {bad[0]}. Nothing was recorded.")
+
         def put(d):
             r = d.setdefault(name, {})
             if r.get("launch") and not r.get("ended"):
                 r["ended"] = now
             r["scored"] = now
+            r["surprises"] = [dict(text=x[:400], t=now) for x in surprises]   # the bars of this scoring that came out against the expectation
         change(put)
         rules.put("referee", RULE_AFTER, st["page"], ask("after", name))
         rules.put("audit", RULE_AFTER, st["page"], ask("audit", name))
         print(f"Scoring of {name} recorded at {when(now)}." + ("" if rec.get("launch") else " No launch of it was recorded.") + " The Judge and the Tracker have been queued by a rule; until the Tracker has ruled, "
-              "the page and links to it are marked \"not yet audited\".")
+              "the page and links to it are marked \"not yet audited\"."
+              + (f" {len(surprises)} bar{'s' if len(surprises) != 1 else ''} came out against the expectation; the Lab asks the Duelist to test the conclusion." if surprises else ""))
+
+
+def force_stored(name, st, a, miss, tool):
+    """`launch --force "<reason>"` on a page with a stored start command: the server starts that command exactly as it
+    starts it after an approval (the same environment, the output in run.log, the end recorded when it exits under
+    --until-exit), and the launch is recorded as without approval when something was missing. Waits up to 20 s for
+    the server to take it, and says what happened."""
+    t0 = time.time()
+
+    def put(d):
+        rd = (d.get(name) or {}).get("ready")
+        if rd and not rd.get("done"):
+            rd["force"] = dict(reason=a.force.strip(), t=t0, where=a.where, job=a.job, minutes=a.minutes)
+    change(put)
+    alive = rules.server_alive()
+    for _ in range(40 if alive else 0):
+        ln = (load().get(name) or {}).get("launch") or {}
+        if ln.get("t", 0) >= t0 - 1 and ln.get("by") == "lab":
+            print(f"Started by the Lab at {when(ln['t'])}: {st['command']}" + (f" (process {ln['pid']})" if ln.get("pid") else "")
+                  + (f". Recorded as launched without approval ({'; '.join(miss)}): {a.force.strip()}" if miss else "") + f". Its output goes to {os.path.relpath(run_log(name), ROOT)}."
+                  + (" The Lab records the end when the command exits." if (st["ready"] or {}).get("until_exit") else f" Record the end with  {tool} end {name}.")
+                  + " Do not start the job yourself.")
+            return
+        log = read_tail(run_log(name))
+        if "could not be started" in log and os.path.getmtime(run_log(name)) >= t0:
+            sys.exit("The Lab could not start the stored command: " + log.strip().splitlines()[-1])
+        time.sleep(0.5)
+    if not alive:
+        print(f"The launch is stored: the Lab's server is not running, and it starts the stored command as soon as it is started ({LABREL}/lab serve). Do not start the job yourself.")
+    else:
+        print(f"The launch is stored, and the Lab has not started it within 20 seconds; `{tool} status {name}` shows when it does. Do not start the job yourself.")
+
+
+def read_tail(path, n=2000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - n))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def flag_verb(a, ap, tool):
@@ -972,6 +1096,43 @@ def flag_verb(a, ap, tool):
         f = cards.flag_add(fam, a.by or "speed", " ".join(a.what.split()), " ".join(a.seen.split()), " ".join(a.recognize.split()), a.saving, a.share, a.file, a.function)
         print(f"Flag {f['id']} recorded in the card of the family {fam} ({cards.lab_path(fam)}). It is looked for before each launch.")
         return
+    if args[0] == "edit":   # a reviewer corrects an entry of his own: the text, the saving, the place, the recognition sentence
+        if len(args) < 2:
+            sys.exit(f"Use:  {tool} flag edit <id> [--what \"...\"] [--seen \"...\"] [--recognize \"...\"] [--saving <minutes>] [--share <0 to 1>] [--file <path> [--function <name>]]")
+        fid = args[1]
+        f = cards.flag(fid)
+        if not f:
+            sys.exit(f"There is no flag {fid}. `{tool} flag list` prints them.")
+        ch = {}
+        for k in ("what", "seen", "recognize"):
+            v = getattr(a, k)
+            if v is not None:
+                if not v.strip():
+                    sys.exit(f"--{k} may not be empty.")
+                ch[k] = " ".join(v.split())
+        if a.saving is not None:
+            if a.saving < 0:
+                sys.exit("--saving is minutes per run, zero or more.")
+            ch["saving_min"] = a.saving
+        if a.share is not None:
+            if not 0 <= a.share <= 1:
+                sys.exit("--share is the part of a run the fix would save, from 0 to 1 (0 removes it).")
+            ch["share"] = a.share or None
+        if a.file is not None:
+            if a.file and not os.path.isfile(os.path.join(ROOT, a.file)):
+                sys.exit(f"--file {a.file} is not a file of the project (write the path from the top of the project, or \"\" to remove the place).")
+            ch["file"] = cards.rel(a.file) if a.file else None
+            if not a.file:
+                ch["function"] = None
+        if a.function is not None:
+            if a.function and not (ch.get("file") or f.get("file")):
+                sys.exit("--function needs a file: give --file too.")
+            ch["function"] = a.function or None
+        if not ch:
+            sys.exit("Name what to change: --what, --seen, --recognize, --saving, --share, --file or --function.")
+        g = cards.flag_edit(fid, ch, by=a.by)
+        print(f"Flag {fid} changed: {', '.join(g['changed'])}." if g["changed"] else f"Flag {fid} already had these values; nothing changed.")
+        return g
     if len(args) < 3 or args[1] not in ("fixed", "notnow") or not args[2].strip():
         sys.exit(f"Use:  {tool} flag <id> fixed \"<what was changed>\"   or   {tool} flag <id> notnow \"<reason>\" [--page <experiment folder>]")
     fid, state, reason = args[0], args[1], " ".join(args[2].split()).rstrip(".")

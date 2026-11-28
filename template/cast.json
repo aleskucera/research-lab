@@ -193,7 +193,7 @@
    "id": "editor",
    "name": "The Scribe",
    "label": "edit",
-   "job": "Reads pages against the writing guide and gives the words to use instead.",
+   "job": "Reads texts against the writing guide; her mechanical fixes are applied, and what needs judgment goes to the Writer once.",
    "kind": "reviewer",
    "family": "claude",
    "portrait": "scribe",
@@ -229,7 +229,7 @@
    "id": "skeptic",
    "name": "The Duelist",
    "label": "second opinion",
-   "job": "Looks for the cheapest explanation that would make a conclusion wrong.",
+   "job": "An advisor: takes one conclusion and the page it stands on, looks for the cheapest explanation that would make it wrong, and proposes the smallest run that would settle it.",
    "kind": "reviewer",
    "family": "claude",
    "portrait": "duelist",
@@ -241,13 +241,16 @@
    "subagent": "review-skeptic",
    "settings": {
     "may_interrupt": true
-   }
+   },
+   "tier": "advisor",
+   "advisor": "duelist",
+   "in_bar": false
   },
   {
    "id": "viewer",
    "name": "The Painter",
    "label": "look",
-   "job": "Looks at pages and figures in a browser and reports what cannot be read.",
+   "job": "Looks at pages, figures and the report's PDF as you see them, and reports what cannot be read or understood.",
    "kind": "reviewer",
    "family": "claude",
    "portrait": "painter",

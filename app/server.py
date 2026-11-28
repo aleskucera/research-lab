@@ -34,7 +34,9 @@ import cast as castlib  # noqa: E402  the registry of characters, their lessons 
 import cards  # noqa: E402  the cards of families of scripts and their flags (tools/cards.py)
 import experiment  # noqa: E402  the state of an experiment and what a launch needs (tools/experiment.py)
 import rules  # noqa: E402  the queue of rule runs (tools/rules.py)
+import line as lines  # noqa: E402  lines of inquiry: lines.json and the Line: rows of experiment pages (tools/line.py)
 import commit as commitlib  # noqa: E402  the changes of the project's repository, the proposal, the two buttons (tools/commit.py)
+import chatelaine as chat  # noqa: E402  the open items, her daily looks, the briefing and the daily log (tools/chatelaine.py)
 import project  # noqa: E402  the Lab folder that is served and its lab.json (tools/project.py)
 from project import LABREL, PAGES, ROOT, STATE  # noqa: E402
 
@@ -405,15 +407,284 @@ def section_pages(sec):
     return out
 
 
+# ------------------------------------------------------------------ the left panel: a map of the project, grouped by line of inquiry
+# One shape per state, so that color is not the only sign (the marks of the design page "Today first").
+MARK = {
+    "approval": '<path d="M6 .6 11.4 6 6 11.4 .6 6z" fill="currentColor"/>',
+    "ready": '<path d="M6 1.4 10.6 6 6 10.6 1.4 6z" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+    "running": '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 6V1.4A4.6 4.6 0 0 1 10.6 6z" fill="currentColor"/>',
+    "ran": '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6" r="1.9" fill="currentColor"/>',
+    "scored": '<circle cx="6" cy="6" r="3.9" fill="currentColor"/>',
+    "audited": '<circle cx="6" cy="6" r="5.6" fill="currentColor"/><path class="cut" d="M3.3 6.2 5.2 8.1 8.8 4.2" fill="none" stroke-width="1.7"/>',
+    "problems": '<path d="M6 .8 11.5 10.9H.5z" fill="currentColor"/><path class="cut" d="M6 4.4v3.2M6 8.9v.4" fill="none" stroke-width="1.5"/>',
+    "failed": '<path d="M2.2 2.2 9.8 9.8M9.8 2.2 2.2 9.8" fill="none" stroke="currentColor" stroke-width="2.1"/>',
+    "notstarted": '<circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.2 1.6"/>',
+    "doc": '<path d="M2.7 1.2h4.4l2.2 2.2v7.4H2.7z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.4 6h3.2M4.4 8h3.2" fill="none" stroke="currentColor" stroke-width="1"/>',
+    "belief": '<path d="M6 .9 7.5 4.3l3.7.4-2.8 2.5.8 3.7L6 9l-3.2 1.9.8-3.7L.8 4.7l3.7-.4z" fill="currentColor"/>',
+    "chev": '<path d="M4 2.5 8.5 6 4 9.5z" fill="currentColor"/>',
+    "srch": '<circle cx="5.2" cy="5.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7.8 7.8 11 11" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+    "now": '<circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.2V6l2 1.4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    "lines": '<path d="M2 2.5h8M2 6h8M2 9.5h5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+    "log": '<rect x="1.6" y="2.4" width="8.8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.6 5h8.8M4 1v2.4M8 1v2.4" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    "ref": '<path d="M1.2 2.4h3.4c.7 0 1.1.3 1.4.8.3-.5.7-.8 1.4-.8h3.4v7.6H7.2c-.6 0-1 .2-1.2.6-.2-.4-.6-.6-1.2-.6H1.2z" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+}
+STATE_WORDS = {"approval": "waits for your approval", "ready": "declared ready, waits for the Judge or a flag", "running": "running", "ran": "ran, not scored yet",
+               "scored": "scored, not yet audited", "audited": "audited", "problems": "the audit found problems", "failed": "the start command failed",
+               "notstarted": "not started", "older": "scored before the Lab kept a record"}
+STATE_SHORT = {"approval": "waits for you", "ready": "ready", "running": "running", "ran": "ran", "scored": "scored", "audited": "audited", "problems": "problems found",
+               "failed": "failed", "notstarted": "not started", "older": "scored"}
+_EXPX = dict(key=None, value=None)
+
+
+def mark(kind, cls=""):
+    k = "scored" if kind == "older" else kind
+    return f'<svg class="m m-{k}{" " + cls if cls else ""}" viewBox="0 0 12 12" aria-hidden="true">{MARK[k]}</svg>'
+
+
+def _mt(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
+
+
+def exp_sig():
+    """What the index of experiments is computed from: it is computed again when any of it changed."""
+    sig = [_mt(lines.FILE), _mt(experiment.FILE), _mt(os.path.join(PAGES, "experiments", "index.md")), time.strftime("%Y-%m-%d")]
+    sig += [(n, _mt(lines.page_path(n))) for n in lines.experiments()]
+    logd = os.path.dirname(castlib.log_path("x"))
+    sig += [(f, _mt(os.path.join(logd, f))) for f in (sorted(os.listdir(logd)) if os.path.isdir(logd) else []) if f.endswith(".jsonl")]
+    return tuple(sig)
+
+
+def first_sentence(text, n=220):
+    t = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"[*_`]", "", text or "")).split())
+    m = re.match(r"(.+?[.?!])(\s|$)", t)
+    t = m.group(1) if m else t
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def exp_index():
+    """Every experiment page as the panel and the line pages need it, by folder name: title, state, line, the times
+    of its last change and of a ruling "flag" or "return", what it asked and how it ended. Computed again only when
+    a page, the record of experiments, a log of the reviewers or lines.json changed."""
+    key = exp_sig()
+    if _EXPX["key"] == key:
+        return _EXPX["value"]
+    d, recs, reg = lines.load(), experiment.load(), castlib.registry()
+    by_page = {}
+    for cid, c in reg.items():
+        if c.get("kind") == "reviewer":
+            for r in castlib.log_read(cid):
+                if r.get("page"):
+                    by_page.setdefault(r["page"], []).append(r)
+    outcomes = {u: o for _, u, _, o in experiment_rows()}
+    today = time.strftime("%Y-%m-%d")
+    out = {}
+    for name in lines.experiments():
+        page = f"experiments/{name}/index.md"
+        text = read_text(os.path.join(PAGES, page))
+        title = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), name)
+        rec = recs.get(name) if isinstance(recs.get(name), dict) else {}
+        ln, rd, scored = rec.get("launch") or {}, rec.get("ready") or {}, rec.get("scored")
+        revs = sorted(by_page.get(page, []), key=lambda r: r.get("ended") or 0)
+        ruled = [r for r in revs if r.get("ended") and r.get("ruling")]
+        audit = next((r for r in reversed(ruled) if r.get("who") == "audit" and r["ruling"] in ("fine", "flag", "return") and scored and r["ended"] >= scored), None)
+        older = False
+        if rd and not rd.get("done"):
+            try:
+                state = "approval" if experiment.status(name)["needs_approval"] else "ready"
+            except Exception:  # noqa: BLE001
+                state = "ready"
+        elif ln and not rec.get("ended"):
+            state = "running"
+        elif ln and ln.get("exit") not in (0, None) and not scored:
+            state = "failed"
+        elif scored:
+            state = "audited" if audit and audit["ruling"] == "fine" else "problems" if audit else "scored"
+        elif (not rec and (experiment.section(text, "Scored") or experiment.section(text, "Results"))) or (not ln and not rd and experiment.section(text, "Scored")):
+            state, older = "older", True
+        elif ln:
+            state = "ran"
+        else:
+            state = "notstarted"
+        corr = _mt(os.path.join(PAGES, page)) if re.search(r"^## +Corrections?\b", text, re.M) else 0
+        changed = max([scored or 0, ln.get("t") or 0, rec.get("ended") or 0, ln.get("exit_t") or 0, corr] + [r["ended"] for r in ruled])
+        problem_t = max([r["ended"] for r in ruled if r["ruling"] in ("flag", "return")] or [0])
+        pl = lines.page_lines(d, name, text)
+        prop = pl["proposed"] or {}
+        lead = next((p for p in re.split(r"\n\s*\n", text.split("\n## ", 1)[0]) if p.strip() and not p.lstrip().startswith(("#", "Line", "Also", "Repeats", "*Repeats", "**Repeats"))), "")
+        asked = next((s.strip() for s in re.findall(r"[^.?!]*\?", re.sub(r"\s+", " ", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", experiment.section(text, "Question"))))), "")
+        out[name] = dict(name=name, url="/" + page, page=page, title=title, state=state, older=older, date=name[:10] if re.match(r"\d{4}-\d\d-\d\d", name) else "",
+                         changed=changed, problem_t=problem_t, scored=scored, scored_today=bool(scored and time.strftime("%Y-%m-%d", time.localtime(scored)) == today),
+                         audit=None if older or not scored else ("ok" if audit and audit["ruling"] == "fine" else "bad" if audit else "none"),
+                         line=pl["line"], also=pl["also"], line_row=pl["line_row"], also_row=pl["also_row"], pline=prop.get("line"), palso=prop.get("also"),
+                         repeats=experiment.repeats_of(text), launched=ln.get("t") or 0, flags=[e.get("id") for e in rd.get("flags") or []],
+                         asked=first_sentence(asked or title), outcome=outcomes.get("/" + page) or first_sentence(re.sub(r"^\*\*[^*]*\*\*\s*", "", lead.strip()), 240))
+    _EXPX.update(key=key, value=out)
+    return out
+
+
+def exp_order(names, X):
+    """Newest first: by the date in the folder name, then by the launch."""
+    return sorted(names, key=lambda n: (X[n]["date"], X[n]["launched"] or X[n]["scored"] or 0, n), reverse=True)
+
+
+def with_repeats(names, X):
+    """(name, indented) in order: a run, then the runs that repeat it right under it, indented."""
+    have, kids = set(names), {}
+    for n in names:
+        r = X[n]["repeats"]
+        if r and r in have and r != n:
+            kids.setdefault(r, []).append(n)
+    out, done = [], set()
+
+    def put(n, depth):
+        if n in done:
+            return
+        done.add(n); out.append((n, depth))
+        for k in exp_order(kids.get(n, []), X):
+            put(k, depth + 1)
+    for n in exp_order(names, X):
+        if not (X[n]["repeats"] in have and X[n]["repeats"] != n):
+            put(n, 0)
+    for n in exp_order(names, X):   # a cycle of repeats: shown flat
+        put(n, 0)
+    return out
+
+
+def placed(e):
+    """The line a page is shown under in the panel: its own row, else what is proposed for it. (main, second, main is proposed)."""
+    return (e["line"] or e["pline"]), (e["also"] or e["palso"]), not e["line"] and bool(e["pline"])
+
+
+def nav_row(e, cur, cls="", tag="", sub=None):
+    on = " on" if e["url"] == cur else ""
+    st = "older" if e["older"] else e["state"]
+    d = f'<span class="d">{sub}</span>' if sub else ""
+    return (f'<a class="r{on}{" " + cls if cls else ""}{" two" if sub else ""}" href="{E(e["url"])}" title="{E(e["title"])} ({E(STATE_WORDS[st])})" data-t="{E(e["title"].lower())}" '
+            f'data-ch="{e["changed"]:.0f}" data-pb="{e["problem_t"]:.0f}">{mark(st)}<span class="t">{E(e["title"])}</span><span class="x">{tag}<i class="u" hidden></i></span>{d}</a>')
+
+
 def nav_html(cur):
-    o = [f'<a class="nav-top{" on" if cur == "/" else ""}" href="/">Home</a>', f'<a class="nav-top{" on" if cur.startswith("/cast") else ""}" href="/cast">Cast</a>',
-         f'<a class="nav-top{" on" if cur == "/commit" else ""}" href="/commit">Commit</a>']
-    for sec, name in SECTIONS:
-        o.append(f'<div class="nav-sec"><a class="nav-h{" on" if cur == f"/{sec}/index.md" else ""}" href="/{sec}/index.md">{name}</a>')
-        for url, t in section_pages(sec):
-            o.append(f'<a class="nav-i{" on" if cur == url else ""}" href="{url}">{html.escape(t)}</a>')
-        o.append("</div>")
-    return "".join(o)
+    """The left panel. From the top: a filter, "Now", the open lines, the proposed lines, the pages in no line, the
+    closed lines, the log, and the reference sections. Which groups are folded is remembered in the browser."""
+    X, d = exp_index(), lines.load()
+    L = {x["id"]: x for x in d["lines"]}
+    today = time.strftime("%Y-%m-%d")
+    cur_name = experiment.name_of(cur.lstrip("/"))
+    cur_lines = set()
+    if cur_name in X:
+        m, a, _ = placed(X[cur_name])
+        cur_lines |= {m, a} - {None}
+    lm = re.fullmatch(r"/line/([a-z0-9-]+)", cur)
+    if lm:
+        cur_lines.add(lm.group(1))
+    cur_lines |= {x["id"] for x in d["lines"] if x.get("findings") and "/" + x["findings"] == cur}
+    main_of, also_of = {}, {}
+    for n, e in X.items():
+        m, a, _ = placed(e)
+        if m in L:
+            main_of.setdefault(m, []).append(n)
+        if a in L and a != m:
+            also_of.setdefault(a, []).append(n)
+    o = [f'<label class="flt" title="Filter the rows below by title (key: f)">{mark("srch")}<input id="nav-q" type="search" placeholder="Filter pages" autocomplete="off" aria-label="Filter pages"><kbd>f</kbd></label>']
+    # Now: what is in flight today, as places to go to; the bar holds what needs you
+    rank = {"running": 0, "approval": 1, "ready": 2, "scored": 3}
+    live = [e for e in X.values() if e["state"] in ("approval", "ready", "running") or (e["state"] == "scored" and e["scored_today"])]
+    live = sorted(live, key=lambda e: (rank[e["state"]], -(e["launched"] or e["changed"])))[:5]
+    if live:
+        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in a line yet")) for e in live)
+        o.append(f'<section class="ng" id="nav-now"><div class="gh">{mark("now")}<span>Now</span></div>{rows}</section>')
+
+    def group(x, cls=""):
+        mine, sec = main_of.get(x["id"], []), also_of.get(x["id"], [])
+        names = mine + [n for n in sec if n not in mine]
+        rows = []
+        if x.get("findings"):
+            ft = title_of(os.path.join(PAGES, x["findings"]))
+            rows.append(f'<a class="r fd{" on" if "/" + x["findings"] == cur else ""}" href="/{E(x["findings"])}" title="What we currently believe: {E(ft)}{(" (" + E(x["findings_note"]) + ")") if x.get("findings_note") else ""}" '
+                        f'data-t="what we believe {E(ft.lower())}">{mark("belief")}<span class="t">What we believe</span><span class="x"></span></a>')
+        else:
+            rows.append(f'<a class="r fd none" href="/line/{E(x["id"])}" title="No findings page holds this line\'s answer yet" data-t="what we believe">{mark("belief")}<span class="t">What we believe: not written yet</span><span class="x"></span></a>')
+        for n, depth in with_repeats(names, X):
+            e = X[n]
+            tags = ('<em class="tg">second</em>' if n in sec and n not in mine else "") + ('<em class="tg dash">proposed</em>' if x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and n not in mine and not e["also"])) else "")
+            rows.append(nav_row(e, cur, ("sub " if depth else "") + ("also" if n in sec and n not in mine else ""), tags))
+        busy = sum(X[n]["state"] in ("running", "approval", "ready") for n in mine)
+        cnt = (('<em class="tg dash" title="The Archmage proposes closing this line">close?</em>' if x.get("close_proposal") else "")
+               + (mark("running", "calm") if busy else "") + '<i class="u" hidden></i>' + f'<span class="cnt">{len(mine)}</span>')
+        here = x["id"] in cur_lines
+        tip = E(x["title"] + ": " + x.get("question", ""))
+        return (f'<details class="lg{" " + cls if cls else ""}" data-k="line:{E(x["id"])}"{" data-cur open" if here else ""}><summary class="lh" title="{tip}">{mark("chev", "fold")}'
+                f'<a class="t" href="/line/{E(x["id"])}" data-t="{E(x["title"].lower())}">{E(x["title"])}</a><span class="x">{cnt}</span></summary><div class="lb">{"".join(rows)}</div></details>')
+    opens = [x for x in d["lines"] if x["state"] == "open"]
+    props = [x for x in d["lines"] if x["state"] == "proposed"]
+    closed = [x for x in d["lines"] if x["state"] == "closed"]
+    o.append(f'<section class="ng" id="nav-lines"><div class="gh">{mark("lines")}<span>Open lines</span><i>{len(opens) or ""}</i></div>'
+             + ("".join(group(x) for x in opens) if opens else '<p class="nav-none">No line of inquiry is open yet.</p>') + "</section>")
+    if props:
+        o.append(f'<section class="ng ng-prop" id="nav-prop"><div class="gh"><span>Proposed</span><em class="tg dash">to confirm</em><i>{len(props)}</i></div>'
+                 + "".join(group(x, "proposed") for x in props) + "</section>")
+    free = [n for n, e in X.items() if placed(e)[0] not in L]
+    if free:
+        here = cur_name in free
+        rows = "".join(nav_row(X[n], cur, "sub" if depth else "") for n, depth in with_repeats(free, X))
+        o.append(f'<section class="ng"><details class="lg" data-k="noline"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<span class="t">Not in a line yet</span>'
+                 f'<span class="x"><i class="u" hidden></i><span class="cnt">{len(free)}</span></span></summary><div class="lb">{rows}</div></details></section>')
+    if closed:
+        rows = "".join(f'<a class="r cl{" on" if x["id"] in cur_lines else ""}" href="/line/{E(x["id"])}" title="Closed {E(x.get("closed") or "")}: {E(x["question"])}" data-t="{E(x["title"].lower())}">{mark("chev", "fold")}'
+                       f'<span class="t">{E(x["title"])}</span><span class="x"><span class="cnt">{len(main_of.get(x["id"], []))}</span></span></a>' for x in closed)
+        o.append(f'<section class="ng"><div class="gh"><span>Closed lines</span><i>{len(closed)}</i></div>{rows}</section>')
+    # the log: today on top, the rest folded by week
+    logs = section_pages("log")
+    if logs:
+        top = next((x for x in logs if x[0] == f"/log/{today}.md"), logs[0])
+        weeks = {}
+        for u, t in logs:
+            if u == top[0]:
+                continue
+            m = re.search(r"(\d{4}-\d\d-\d\d)", u)
+            wk = "older"
+            if m:
+                tt = time.strptime(m.group(1), "%Y-%m-%d")
+                wk = time.strftime("%Y-%m-%d", time.localtime(time.mktime(tt) - tt.tm_wday * 86400 + 7200))
+            weeks.setdefault(wk, []).append((u, t))
+        r1 = (f'<a class="r{" on" if top[0] == cur else ""}" href="{E(top[0])}" data-t="{E(top[1].lower())}">{mark("doc")}<span class="t">{"Today: " if top[0].endswith(today + ".md") else ""}{E(top[1])}</span><span class="x"></span></a>')
+        folds = ""
+        for wk in sorted(weeks, reverse=True):
+            items = weeks[wk]
+            label = "Earlier" if wk == "older" else "Week of " + time.strftime("%-d %b", time.strptime(wk, "%Y-%m-%d"))
+            here = any(u == cur for u, _ in items)
+            folds += (f'<details class="lg sg" data-k="log:{wk}"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<span class="t">{label}</span><span class="x"><span class="cnt">{len(items)}</span></span></summary>'
+                      f'<div class="lb">' + "".join(f'<a class="r{" on" if u == cur else ""}" href="{E(u)}" data-t="{E(t.lower())}">{mark("doc")}<span class="t">{E(t)}</span><span class="x"></span></a>' for u, t in items) + "</div></details>")
+        o.append(f'<section class="ng" id="nav-log"><div class="gh">{mark("log")}<span><a href="/log/index.md">Log</a></span></div>{r1}{folds}</section>')
+    # reference: folded; counts only where they mean something
+    nflags = len(cards.open_flags())
+    reviews = section_pages("reviews")
+    secs = [("findings", "Findings", ""), ("experiments", "All experiments", ""), ("guide", "Guide", ""), ("library", "Library", ""),
+            ("cards", "Cards", f'<span class="cnt warn" title="{nflags} open flag{"s" if nflags != 1 else ""} on the cards">{nflags} open</span>' if nflags else ""),
+            ("reviews", "Reviews", '<span class="cnt" data-unseen="reviews" title="Reviews you have not opened"></span>')]
+    ref_here = any(cur.startswith(f"/{s}/") for s, _, _ in secs if s != "experiments") or cur in ("/experiments/index.md", "/cast", "/commit", "/open-items.md", "/proposals") or cur.startswith("/cast/")
+    rows = []
+    for s, name, cnt in secs:
+        pages = section_pages(s) if s != "experiments" else []
+        here = cur.startswith(f"/{s}/") and s != "experiments" or cur == f"/{s}/index.md"
+        if s == "experiments":
+            rows.append(f'<a class="r{" on" if cur == "/experiments/index.md" else ""}" href="/experiments/index.md" data-t="all experiments">{mark("lines")}<span class="t">{name}</span><span class="x">{cnt}</span></a>')
+            continue
+        inner = "".join(f'<a class="r{" on" if u == cur else ""}" href="{E(u)}" data-t="{E(t.lower())}"' + (f' data-ch="{_mt(os.path.join(PAGES, u.lstrip("/"))):.0f}"' if s == "reviews" else "")
+                        + f'>{mark("doc")}<span class="t">{E(t)}</span><span class="x">' + ('<i class="u" hidden></i>' if s == "reviews" else "") + '</span></a>' for u, t in pages)
+        rows.append(f'<details class="lg sg" data-k="sec:{s}"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<a class="t" href="/{s}/index.md" data-t="{name.lower()}">{name}</a>'
+                    f'<span class="x">{cnt}</span></summary><div class="lb">{inner}</div></details>')
+    for url, name in (("/cast", "Cast"), ("/commit", "Commit")) + ((("/open-items.md", "Open items"),) if os.path.exists(os.path.join(PAGES, "open-items.md")) else ()) + (("/proposals", "Proposals"),):
+        on = cur == url or (url == "/cast" and cur.startswith("/cast/"))
+        rows.append(f'<a class="r{" on" if on else ""}" href="{url}" data-t="{name.lower()}">{mark("doc")}<span class="t">{name}</span><span class="x"></span></a>')
+    o.append(f'<section class="ng" id="nav-ref"><details class="lg" data-k="ref"{" data-cur open" if ref_here else ""}><summary class="lh gh-like">{mark("chev", "fold")}<span class="t">Reference</span></summary>'
+             f'<div class="lb">{"".join(rows)}</div></details></section>')
+    strip = "".join(f'<button type="button" data-strip="{k}" title="{t}">{mark(m)}</button>' for k, m, t in (("nav-q", "srch", "Filter pages"), ("nav-now", "now", "Now"), ("nav-lines", "lines", "Lines of inquiry"),
+                                                                                                         ("nav-log", "log", "Log"), ("nav-ref", "ref", "Reference")))
+    return f'<nav class="strip-i" aria-label="Sections">{strip}</nav><div class="side-full">{"".join(o)}</div>'
 
 
 SNIP = re.compile(r'^--8<--\s+"([^"]+)"\s*$', re.M)
@@ -462,36 +733,45 @@ def render_md(rel):
     return body, toc, title_of(os.path.join(PAGES, rel))
 
 
-def shell(title, cur, body, toc=(), extra=""):
+# Before the page is drawn: the groups of the panel as the reader left them folded, and the size of the drawer that
+# will open, so that nothing jumps when the script of the app has loaded.
+PANEL_JS = """<script>(function(){try{var f=JSON.parse(localStorage.getItem("nb-fold")||"{}");document.querySelectorAll("#side details[data-k]").forEach(function(d){if(!d.hasAttribute("data-cur")&&d.dataset.k in f)d.open=!!f[d.dataset.k];});
+var o=document.body.dataset.chat?document.body.dataset.chat:sessionStorage.getItem("nb-drawer"),z=JSON.parse(localStorage.getItem("nb-size")||"{}"),s=document.body.dataset.chat?"full":o?(z[o]||(o==="adv:proof"?"half":"narrow")):"";
+if(o){document.body.classList.add("drawer-open","dw-"+s);if(s!=="narrow")document.body.classList.add("side-strip");}}catch(e){}})();</script>"""
+
+
+def shell(title, cur, body, toc=(), extra="", chat=None):
+    """The frame of every page: the bar, the drawer, the left panel, the page. chat: the id of the chat that this page
+    shows by itself (/chat/<id>), which then fills the window."""
     pname = project.config()["project"]
     lab = dict(project=pname, machines=machines_client(), poll=POLL_S, portraits=portraits()[0])
     reg = castlib.registry(); face_of = lambda cid, default: (reg.get(cid) or {}).get("portrait") or default  # noqa: E731
     adv = castlib.advisors()
     short = lambda c: c["name"][4:] if c["name"].startswith("The ") else c["name"]  # noqa: E731
     advisors_bar = "".join(f'<button class="pp adv" data-open="adv:{cid}" data-adv="{cid}" type="button" style="--c:{E(c.get("color", ""))}" title="Talk with {E(c["name"][0].lower() + c["name"][1:])}">{pic(c["portrait"], 44)}'
-                           f'<span class="count" hidden></span><span class="shield" hidden></span><span class="pp-t">{E(short(c))}<small>idle</small></span></button>' for cid, c in adv.items())
-    sel_words = {"citations": "Ask the Librarian", "proof": "Discuss with the Arithmancer"}
+                           f'<span class="count" hidden></span><span class="shield" hidden></span><span class="pp-t">{E(short(c))}<small>idle</small></span></button>' for cid, c in adv.items() if castlib.in_bar(c))
+    sel_words = {"citations": "Ask the Librarian", "proof": "Discuss with the Arithmancer", "skeptic": "Test this with the Duelist"}
     sel_more = "".join(f'<button type="button" data-sel="{cid}">{pic(c["portrait"], 18)}{E(sel_words.get(cid, "Ask " + c["name"]))}</button>' for cid, c in reversed(list(adv.items())))
     tocs = ('<nav class="toc"><div class="toc-h">On this page</div>' + "".join(f'<a href="#{i}">{html.escape(n)}</a>' for i, n in toc) + "</nav>") if toc else ""
-    return f"""<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    return f"""<!doctype html><html lang="en" data-theme="dark" data-colors="{E(project.config()["colors"])}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}{" · " + html.escape(pname) if pname else ""} · Research Lab</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/app.css?v={asset_v()}">
 </head>
-<body><header class="bar"><a class="brand" href="/">Research <span>Lab</span></a>{'<span class="proj">' + html.escape(pname) + "</span>" if pname else ""}
+<body{f' class="chat-page" data-chat="{E(chat)}"' if chat else ""}><header class="bar"><a class="brand" href="/">Research <span>Lab</span></a>{'<span class="proj">' + html.escape(pname) + "</span>" if pname else ""}
 <form class="search" action="/search" method="get"><input id="q" name="q" type="search" placeholder="Search every page" autocomplete="off"></form>
 <span class="grow"></span><span id="need"></span>
 <button class="pb" id="working" data-open="work" type="button" title="Background work" hidden></button><span id="next-end" class="chip" hidden></span><i class="sep"></i>
 <button class="pp round" data-open="news" type="button" style="--c:#7cc4ee" title="News and messages">{pic(face_of("herald", "herald"), 44)}<span class="badge" id="news-n" hidden></span><span class="pp-t">Herald<small id="news-s">no news</small></span></button>
 <button class="pp" id="pp-arch" data-open="archmage" type="button" style="--c:#8fb4ff" title="Talk with the Archmage, the main agent">{pic(face_of("main", "archmage"), 44)}<span class="shield" id="arch-shield" hidden></span><span class="pp-t">Archmage<small id="arch-s">talk</small></span></button>
 {advisors_bar}<button class="pp round" data-open="owl" type="button" title="Ask the owl to explain something">{pic(face_of("owl", "owl"), 44)}<span class="pp-t">Owl<small>ask</small></span></button></header>
-<aside id="drawer" class="drawer" hidden><header><h2 id="drawer-t"></h2><button id="drawer-x" type="button" aria-label="Close">Close</button></header><div id="drawer-b"></div></aside><div id="owl-sel" class="sel-menu" hidden><button type="button" data-sel="owl">{pic(face_of("owl", "owl"), 18, 'class="round" alt=""')}Ask the owl</button>{sel_more}</div>
-<div class="frame"><aside class="side">{nav_html(cur)}</aside><main class="main{' wide' if not toc else ''}">{body}</main>{tocs}</div>
+<aside id="drawer" class="drawer" hidden><header><h2 id="drawer-t"></h2><span class="dw-b"><a id="drawer-tab" target="_blank" rel="opener" hidden title="Open this chat in a tab of its own, for a second window or monitor"><span class="w">Own tab </span>↗</a><button id="drawer-size" type="button">Half</button><button id="drawer-x" type="button" aria-label="Close">Close</button></span></header><div id="drawer-b"></div></aside><div id="owl-sel" class="sel-menu" hidden><button type="button" data-sel="owl">{pic(face_of("owl", "owl"), 18, 'class="round" alt=""')}Ask the owl</button>{sel_more}</div>
+<div class="frame"><aside class="side" id="side">{nav_html(cur)}</aside>{PANEL_JS}<main class="main{' wide' if not toc else ''}">{body}</main>{tocs}</div>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>window.NB_CAST = {json.dumps(cast_client()).replace("</", "<\\/")}; window.NB_LAB = {json.dumps(lab).replace("</", "<\\/")};</script>
-<script defer src="/assets/app.js"></script>{extra}</body></html>"""
+<script defer src="/assets/app.js?v={asset_v()}"></script>{extra}</body></html>"""
 
 
 def machines_client():
@@ -550,9 +830,20 @@ def dashboard():
     attn = markdown.markdown(sec("Needs your attention"), extensions=["tables"])
     exps = "".join(f'<li><div><a href="{u}">{html.escape(t)}</a><p>{html.escape(o)}</p></div><span>{d}</span></li>' for d, u, t, o in experiment_rows()[:8])
     problems = "".join(f"<li>{html.escape(p)}</li>" for p in project.config()["problems"])
+    pl, pp, pc = lines.pending()   # a quiet item: what the Archmage proposed about lines of inquiry
+    links = lambda xs: ", ".join(f'<a href="/line/{E(x["id"])}">{E(x["title"])}</a>' for x in xs)  # noqa: E731
+    quiet = [f"{len(pl)} new line{'s' if len(pl) != 1 else ''} of inquiry: {links(pl)}"] if pl else []
+    if pp:
+        d = lines.load()
+        quiet.append(f"{len(pp)} page{'s' if len(pp) != 1 else ''} for open lines, on the pages of " + links({x["id"]: x for n in pp for k in ("line", "also") for x in [lines.find(d, d["proposed"][n].get(k))] if x and x["state"] == "open"}.values()))
+    if pc:
+        quiet.append(f"closing {links(pc)}")
+    quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage proposed ' + "; ".join(quiet) + ". Confirm or decline on each line's page.</p>" if quiet else ""
+    bd = chat.briefings()
+    brief_h = f'<p class="brief-link">{mark("doc")} <a href="/briefing">The briefing of {E(time.strftime("%-d %B", time.strptime(bd[0], "%Y-%m-%d")))}</a></p>' if bd else ""
     body = f"""<h1>{html.escape(project.config()["project"] or "Research Lab")}</h1>{f'<div class="admonition warning"><p class="admonition-title">lab.json</p><ul>{problems}</ul></div>' if problems else ""}
 <section><h2>Where things stand</h2><div class="prose lead">{stand}</div></section>
-<section><h2>Needs your attention</h2><div class="prose" id="attention">{attn}</div><div id="attention-live"></div></section>
+{brief_h}<section><h2>Needs your attention</h2><div class="prose" id="attention">{attn}</div>{quiet_h}<div id="attention-live"></div></section>
 <section><h2>What changed recently</h2><ul class="list recent">{exps}</ul></section>"""
     return shell("Home", "/", body)
 
@@ -668,15 +959,15 @@ def herald_once():
     names = {cid: "the " + c["name"][4:] for cid, c in castlib.registry().items() if c.get("kind") == "reviewer"}
     names["herald"] = "the machines"
     items = [dict(key=item_key(w), source=names.get(w.get("who"), w.get("name", "")), what=w.get("name", ""), status=w.get("status", ""), where=w.get("where", ""),
-                  message=w.get("say") or w.get("note") or "", report_file=(LABREL + "/pages" + w["link"]) if str(w.get("link", "")).startswith("/") else "") for w in pend]
+                  message=w.get("say") or w.get("note") or "", report_file=(LABREL + "/pages" + w["link"]) if str(w.get("link", "")).startswith("/") and str(w.get("link")).endswith(".md") else "") for w in pend]
     try:
         matters = open(os.path.join(PAGES, "guide", "what-matters.md"), encoding="utf-8").read()
     except OSError:
         matters = "(no page)"
     if castlib.codex_problem():   # she cannot judge without Codex: every message is passed on as it is, at once
         new = {item_key(w): dict(key=item_key(w), importance="now" if w.get("urgent") and may_interrupt(w.get("who")) else "later", headline=w.get("name", ""), text=w.get("say") or w.get("note") or "",
-                                 needs_you=bool(w.get("urgent")) or (w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return"), unjudged=True,
-                                 source=w.get("who"), link=w.get("link"), t=w.get("ended") or time.time(), raw=w.get("say") or "", run=None) for w in pend}
+                                 needs_you=bool(w.get("urgent")) or (w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return") or scribe_return_on_file(w), unjudged=True,
+                                 source=w.get("who"), link=w.get("link"), page=w.get("page"), t=w.get("ended") or time.time(), raw=w.get("say") or "", run=None) for w in pend}
         with HERALD_LOCK:
             digests = herald_load(); digests.update(new)
             castlib.write_atomic(HERALD_FILE, json.dumps(digests, indent=1))
@@ -705,6 +996,8 @@ def herald_once():
             d = got[k] = dict(d, importance="now", needs_you=True)
         if w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return":   # nothing she finds is changed without the owner
             d = got[k] = dict(d, needs_you=True, importance="later" if d.get("importance") == "skip" else d.get("importance"))
+        if scribe_return_on_file(w):   # the Scribe says a text that leaves the Lab should not go out as it is: it holds nothing, and the owner is told
+            d = got[k] = dict(d, needs_you=True, importance="later" if d.get("importance") == "skip" else d.get("importance"))
         if d.get("importance") == "now" and not may_interrupt(w.get("who")):
             got[k] = dict(d, importance="later", held=True)
     try:
@@ -723,8 +1016,8 @@ def herald_once():
             if tries < 2:
                 continue
             d = dict(key=k, importance="now" if w.get("urgent") and may_interrupt(w.get("who")) else "later", headline=w.get("name", ""), text=w.get("say") or w.get("note") or "",
-                     needs_you=bool(w.get("urgent")) or (w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return"), unjudged=True)
-        new[k] = dict(d, source=w.get("who"), link=w.get("link"), t=w.get("ended") or time.time(), raw=w.get("say") or "", run=None if d.get("unjudged") else run)
+                     needs_you=bool(w.get("urgent")) or (w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return") or scribe_return_on_file(w), unjudged=True)
+        new[k] = dict(d, source=w.get("who"), link=w.get("link"), page=w.get("page"), t=w.get("ended") or time.time(), raw=w.get("say") or "", run=None if d.get("unjudged") else run)
     if new:
         with HERALD_LOCK:   # read again: a verdict may have been set while she was judging
             digests = herald_load(); digests.update(new)
@@ -732,6 +1025,106 @@ def herald_once():
 
 
 HERALD_TRIES = {}
+
+
+def scribe_return_on_file(w):
+    """Is this the Scribe's "return" on a watched file (one that leaves the Lab)?"""
+    if w.get("who") != "editor" or w.get("ruling") != "return" or not w.get("rule_run"):
+        return False
+    return bool(next((i.get("file") for i in rules.load() if i.get("id") == w["rule_run"]), None))
+
+
+def herald_view():
+    """Today's messages of the Herald for the browser, each with the group it is shown in: the line of inquiry of
+    its experiment when the page has one, else the experiment, else where it came from."""
+    X = exp_index() if os.path.isdir(os.path.join(PAGES, "experiments")) else {}
+    L = {x["id"]: x["title"] for x in lines.load()["lines"]}
+    out = []
+    for d in herald_today():
+        name = experiment.name_of(experiment.page_of(d.get("page") or "") or "") if d.get("page") else None
+        m = re.match(r"/experiments/([^/]+)/", str(d.get("link") or ""))
+        name = name or (m.group(1) if m else None)
+        e = X.get(name) if name else None
+        if e and (e.get("line") or e.get("pline")) in L:
+            lid = e.get("line") or e.get("pline")
+            g, gk = "Line: " + L[lid], "line:" + lid
+        elif e:
+            g, gk = "Experiment: " + e["title"], "exp:" + name
+        elif d.get("source") in (None, "herald", "news"):
+            g, gk = "Machines and jobs", "machines"
+        else:
+            c = castlib.registry().get(d.get("source")) or {}
+            g, gk = "Other: " + (c.get("name") or "the cast"), "other"
+        out.append(dict(d, group=g, gkey=gk))
+    return out
+
+
+# ------------------------------------------------------------------ what needs the owner, as one list for the bar
+NEEDS_FILE = os.path.join(STATE, "needs.json")   # {"dismissed": {key: time}}: what the owner dismissed from the list
+WAIT_FOR_LAUNCH = re.compile(r"(Approval|Request|Flag [^:]+): ([A-Za-z0-9][A-Za-z0-9_-]*)$")
+
+
+def needs_load():
+    try:
+        d = json.load(open(NEEDS_FILE, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def needs_view():
+    """Every item that waits for the owner: what it is, when, where it leads, and whether it is older than a day.
+    An item that waited for a launch is cleared when the experiment was launched by any route; a failed rule run
+    that was started again and then succeeded is cleared; what the owner dismissed is left out."""
+    now, dis = time.time(), needs_load().get("dismissed") or {}
+    rl = {i["id"]: i for i in rules.load()}
+    X, reg, out = experiment.load(), castlib.registry(), []
+    for w in work_file():
+        st, key = w.get("status") or "", "w|" + item_key(w)
+        if st == "waiting":
+            m = WAIT_FOR_LAUNCH.match(w.get("name") or "")
+            if m:
+                ln = (X.get(m.group(2)) or {}).get("launch") or {}
+                gone = ln.get("t", 0) >= (w.get("started") or 0) - 5
+                if not gone and m.group(1) == "Approval":
+                    try:
+                        gone = not experiment.status(m.group(2))["needs_approval"]
+                    except Exception:  # noqa: BLE001
+                        gone = False
+                if gone:
+                    experiment.item_close(w["name"], "launched" if ln else "no longer waits for approval")
+                    continue
+            level = "warn"
+        elif "fail" in st or "time" in st:
+            e = rl.get(w.get("rule_run") or "")
+            if (e or {}).get("retried"):
+                continue   # started again: the second run stands for it (cleared when it succeeds, shown when it fails too)
+            if e and any(i.get("status") == "done" and (i.get("who"), i.get("page"), i.get("because")) == (e.get("who"), e.get("page"), e.get("because"))
+                         and (i.get("queued") or 0) > (e.get("queued") or 0) for i in rl.values()):
+                continue   # a later run of the same reviewer, on the same page and by the same rule, succeeded
+            level = "bad"
+        else:
+            continue
+        link = w.get("link") if str(w.get("link") or "").startswith("/") else ("/" + w["page"]) if w.get("page") else None
+        out.append(dict(key=key, who=w.get("who") or "main", title=w.get("name") or "", what=w.get("note") or ("is waiting for you" if level == "warn" else "did not finish"),
+                        t=w.get("started") if level == "warn" else (w.get("ended") or w.get("started")), link=link, level=level,
+                        open="page:" + link if link else ("archmage" if (w.get("who") or "main") == "main" else "work")))
+    for d in herald_today():
+        if d.get("needs_you"):
+            out.append(dict(key="h|" + d["key"], who=d.get("source") or "herald", title=d.get("headline") or "", what=d.get("text") or "", t=d.get("t"), link=d.get("link"),
+                            level="warn", open="news"))
+    out = [dict(x, old=now - (x.get("t") or now) > 86400, who=x["who"] if x["who"] in reg else "herald") for x in out if x["key"] not in dis]
+    return sorted(out, key=lambda x: (x["old"], x["level"] != "bad", -(x.get("t") or 0)))
+
+
+def needs_dismiss(key):
+    def put(d):
+        d.setdefault("dismissed", {})[key] = time.time()
+        cut = time.time() - 14 * 86400
+        d["dismissed"] = {k: t for k, t in d["dismissed"].items() if t > cut}
+    with LOCK:
+        d = needs_load(); put(d)
+        castlib.write_atomic(NEEDS_FILE, json.dumps(d, indent=1) + "\n")
 
 
 def herald_loop():
@@ -1098,6 +1491,30 @@ def subagent_tokens(sub_type, since, total):
             return
 
 
+GUARD_HOOK = dict(path=GUARD)   # the copy of guard.py that hooks run; serve() makes it
+
+
+def stable_python():
+    """A Python for programs that must outlive this server, such as the guard that Claude Code runs before every step
+    of a rule run. The server itself runs in a short-lived environment that `uv` deletes when the server stops; a hook
+    that named that Python failed after a restart, and Claude Code then refused every step of the runs still going
+    (26 November 2026). The guard needs only the standard library, so the base Python of that environment serves."""
+    for p in (getattr(sys, "_base_executable", None), shutil.which("python3", path=child_env().get("PATH")), sys.executable):
+        if p and os.access(os.path.realpath(p), os.X_OK) and ".tmp" not in os.path.realpath(p).split(os.sep)[-3]:
+            return os.path.realpath(p)
+    return sys.executable
+
+
+def guard_install():
+    """Copy guard.py into the state folder, whole and at once: a hook then never reads a half-edited guard.py while the
+    app is being changed. In --dev mode the hook runs app/guard.py itself."""
+    if dev_mode():
+        GUARD_HOOK["path"] = GUARD; return
+    dst = os.path.join(STATE, "guard_run.py")
+    castlib.write_atomic(dst, open(GUARD, encoding="utf-8").read())
+    GUARD_HOOK["path"] = dst
+
+
 def arch_guard(sid, profile="archmage"):
     """What is added to the command of Claude Code so that the Archmage cannot do the work himself: (arguments, notes
     file). A hook, given for this run only and written to no settings file, runs app/guard.py before every tool call.
@@ -1110,7 +1527,7 @@ def arch_guard(sid, profile="archmage"):
         os.remove(notes)
     # a check that fails blocks: Claude Code lets a call through when a hook ends with any code other than 2, unless the
     # hook says onFailure "block" (checked with Claude Code 2.1.332); the "|| exit 2" holds the same if that field is ever dropped
-    hook = dict(type="command", command=" ".join(shlex.quote(x) for x in (sys.executable, GUARD, ROOT, LABREL, notes, profile)) + " || exit 2", timeout=30)
+    hook = dict(type="command", command=" ".join(shlex.quote(x) for x in (stable_python(), GUARD_HOOK["path"], ROOT, LABREL, notes, profile)) + " || exit 2", timeout=30)
     return ["--settings", json.dumps(dict(hooks=dict(PreToolUse=[dict(matcher="*", hooks=[dict(hook, onFailure="block")])], SessionStart=[dict(hooks=[hook])])))], notes
 
 
@@ -1252,6 +1669,9 @@ ADV_CAN = {"citations": "read files, and search them with grep, rg, find, cat, h
                         "subagent type \"web-fetch\"); never with the owner's name, the project's name or unpublished text of ours; start Searchers (the subagent type \"searcher\") and no "
                         "other helper; write Markdown files inside {lab}/pages/library/ only; run python3 {lab}/tools/library.py, discuss.py, ask.py and work.py, and git status, git log, git diff, "
                         "git show, ls, pwd, each as one plain command without pipes or redirection.",
+           "skeptic": "read files, and search them with grep, rg, find, cat, head, tail, wc; run python3 {lab}/tools/propose.py (to record the smallest run that would settle a rival), discuss.py, "
+                      "ask.py and work.py, and git status, git log, git diff, git show, ls, pwd, each as one plain command without pipes or redirection. You cannot edit any file, use the web or "
+                      "start helpers; a proposal is only a proposal and becomes an experiment through a page, the Judge and the owner's approval.",
            "proof": "read files, and search them with grep, rg, find, cat, head, tail, wc; run python3 {lab}/tools/discuss.py, ask.py and work.py, and git status, git log, git diff, git show, ls, pwd, "
                     "each as one plain command without pipes or redirection. You cannot edit "
                     "any file, use the web or start helpers. The notation page is written by the Lab when the owner presses Adopt on a line you propose."}
@@ -1897,7 +2317,10 @@ def cast_page(cid, page=0):
         toc[1:1] = [("threads", "Threads"), ("discuss", "To discuss"), ("consultations", "Consultations")]
     elif c.get("kind") == "searcher":
         summon = ""
-    body = f'<div class="cast-page" data-cast="{cid}">{who}{now}{talk}{cost}{hist}{lessons}{"".join(instr)}{settings}{summon}</div>'
+    chk = checks_html(cid)
+    if chk:
+        toc.insert(1, ("checks", "Checks"))
+    body = f'<div class="cast-page" data-cast="{cid}">{who}{now}{talk}{chk}{cost}{hist}{lessons}{"".join(instr)}{settings}{summon}</div>'
     return shell(c["name"], "/cast", body, toc)
 
 
@@ -1921,7 +2344,7 @@ def adv_sections(cid):
             + (f'<ul class="list threads">{cons}</ul>' if cons else '<p class="muted">Nobody has asked yet.</p>') + "</section>")
 
 
-DIAGRAM = """<figure class="cast-map"><svg viewBox="0 0 780 250" role="img" aria-label="Who calls whom: you talk with the Archmage, who sends Hands and starts reviewers; Hands ask the Writer for text; anyone may ask an advisor (you, the Archmage, a Hand, a reviewer), and the Librarian sends Searchers; everything is reported to the Herald, who tells you; you ask the owl.">
+DIAGRAM = """<figure class="cast-map"><svg viewBox="0 0 780 250" role="img" aria-label="Who calls whom: you talk with the Archmage, who sends Hands and starts reviewers; Hands ask the Writer for text; anyone may ask an advisor (the Librarian, the Arithmancer, the Duelist) at any time, and the Librarian sends Searchers; everything is reported to the Herald, who tells you; you ask the owl.">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker>
 <marker id="ahv" class="adv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
 <g class="edges">
@@ -1947,7 +2370,7 @@ DIAGRAM = """<figure class="cast-map"><svg viewBox="0 0 780 250" role="img" aria
 <a href="/cast/writer"><rect class="gpt" x="640" y="30" width="110" height="40" rx="20"/><text x="695" y="55">The Writer</text></a>
 <a href="/machines"><rect class="you" x="640" y="100" width="110" height="40" rx="8"/><text x="695" y="125">Machines</text></a>
 <a href="/cast/herald"><rect class="gpt" x="430" y="190" width="110" height="40" rx="20"/><text x="485" y="215">The Herald</text></a>
-</g></svg><figcaption>Who calls whom. A solid arrow is a call; a dashed arrow is a report; a brown arrow is a question to an advisor, which you, the Archmage, a Hand or a reviewer may ask at any time. Round boxes run on ChatGPT, square boxes on Claude.</figcaption></figure>"""
+</g></svg><figcaption>Who calls whom. A solid arrow is a call; a dashed arrow is a report; a brown arrow is a question to an advisor (the Librarian, the Arithmancer or the Duelist), which you, the Archmage, a Hand or a reviewer may ask at any time. Round boxes run on ChatGPT, square boxes on Claude.</figcaption></figure>"""
 
 
 def cast_index():
@@ -1958,10 +2381,13 @@ def cast_index():
         return (f'<a class="cast-card" href="/cast/{c["id"]}" style="--c:{E(c.get("color", ""))}">{face(c, 72)}<span><b>{E(c["name"])}</b><span class="small">{E(c.get("job", ""))}</span>'
                 f'<span class="small muted"><span data-now="{c["id"]}">{now_html(now[c["id"]])}</span> · {n} run{"s" if n != 1 else ""} today</span></span></a>')
     by_tier = {k: [c for c in reg.values() if castlib.tier(c) == k] for k, _ in castlib.TIERS}
+    bar = list(castlib.advisors().values())   # the order of the bar: the Librarian, then the Arithmancer
+    by_tier["advisor"] = bar + [c for c in by_tier["advisor"] if c not in bar]
     nrev = len(by_tier["reviewer"])
     words = dict(main="He plans, decides who does what, and checks what comes back. You talk with him.",
                  advisor="Anyone may ask them at any time: you in a chat with a thread per topic, the Archmage, a Hand or a reviewer with one command. Each keeps something that grows: the Librarian the "
-                         '<a href="/library/index.md">Library</a>, the Arithmancer the <a href="/guide/notation.md">notation page</a>. Both also check, as reviewers do.',
+                         '<a href="/library/index.md">Library</a>, the Arithmancer the <a href="/guide/notation.md">notation page</a>, the Duelist the list of <a href="/proposals">proposed runs</a>. '
+                         "All three also check, as reviewers do. The Duelist is not in the bar: you reach her from her page and from a selected passage (“Test this with the Duelist”).",
                  worker="They do one piece of work and are gone. A Hand is sent by the Archmage; a Searcher, who only reads and searches the web, by the Librarian.",
                  reviewer='Each is started, reads something, rules, and is gone. Their reports are under <a href="/reviews/index.md">Reviews</a>.',
                  voice="They speak to you: the Writer writes the text you read, the Herald brings the news, the owl explains.")
@@ -2090,7 +2516,7 @@ def child_env():
     server runs in a short-lived environment that `uv` puts first in PATH and removes when the server stops; a
     reviewer or an experiment must find the Python it would find in a terminal, and keep it over a restart."""
     mine = {os.path.realpath(sys.prefix)} | {os.path.realpath(p).split(os.sep + "lib" + os.sep)[0] for p in sys.path if os.sep + "lib" + os.sep in p and "site-packages" in p}
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k not in ("UV_RUN_RECURSION_DEPTH", "LAB_RULE_STUB", "LAB_RULE_KEEP", "LAB_STREAM_DUMP")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k not in ("UV_RUN_RECURSION_DEPTH", "LAB_RULE_STUB", "LAB_RULE_KEEP", "LAB_STREAM_DUMP", "LAB_DEV", "LAB_RULE_MODEL")}
     env["PATH"] = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep) if os.path.realpath(os.path.dirname(d.rstrip(os.sep))) not in mine)
     if os.path.realpath(env.get("VIRTUAL_ENV") or os.sep) in mine:
         env.pop("VIRTUAL_ENV", None); env.pop("VIRTUAL_ENV_PROMPT", None)
@@ -2167,11 +2593,11 @@ def rule_cmd(item, c):
     if stub:
         return shlex.split(stub) + [item["who"], str(item.get("page") or ""), item["request"]]
     cmd = ["claude", "-p", item["request"], "--agent", c["subagent"], "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"]
-    m = agent_model(c)   # the setting on the reviewer's page: the `model:` line of its definition
+    m = os.environ.get("LAB_RULE_MODEL") or item.get("model") or agent_model(c)   # a rule may name the model (the scoring Hand: the strongest); else the setting on the reviewer's page; LAB_RULE_MODEL is for testing
     cmd += ["--model", m] if m != "inherit" else []
     # every rule run gets the guard: an advisor checks as a reviewer under its own limits (the profile for a check);
     # any other reviewer may do what its definition lets it do, except the steps of git that only the owner takes
-    cmd += arch_guard("rule_" + item["id"], ADV_PROFILE[c["id"]] + "-check" if c.get("id") in ADV_PROFILE else "open")[0]
+    cmd += arch_guard("rule_" + item["id"], item.get("profile") or (ADV_PROFILE[c["id"]] + "-check" if c.get("id") in ADV_PROFILE else "open"))[0]
     return cmd
 
 
@@ -2227,6 +2653,66 @@ def rule_follow(item, adopt=False):
         RULE_LIVE.pop(rid, None)
 
 
+RULE_KEEP_FAILED = 20   # the output of this many failed rule runs is kept in state/rules/, to read why they failed
+
+
+def failure_words(out, err_file, got, blocked):
+    """Why a rule run ended without a ruling, in words a person can act on, from the file of its events, what Claude
+    Code wrote to standard error, and the steps the Lab's check refused."""
+    evs, hook_errs, tool_errs = [], [], []
+    for ln in read_text(out).splitlines():
+        try:
+            ev = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(ev, dict):
+            evs.append(ev)
+            for b in ((ev.get("message") or {}).get("content") or []) if ev.get("type") == "user" else []:
+                if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
+                    t = result_text(b)
+                    broken = re.search(r"hook", t, re.I) and "Refused by the Lab" not in t and re.search(r"not found|No such file|Traceback|SyntaxError|Error:|timed out|Permission denied", t)
+                    (hook_errs if broken else tool_errs).append(" ".join(t.split())[:240])
+    tail = [x for x in read_text(err_file).strip().splitlines() if x.strip()][-1:]
+    if not evs:
+        return ("Claude Code wrote nothing, so it probably did not start: " + tail[0][:200] if tail else
+                "Claude Code wrote nothing, so it probably did not start. Check that `claude -p hello` works in a terminal of this computer.")
+    if hook_errs and len(hook_errs) >= max(1, len(tool_errs)):
+        first = hook_errs[0]
+        cause = ("The Python or the file that runs the check was missing; this happened when a restart of the Lab removed the Python the check ran with, and the check now runs with a Python that outlives the server."
+                 if re.search(r"not found|No such file", first) else
+                 "The check itself failed, as when app/guard.py is read while it is being edited; the Lab now runs a copy made when the server starts." if re.search(r"Traceback|SyntaxError|Error:", first) else
+                 "The check took too long or could not be started.")
+        return f"the Lab's check of each step could not be run, so Claude Code refused {len(hook_errs)} of its steps and the run gave up. The first refusal said: {first}. {cause}"
+    if got.get("error"):
+        return f"Claude Code ended with an error: {got['error'][:200]}"
+    if not any(ev.get("type") == "result" for ev in evs):
+        return ("it stopped before it finished: Claude Code ended without its final message (the process was stopped from outside, or it crashed)"
+                + (f"; the last line it wrote on ending: {tail[0][:160]}" if tail else ""))
+    if blocked:
+        return f"the Lab refused {blocked} of its steps (see the run on the reviewer's page), and it did not record a ruling"
+    if tail:
+        return f"Claude Code wrote this on ending: {tail[0][:200]}"
+    last = " ".join((got.get("answer") or "").split())[:200]
+    return "it finished without recording its ruling with work.py done" + (f"; its last message was: {last}" if last else "")
+
+
+def rule_retry(item, why):
+    """Queue the same run once more, half a minute later. Returns the id of the new entry, or None."""
+    if item.get("retry_of") or item.get("no_retry"):
+        return None
+    new = dict(item, id=castlib.new_run(), status="waiting", queued=time.time(), not_before=time.time() + 30, started=None, ended=None, pid=None, retry_of=item["id"], note=None, error=None)
+    for k in ("tokens_in", "tokens_out", "cost_usd", "model_used", "retried", "reason"):
+        new.pop(k, None)
+
+    def add(items):
+        items.append(new)
+        for i in items:
+            if i.get("id") == item["id"]:
+                i["retried"] = new["id"]
+    rules.change(add)
+    return new["id"]
+
+
 def rule_close(item, c, out, timeout, err):
     """Write down how a rule run ended: its tokens and cost on the reviewer's own record of the run, a record of its
     own when the reviewer wrote none, and the end in the queue."""
@@ -2244,8 +2730,14 @@ def rule_close(item, c, out, timeout, err):
             os.remove(notes)
     rec = next((r for r in reversed(castlib.log_read(who)) if r.get("rule_run") == rid), None) if re.fullmatch(r"[a-z]+", who or "") else None
     status = "ran out of time" if timeout else "failed"
+    if not timeout and not (rec and rec.get("ended")):   # it ended without a ruling: say why in words, and try it once more
+        why = why or failure_words(out, out + ".err", got, use.get("blocked"))
+        again = rule_retry(item, why)
+        if again:
+            why = why.rstrip(".") + ". It was started again once (entry " + again + ")."
     if rec and rec.get("ended"):
         status = rec.get("status") or "done"
+        why = why or (None if status == "done" else (rec.get("result") or rec.get("note") or "it ended its entry as failed")[:400])
         castlib.log_change(who, rec["run"], lambda old: dict(old, **use))
     elif rec:   # it opened its entry and did not close it
         why = why or "ended without closing its entry, so no ruling was given"
@@ -2265,8 +2757,15 @@ def rule_close(item, c, out, timeout, err):
     tail = read_text(out + ".err").strip().splitlines()[-1:] if status != "done" else []
     rules.change(lambda items: [i.update(status=status, ended=now, note=why, error=(tail[0][:300] if tail else None), **{k: v for k, v in use.items() if k != "blocked"}) for i in items if i.get("id") == rid])
     for f in (out, out + ".err"):
-        if os.path.exists(f) and not os.environ.get("LAB_RULE_KEEP"):
+        if not os.path.exists(f) or os.environ.get("LAB_RULE_KEEP"):
+            continue
+        if status == "done":
             os.remove(f)
+        else:   # kept, to read why it failed: <id>.failed.jsonl and <id>.failed.jsonl.err, the newest few
+            os.replace(f, f.replace(".jsonl", ".failed.jsonl"))
+    kept = sorted((os.path.join(RULE_DIR, f) for f in os.listdir(RULE_DIR) if ".failed.jsonl" in f), key=_mt) if os.path.isdir(RULE_DIR) else []
+    for f in kept[:-2 * RULE_KEEP_FAILED]:
+        os.remove(f)
 
 
 def rules_tick():
@@ -2299,15 +2798,25 @@ def rules_tick():
             t.start()
 
 
-# The rule "something that cites was changed". A page of the Lab, or a file that an entry of "watch" in lab.json names,
-# that has changed and then stayed as it is for ten minutes starts the characters named for it: for a page of the Lab,
-# the Librarian, and only when the page cites (a line under a heading "References", or a link to a note of the
-# Library). What was seen is kept in state/watch.json, so a file is taken once per change, also over a restart. The
-# first look of a Lab folder only notes how the files are and starts nothing.
+# The watch rule. A page of the Lab, a figure under the pages, or a file that an entry of "watch" in lab.json names,
+# that has changed and then stayed as it is for ten minutes starts the characters named for it:
+#   - any page that cites (a line under a heading "References", or a link to a note of the Library): the Librarian;
+#   - a findings page: also the Scribe, the Arithmancer when it has a formula, and the Duelist on the statements that
+#     changed;
+#   - a picture file under the pages or a fig.py: the Painter, on the page of its folder;
+#   - a watched file: the characters its entry names (by id or by name): the Scribe on the text, the Arithmancer
+#     when it has a displayed equation, the Duelist on the changed sentences that state a result, the Painter on a PDF.
+# What was seen is kept in state/watch.json (with the text of each watched text in state/watch_text/, to tell what
+# changed), so a file is taken once per change, also over a restart. The first look of a Lab folder, and the first
+# look after the rule gained its characters (version 2 of the file), only note how the files are and start nothing.
 WATCH_FILE = os.path.join(STATE, "watch.json")
 WATCH_QUIET_S = 600
 WATCH_SKIP = ("library", "reviews", "guide", "cards", "assets")   # the Librarian's own notes and reports, and pages that cite nothing of the research
+FIG_SKIP = ("assets", "reviews", "library", "guide", "cards")
 RULE_CITES = "something that cites was changed"
+WATCH_V = 2
+WATCH_LOCK = threading.Lock()
+SNAP_DIR = os.path.join(STATE, "watch_text")
 
 
 def cites(text):
@@ -2318,49 +2827,137 @@ def cites(text):
     return bool(m and m.group(1).strip())
 
 
-def watch_tick():
+def snap_file(key):
+    import hashlib
+    return os.path.join(SNAP_DIR, hashlib.sha1(key.encode()).hexdigest()[:20] + ".txt")
+
+
+def snap_write(key, text):
+    try:
+        castlib.write_atomic(snap_file(key), text)
+    except OSError:
+        pass
+
+
+def snap_read(key):
+    p = snap_file(key)
+    return read_text(p) if os.path.exists(p) else None
+
+
+def watch_entries():
+    """Every file the rule watches: key: (file, ids of the characters, reason of the entry, page under pages/, path from the top)."""
     import glob as globlib
-    quiet = float(os.environ.get("LAB_WATCH_QUIET_S") or WATCH_QUIET_S)   # the variable is for testing the rule
-    seen_all = {}   # key: (file, the characters to start, the reason of the entry, page, path from the top of the project)
+    out = {}
     for rel in all_pages():
-        if rel.split(os.sep)[0] not in WATCH_SKIP:
-            seen_all["page:" + rel] = (os.path.join(PAGES, rel), ["citations"], "", rel.replace(os.sep, "/"), None)
+        top = rel.split(os.sep)[0]
+        if top not in WATCH_SKIP:
+            who = ["citations"] + (["editor", "proof", "skeptic"] if top == "findings" else [])
+            out["page:" + rel] = (os.path.join(PAGES, rel), who, "", rel.replace(os.sep, "/"), None)
+    for d, dirs, files in os.walk(PAGES):
+        reld = os.path.relpath(d, PAGES)
+        if reld.split(os.sep)[0] in FIG_SKIP:
+            dirs[:] = []
+            continue
+        for f in files:
+            if f.lower().endswith(IMAGE_EXT) or f == "fig.py":
+                page = os.path.normpath(os.path.join(reld, "index.md")).replace(os.sep, "/")
+                full = os.path.join(d, f)
+                out["fig:" + os.path.relpath(full, PAGES).replace(os.sep, "/")] = (full, ["viewer"], "", page if os.path.exists(os.path.join(PAGES, page)) else None,
+                                                                                    os.path.relpath(full, ROOT).replace(os.sep, "/"))
     for w in project.config()["watch"]:
+        who = castlib.resolve(w["who"])
         for f in globlib.glob(os.path.join(ROOT, w["glob"]), recursive=True):
             if os.path.isfile(f) and inside(f, ROOT):
                 rel = os.path.relpath(f, ROOT).replace(os.sep, "/")
-                seen_all["file:" + rel] = (f, w["who"], w["reason"], None, rel)
-    first = not os.path.exists(WATCH_FILE)
-    try:
-        state = json.load(open(WATCH_FILE, encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
-    now, changed, reg = time.time(), first, castlib.registry()
-    for key, (full, who, reason, page, rel) in seen_all.items():
+                was = out.get("file:" + rel)
+                if was:   # two entries name the same file: all their characters, the reasons together
+                    out["file:" + rel] = (f, was[1] + [x for x in who if x not in was[1]], "; ".join(x for x in (was[2], w["reason"]) if x), None, rel)
+                else:
+                    out["file:" + rel] = (f, who, w["reason"], None, rel)
+    return out
+
+
+def watch_tick():
+    quiet = float(os.environ.get("LAB_WATCH_QUIET_S") or WATCH_QUIET_S)   # the variable is for testing the rule
+    entries, fire = watch_entries(), []
+    with WATCH_LOCK:
+        first = not os.path.exists(WATCH_FILE)
         try:
-            mt = os.path.getmtime(full)
-        except OSError:
-            continue
-        if key not in state:
-            state[key] = mt if first else 0; changed = True   # a file that appears later counts as changed
-        if mt == state[key] or now - mt < quiet:
-            continue
-        state[key] = mt; changed = True
-        if page and not cites(read_text(full)):
-            continue
-        path = rel or f"{LABREL}/pages/{page}"
-        for cid in who:
-            if not (reg.get(cid) or {}).get("subagent"):
+            state = json.load(open(WATCH_FILE, encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        upgrade = state.get("_v") != WATCH_V   # the first look with this version: every file as it is now counts as seen
+        now, changed = time.time(), first or upgrade
+        for key, e in entries.items():
+            try:
+                mt = os.path.getmtime(e[0])
+            except OSError:
                 continue
-            because = RULE_CITES if cid == "citations" else (reason or "a watched file was changed")
-            job = (f"Do the citation check of this one file, as your brief describes it: {path}" if cid == "citations" else f"Do your check of this one file, as your brief describes it: {path}")
+            if upgrade or key not in state:
+                state[key] = mt if (first or upgrade) else 0; changed = True   # after the first look, a file that appears counts as changed
+                if first or upgrade:
+                    if e[0].endswith(TEXT_EXT) and ({"skeptic"} & set(e[1])):
+                        snap_write(key, read_text(e[0]))
+                    continue
+            if mt == state[key] or now - mt < quiet:
+                continue
+            state[key] = mt; changed = True
+            fire.append((key, e, mt))
+        for key in [k for k in state if k != "_v" and k not in entries]:
+            del state[key]; changed = True
+        state["_v"] = WATCH_V
+        if changed:
+            castlib.write_atomic(WATCH_FILE, json.dumps(state, indent=1) + "\n")
+    for key, e, mt in fire:
+        try:
+            watch_fire(key, e, mt)
+        except Exception as ex:  # noqa: BLE001
+            print(f"watch: {key}: {ex!r}", flush=True)
+
+
+def watch_fire(key, e, mt):
+    full, who, reason, page, rel = e
+    textual = full.endswith(TEXT_EXT)
+    text = read_text(full) if textual else ""
+    old = snap_read(key)
+    if textual and "skeptic" in who:
+        snap_write(key, text)
+    reg = castlib.registry()
+    path = rel or f"{LABREL}/pages/{page}"
+    target = rel if rel else f"{LABREL}/pages/{page}"
+    for cid in who:
+        if not (reg.get(cid) or {}).get("subagent"):
+            continue
+        if cid == "citations":
+            if page and not cites(text):
+                continue
+            rules.put(cid, RULE_CITES, page, f"The Lab started you by a rule ({RULE_CITES}): the file {path} was changed at {time.strftime('%H:%M', time.localtime(mt))} and has not changed since. "
+                      "Nobody reads your last message; what is kept is your ruling, its reason, the message of --say and your report. " + f"Do the citation check of this one file, as your brief describes it: {path}"
+                      + (f". Why the owner has this file watched: {reason}" if reason else "") + ". Name the file in the title of your entry and in your report.", file=None if page else rel)
+        elif cid == "editor":
+            if textual:
+                text_start(target, RULE_FINDINGS if page else RULE_WATCHED, page=page)
+        elif cid == "proof":
+            if textual and has_formula(text, "findings" if page else "report"):
+                proof_start(target, RULE_FINDINGS if page else RULE_WATCHED, page=page, report=not page)
+        elif cid == "skeptic":
+            if textual:
+                sents = changed_sentences(old, text, tex=full.endswith(".tex"), claims_only=not page)
+                if sents:
+                    duel_start(sents[:3], RULE_TO_FINDINGS if page else RULE_TO_REPORT, page=page, file=None if page else rel, left=max(0, len(sents) - 3))
+        elif cid == "viewer":
+            if key.startswith("fig:"):
+                if page and not open_check("look", page=page):
+                    look_start("figure", RULE_FIGURE, page=page, target=rel)
+            elif full.lower().endswith(".pdf"):
+                look_start("pdf", RULE_PDF, target=rel)
+            elif full.lower().endswith(IMAGE_EXT):
+                look_start("figure", RULE_FIGURE, target=rel)
+        else:
+            because = reason or RULE_WATCHED
             rules.put(cid, because, page, f"The Lab started you by a rule ({because}): the file {path} was changed at {time.strftime('%H:%M', time.localtime(mt))} and has not changed since. "
-                      "Nobody reads your last message; what is kept is your ruling, its reason, the message of --say and your report. " + job
-                      + (f". Why the owner has this file watched: {reason}" if reason else "") + ". Name the file in the title of your entry and in your report.", file=rel)
-    for key in [k for k in state if k not in seen_all]:
-        del state[key]; changed = True
-    if changed:
-        castlib.write_atomic(WATCH_FILE, json.dumps(state, indent=1) + "\n")
+                      "Nobody reads your last message; what is kept is your ruling, its reason, the message of --say and your report. " + f"Do your check of this one file, as your brief describes it: {path}"
+                      + (f". Why the owner has this file watched: {reason}" if reason else "") + ". Name the file in the title of your entry and in your report.", file=None if page else rel)
 
 
 def rules_view():
@@ -2373,7 +2970,8 @@ def rules_view():
 def rules_loop():
     k = 0
     while True:
-        for step in (rules_tick, exp_tick) + ((exp_returns,) if k % 3 == 0 else ()) + ((watch_tick,) if k % 5 == 0 else ()) + ((builder_daily,) if k % 30 == 0 else ()):
+        for step in (rules_tick, exp_tick) + ((exp_returns,) if k % 3 == 0 else ()) + ((watch_tick,) if k % 5 == 0 else ()) + ((builder_daily,) if k % 30 == 0 else ()) + ((chat_tick,) if k % 15 == 0 else ()) \
+                + ((checks_tick,) if k % 2 == 0 else ()) + ((moments_tick,) if k % 5 == 2 else ()):
             try:
                 step()
             except Exception as e:  # noqa: BLE001
@@ -2406,13 +3004,18 @@ def lab_launch(name):
         if not st["exists"] or not st["pending"] or not argv or not all(isinstance(x, str) for x in argv) or name in EXP_PROCS:
             return False
         rec = experiment.load().get(name) or {}
-        if experiment.missing(st)[0] or (rec.get("launch") and not rec.get("ended")):
+        miss, force = experiment.missing(st)[0], (st["ready"] or {}).get("force") or None   # force: `experiment.py launch --force "<reason>"` asked for the stored command
+        if (miss and not force) or (rec.get("launch") and not rec.get("ended")):
             return False
         os.makedirs(experiment.state_dir(name), exist_ok=True)
         log = open(experiment.run_log(name), "ab")
-        log.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')} the Lab starts: {st['command']}\n".encode()); log.flush()
-        experiment.launch_record(name, st, by="lab")
+        log.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')} the Lab starts{' (launched without approval: ' + force['reason'] + ')' if force and miss else ''}: {st['command']}\n".encode()); log.flush()
+        if force:
+            experiment.launch_record(name, st, where=force.get("where"), job=force.get("job"), minutes=force.get("minutes"), force=force["reason"], miss=miss, by="lab")
+        else:
+            experiment.launch_record(name, st, by="lab")
         env = {k: v for k, v in child_env().items() if k not in ("LAB_SENT_BY", "LAB_BECAUSE", "LAB_TURN", "LAB_SUMMON", "LAB_RULE_RUN")}
+        env["LAB_EXPERIMENT"] = name   # a program the Lab started: it cannot approve (see approve_refusal)
         try:
             proc = subprocess.Popen(argv if len(argv) > 1 else ["bash", "-c", argv[0]], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         except OSError as e:
@@ -2449,6 +3052,8 @@ def exp_exited(name, code):
     ln = experiment.change(put)
     if not ln:
         return
+    if ln.get("ended"):   # the rule "a run has ended": a Hand scores the page, or reports what the log says after an error
+        experiment.queue_scoring(name, code)
     took = f_dur(now - ln["t"])
     news_add(ln.get("where") or "local", f"The start command of the experiment {name} ended after {took}" + (f" with code {code}." if code is not None else "; the Lab was not running then, so its code is not known.")
              + (" The run is recorded as ended." if ln.get("ended") else ""))
@@ -2555,6 +3160,9 @@ def flag_html(f, pending):
         cls, word = "", pill_raw("warn", "not now") + " " + E(f["put_off_here"].get("reason") or "")
     elif f["blocks"]:
         cls, word = " hold", pill_raw("bad", "holds the launch" if pending else "was open at the launch")
+    elif f.get("how") in ("imports", "unknown"):
+        return (f'<div class="exp-flag"><div><b>Flag <a href="{E(cards.page_url(f["family"]))}">{E(f["id"])}</a></b> {pill_raw("", "listed, holds nothing")}</div>'
+                f'<div class="muted">{E((f.get("why") or "")[:1].upper() + (f.get("why") or "")[1:])}. {E(f.get("what") or "")[:200]}</div></div>')
     else:
         cls, word = "", pill_raw("warn", "open") + " under 10 minutes, so it does not hold the launch"
     return (f'<div class="exp-flag{cls}"><div><b>Flag <a href="{E(cards.page_url(f["family"]))}">{E(f["id"])}</a></b> {word}</div><div>{E(f.get("what") or "")}</div>'
@@ -2640,7 +3248,11 @@ def exp_header(name):
     if st["family"]:
         notes.append(("", f'Family of similar scripts: <a href="{E(cards.page_url(st["family"]))}">{E(st["family"])}</a>.'))
     if st["older"]:
-        notes.append(("", "This page is older than the reviews: no launch and no review was recorded for it."))
+        notes.append(("", "This page was scored before the Lab kept a record of runs, so it needs no approval and no launch."
+                      if st.get("scored_before") else "This page is older than the reviews: no launch and no review was recorded for it."))
+    ln_note = line_note(name)
+    if ln_note:
+        notes.insert(0, ("line", ln_note[1]))
     notes_h = "".join(f'<p class="exp-note {cls}">{t}</p>' for cls, t in notes)
     flags_h = "".join(flag_html(f, pending) for f in st["flags"] if pending or f["blocks"] or f.get("put_off_here"))
     back = ""
@@ -2667,7 +3279,7 @@ def exp_header(name):
             shown += (f'<h4>Start command</h4><pre class="exp-cmd">{E(st["command"])}</pre><p class="small">Pressing the button lets the Lab run this command, exactly as written, from the top of the project. '
                       "It starts once the Judge has ruled “may launch” and no open flag holds it; if that is already so, it starts at once.</p>")
         ask = (f'<div class="exp-ask"><h3>Needs your approval</h3>{shown}<div class="cform-f"><button type="button" id="exp-approve" data-name="{E(name)}" data-bars="{E(st["marks"]["bars_hash"] or "")}" '
-               f'data-setup="{E(st["marks"]["setup_hash"] or "")}">{"I have seen these: start it" if pending and st["command"] else "I have seen these: it may launch"}</button><span class="form-msg muted small"></span></div>'
+               f'data-setup="{E(st["marks"]["setup_hash"] or "")}" data-token="{E(approve_token(name))}">{"I have seen these: start it" if pending and st["command"] else "I have seen these: it may launch"}</button><span class="form-msg muted small"></span></div>'
                '<p class="muted small">Your approval holds for the Bars and the Setup sections as they are now; a change to either needs a new one. The Judge rules separately.</p></div>')
     cards_h = []
     for who, moment, words in experiment.EXPECTED:
@@ -2711,6 +3323,9 @@ def exp_page(rel, body):
     if not name:
         return body
     head = exp_header(name)
+    top, h2, rest = body.partition("<h2")
+    top = LINE_ROW.sub("", top)   # the Line: and Also: rows are shown in the header, as links
+    body = top + h2 + rest
     return body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
 
 
@@ -2789,6 +3404,286 @@ def card_page(rel, body):
 def page_extras(rel, body):
     """What the server adds to a rendered page: the header of an experiment, the tables of a card, the audit marks."""
     return audit_links(rel, card_page(rel, exp_page(rel, body)))
+
+
+# ------------------------------------------------------------------ lines of inquiry: a page per line, and what the owner decides on it
+LINE_ROW = re.compile(r"<p>\s*(Line|Also)\s*:.*?</p>\s*", re.S)
+
+
+def line_note(name):
+    """For the header of an experiment page: the line it belongs to (and its second line), or what is proposed."""
+    e = exp_index().get(name)
+    if not e:
+        return None
+    d = lines.load()
+    L = {x["id"]: x for x in d["lines"]}
+    link = lambda lid: f'<a href="/line/{E(lid)}">{E(L[lid]["title"])}</a>' + (" " + pill_raw("mid", "proposed line") if L[lid]["state"] == "proposed" else "") + (" (closed)" if L[lid]["state"] == "closed" else "")  # noqa: E731
+    parts = []
+    if e["line"] in L:
+        parts.append("Line of inquiry: " + link(e["line"]))
+    elif e["line_row"]:
+        parts.append(f"Line of inquiry: {E(e['line_row'])} " + pill_raw("warn", "no line of this name"))
+    if e["also"] in L:
+        parts.append("also " + link(e["also"]))
+    prop = [(k, e[k]) for k in ("pline", "palso") if e[k] in L]
+    if prop:
+        parts.append("proposed for " + " and ".join(link(v) + (" as its second line" if k == "palso" else "") for k, v in prop) + ", not yet confirmed")
+    if not parts:
+        return ("", 'Not in a line of inquiry yet. <a href="/line/">The lines</a>.')
+    return ("", "; ".join(parts) + ".")
+
+
+def findings_lead(rel):
+    """The lead of a findings page: what stands under its title before the first section, as HTML."""
+    text = read_text(os.path.join(PAGES, rel))
+    if not text:
+        return ""
+    head = text.split("\n## ", 1)[0]
+    head = "\n".join(ln for ln in head.splitlines() if not ln.startswith("# "))
+    if not head.strip():   # no lead: the first section
+        m = re.search(r"\n## [^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+        head = m.group(1) if m else ""
+    paras = [p for p in re.split(r"\n\s*\n", head.strip()) if p.strip()][:3]
+    html_ = with_math("\n\n".join(paras), lambda t: markdown.markdown(t, extensions=["tables"]))
+    return re.sub(r'href="(?![a-z]+:|/|#)([^"]+)"', lambda m: f'href="/{os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1))).replace(os.sep, "/")}"', html_)
+
+
+def open_items_for(names, lid=None):
+    """The open items of pages/open-items.md that belong to this line or link to one of these experiment pages: (title, text) each."""
+    text = read_text(os.path.join(PAGES, "open-items.md"))
+    if "```item" in text:
+        out = []
+        for it in chat.items(text):
+            if chat.state_of(it)[0] not in ("open", "kept"):
+                continue
+            body = " ".join(str(it.get(k) or "") for k in ("what", "where", "next"))
+            if (lid and it.get("line") == lid) or any(re.search(rf"experiments/{re.escape(n)}(?:/|\)|\b)", body) for n in names):
+                out.append((first_sentence(it.get("what") or it.get("id"), 120), "Next: " + first_sentence(it.get("next") or "", 220)))
+        return out
+    out, cur = [], None
+    for ln in text.splitlines() + [""]:
+        if re.match(r"\s{0,3}(\d+[.)]|[-*])\s+", ln) and not ln.startswith("   "):
+            if cur:
+                out.append(cur)
+            cur = [ln]
+        elif cur is not None and (ln.startswith(" ") or ln.strip() and not ln.startswith("#")) and ln.strip():
+            cur.append(ln)
+        else:
+            if cur:
+                out.append(cur)
+            cur = None
+    found = []
+    for item in out:
+        body = "\n".join(item)
+        if any(re.search(rf"experiments/{re.escape(n)}(?:/|\)|\b)", body) for n in names):
+            t = re.search(r"\*\*(.+?)\*\*", body)
+            found.append((t.group(1).rstrip(".") if t else first_sentence(re.sub(r"^\s*(\d+[.)]|[-*])\s+", "", item[0]), 120), first_sentence(re.sub(r"\*\*.+?\*\*", "", body).replace("\n", " "), 260)))
+    return found
+
+
+FACE18 = 'class="cface" alt=""'
+
+
+def line_threads(pages):
+    """The threads of the advisors that were opened from one of these pages: (advisor, thread) each, newest first."""
+    out = []
+    for cid in castlib.advisors():
+        for t in adv_state(cid)["threads"]:
+            if t.get("page") in pages:
+                out.append((cid, t))
+    return sorted(out, key=lambda x: -(x[1].get("updated") or 0))
+
+
+def duelist_reports(names):
+    """The Duelist's reports that name one of these experiment pages: (link, title, result) each."""
+    out, seen = [], set()
+    for r in reversed(castlib.log_read("skeptic") if "skeptic" in castlib.registry() else []):
+        link = str(r.get("link") or "")
+        if not link.startswith("/") or link in seen or not link.endswith(".md"):
+            continue
+        seen.add(link)
+        text = read_text(os.path.join(PAGES, link.lstrip("/")))
+        if any(re.search(rf"experiments/{re.escape(n)}\b", text or "") or r.get("page") in (f"experiments/{n}/index.md", f"experiments/{n}") for n in names):
+            out.append((link, title_of(os.path.join(PAGES, link.lstrip("/"))), r.get("result") or r.get("reason") or "", r.get("ended")))
+    return out
+
+
+def line_list_page():
+    d, X = lines.load(), exp_index()
+    o = ['<h1>Lines of inquiry</h1><p class="lead">A line of inquiry is one question pursued over several experiments. The Archmage proposes a line when an experiment fits none, '
+         "and proposes closing one when its findings page has an answer; you confirm.</p>"]
+    for st, head in (("open", "Open"), ("proposed", "Proposed by the Archmage"), ("closed", "Closed")):
+        xs = [x for x in d["lines"] if x["state"] == st]
+        if not xs:
+            continue
+        o.append(f"<h2>{head}</h2><ul class=\"list\">")
+        for x in xs:
+            n = sum(1 for e in X.values() if placed(e)[0] == x["id"])
+            o.append(f'<li><div><a href="/line/{E(x["id"])}">{E(x["title"])}</a><p>{E(x["question"])}</p></div><span>{n} page{"s" if n != 1 else ""}</span></li>')
+        o.append("</ul>")
+    free = [e for e in X.values() if placed(e)[0] not in {x["id"] for x in d["lines"]}]
+    if free:
+        o.append("<h2>Not in a line yet</h2><ul class=\"list\">" + "".join(f'<li><div><a href="{E(e["url"])}">{E(e["title"])}</a></div><span>{E(e["date"])}</span></li>' for e in [X[n] for n in exp_order([e["name"] for e in free], X)]) + "</ul>")
+    if not d["lines"]:
+        o.append(f'<p class="muted">No line yet. The Archmage proposes one with <code>python3 {E(LABREL)}/tools/line.py propose "&lt;title&gt;" --question "&lt;the question&gt;"</code>.</p>')
+    return shell("Lines of inquiry", "/line/", "\n".join(o))
+
+
+def line_page(lid):
+    """The page of one line: the question, what we currently believe, its experiments, what is open, the discussions
+    with the advisors about it, and what the Duelist said. Where the Archmage proposed something, the buttons for the owner."""
+    d, X = lines.load(), exp_index()
+    x = next((y for y in d["lines"] if y["id"] == lid), None)
+    if not x:
+        return None
+    L = {y["id"]: y for y in d["lines"]}
+    mine = [n for n, e in X.items() if placed(e)[0] == lid]
+    sec = [n for n, e in X.items() if placed(e)[1] == lid and n not in mine]
+    names = mine + sec
+    who = lambda by: {"archmage": "the Archmage", "you": "you", "worker": "a Hand"}.get(by, by or "the Archmage")  # noqa: E731
+    o = [f'<div class="line-page" data-line="{E(lid)}"><h1>{E(x["title"])}</h1>']
+    meta = [pill_raw({"open": "good", "proposed": "mid", "closed": "warn"}[x["state"]], {"open": "open", "proposed": "proposed", "closed": "closed"}[x["state"]])]
+    meta.append(f"proposed {E(x.get('created') or '')} by {who(x.get('proposed_by'))}" if x.get("created") else "")
+    if x.get("opened"):
+        meta.append(f"confirmed {E(x['opened'])}")
+    if x.get("closed"):
+        meta.append(f"closed {E(x['closed'])}")
+    o.append('<p class="line-meta">' + " · ".join(m for m in meta if m) + "</p>")
+    if x["state"] == "proposed":
+        pages = [n for n in names if n in X]
+        o.append(f'<div class="line-ask"><h3>Proposed by {who(x.get("proposed_by"))}</h3><p>A new line of inquiry, with the question below'
+                 + (f" and {len(pages)} page{'s' if len(pages) != 1 else ''} put into it" if pages else "") + ". When you confirm it, it moves to the open lines and the Lab writes the "
+                 "<code>Line:</code> row into each of its pages. When you decline it, it disappears and its pages go back to “not in a line yet”.</p>"
+                 + (f'<p class="muted small">{E(x["why"])}</p>' if x.get("why") else "")
+                 + '<div class="cform-f"><button type="button" class="la go" data-act="confirm">Confirm</button><button type="button" class="la" data-act="decline">Decline</button><span class="form-msg muted small"></span></div></div>')
+    if x.get("close_proposal"):
+        cp = x["close_proposal"]
+        o.append(f'<div class="line-ask"><h3>{who(cp.get("by")).capitalize()} proposes closing this line</h3><p>{E(cp.get("reason") or "")}</p>'
+                 '<div class="cform-f"><button type="button" class="la go" data-act="close">Close this line</button><button type="button" class="la" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></div></div>')
+    o.append(f'<h2>The question</h2><p class="line-q">{E(x["question"])}</p>')
+    o.append("<h2>What we currently believe</h2>")
+    if x.get("findings"):
+        o.append(f'<div class="prose line-lead">{findings_lead(x["findings"])}</div><p class="small">From <a href="/{E(x["findings"])}">{E(title_of(os.path.join(PAGES, x["findings"])))}</a>'
+                 + (f", {E(x['findings_note'])}" if x.get("findings_note") else "") + ".</p>")
+    else:
+        o.append('<p class="muted">No findings page holds the answer of this line yet; what is known stands on the experiment pages below.</p>')
+    o.append("<h2>Experiments</h2>")
+    if names:
+        opens = [y for y in d["lines"] if y["state"] == "open"]
+        rows = []
+        for n, depth in with_repeats(names, X):
+            e = X[n]
+            st = "older" if e["older"] else e["state"]
+            aud = {"ok": AUDIT_MARK["ok"] + " audited", "none": AUDIT_MARK["none"], "bad": AUDIT_MARK["bad"], None: '<span class="muted">–</span>'}[e["audit"]]
+            role = "second line" if n in sec else ""
+            prop_here = x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and not e["also"]))
+            act = ""
+            if prop_here:
+                act = ('<div class="la-row"><span class="pill mid">proposed for this line</span> <button type="button" class="la small go" data-act="confirm-page" data-page="' + E(n) + '">Confirm</button>'
+                       f'<button type="button" class="la small" data-act="decline-page" data-page="{E(n)}">Decline</button></div>')
+            elif x["state"] == "open" and n in sec and e["also"] == lid:
+                act = f'<button type="button" class="la small" data-act="unassign" data-page="{E(n)}">Remove as second line</button>'
+            role_h = f' <span class="muted small">({role})</span>' if role else ""
+            rep_h = f'<div class="muted small">repeats {E(e["repeats"])}</div>' if depth else ""
+            asked_h = f'<div class="muted small">{E(e["asked"])}</div>' if e["asked"] != e["title"] else ""
+            rows.append(f'<tr class="{"rep" if depth else ""}"><td><a href="{E(e["url"])}">{E(e["title"])}</a>{role_h}{rep_h}{asked_h}{act}</td>'
+                        f'<td class="small">{E(e["outcome"])}</td><td class="nowrap">{mark(st)} {E(STATE_SHORT[st])}</td><td class="nowrap">{aud}</td></tr>')
+        o.append('<table class="line-t"><tr><th>Experiment and what it asked</th><th>How it ended</th><th>State</th><th>Audit</th></tr>' + "".join(rows) + "</table>")
+    else:
+        o.append('<p class="muted">No experiment page is in this line yet.</p>')
+    # what is open: in flight, open flags, open items
+    inflight = [X[n] for n in names if X[n]["state"] in ("approval", "ready", "running", "ran") or X[n]["audit"] == "none"]
+    flags = []
+    for n in names:
+        for fid in X[n]["flags"]:
+            f = cards.flag(fid)
+            if f and f.get("state") != "fixed":
+                flags.append((n, f))
+    items = open_items_for(names, lid)
+    o.append("<h2>What is open</h2>")
+    if not (inflight or flags or items):
+        o.append('<p class="muted">Nothing: no experiment of this line is in flight, no flag on them is open, and the open items name none of its pages.</p>')
+    if inflight:
+        o.append("<ul>" + "".join(f'<li>{mark("older" if e["older"] else e["state"])} <a href="{E(e["url"])}">{E(e["title"])}</a>: {E(STATE_WORDS["older" if e["older"] else e["state"]])}'
+                                  + (" (scored, not yet audited)" if e["audit"] == "none" and e["state"] != "scored" else "") + "</li>" for e in inflight) + "</ul>")
+    if flags:
+        o.append('<p class="small">Open flags on its experiments:</p><ul class="small">' + "".join(f'<li><a href="{E(cards.page_url(f["family"]))}">{E(f["id"])}</a> ({E(f.get("state") or "open")}) on '
+                                                                                         f'<a href="{E(X[n]["url"])}">{E(X[n]["title"])}</a>: {E(f.get("what") or "")}</li>' for n, f in flags) + "</ul>")
+    if items:
+        o.append('<p class="small">From <a href="/open-items.md">the open items</a>:</p><ul class="small">' + "".join(f"<li><b>{E(t)}</b> {E(s)}</li>" for t, s in items) + "</ul>")
+    # the discussions with the advisors, opened from one of its pages
+    pages = {X[n]["page"] for n in names} | ({x["findings"]} if x.get("findings") else set())
+    th = line_threads(pages)
+    o.append("<h2>Discussions with the advisors</h2>")
+    if th:
+        reg = castlib.registry()
+        o.append('<ul class="list threads">' + "".join(f'<li><div>{pic(reg[cid]["portrait"], 18, FACE18)} <a href="/chat/{E(cid)}/{E(t["id"])}">{E(t["title"])}</a> '
+                                                       f'<span class="muted small">with {E(reg[cid]["name"].replace("The ", "the "))}, from {E(title_of(os.path.join(PAGES, t["page"])))}</span></div>'
+                                                       f'<span>{E(f_when(t.get("updated")))} · {len(t["chat"])} message{"s" if len(t["chat"]) != 1 else ""}</span></li>' for cid, t in th) + "</ul>")
+    else:
+        o.append('<p class="muted">None yet. A thread started from a selected passage on one of its pages is listed here.</p>')
+    # the Duelist
+    du = duelist_reports([n for n in names])
+    duel = castlib.registry().get("skeptic") or {}
+    o.append(f"<h2>What {E(duel.get('name', 'the Duelist').replace('The ', 'the '))} said</h2>")
+    if du:
+        o.append('<ul class="list">' + "".join(f'<li><div><a href="{E(u)}">{E(t)}</a><p>{E(r)}</p></div><span>{E(f_when(w)) if w else ""}</span></li>' for u, t, r, w in du) + "</ul>")
+    else:
+        o.append('<p class="muted">No report of hers names a page of this line.</p>')
+    pr = proposals_for(names)
+    if pr:
+        o.append(f'<h3>Her proposals for runs</h3><ul class="list">' + "".join(f'<li><div><b>{E(i["question"])}</b><p class="small">Bar: {E(i["bar"])} · about {i["minutes"]:g} min</p></div>'
+                                                                     f'<span>{E(f_when(i.get("t")))}</span></li>' for i in pr) + '</ul><p class="muted small">All proposals are on <a href="/proposals">Proposals</a>. A proposal becomes an experiment only through a page, the Judge and your approval.</p>')
+    # what the owner can change here
+    if x["state"] != "proposed":
+        o.append('<h2>Change this line</h2><form class="cform line-ren"><label class="small muted">Title</label><input type="text" name="title" value="' + E(x["title"]) + '">'
+                 '<label class="small muted">The question</label><textarea name="question" rows="2">' + E(x["question"]) + '</textarea>'
+                 '<div class="cform-f"><button type="submit">Save</button>' + (f'<button type="button" class="la" data-act="close">Close this line</button>' if x["state"] == "open" and not x.get("close_proposal") else "")
+                 + ('<button type="button" class="la" data-act="open">Open it again</button>' if x["state"] == "closed" else "") + '<span class="form-msg muted small"></span></div></form>')
+        own = [n for n in mine if X[n]["line"] == lid]
+        others = [y for y in d["lines"] if y["state"] == "open" and y["id"] != lid]
+        if x["state"] == "open" and own and others:
+            o.append('<form class="cform line-mv"><label class="small muted">Move a page of this line to another line</label><div class="cform-f">'
+                     '<select name="page">' + "".join(f'<option value="{E(n)}">{E(X[n]["title"])}</option>' for n in exp_order(own, X)) + "</select>"
+                     '<select name="to">' + "".join(f'<option value="{E(y["id"])}">{E(y["title"])}</option>' for y in others) + '</select>'
+                     '<label class="small"><input type="checkbox" name="also"> as its second line</label><button type="submit">Move</button><span class="form-msg muted small"></span></div></form>')
+    o.append("</div>")
+    return shell(x["title"], f"/line/{lid}", "".join(o))
+
+
+def line_post(lid, act, q):
+    """What the owner decides on a line's page. Each returns a dict; {"error": ...} when refused. Nothing but the
+    line, the page folder and the new title or question comes from the request."""
+    page = str(q.get("page") or "")
+    if page and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", page):
+        return dict(error="No such experiment page.")
+    try:
+        if act == "confirm":
+            lines.confirm(lid)
+        elif act == "decline":
+            lines.decline(lid)
+        elif act == "close":
+            lines.set_state(lid, "closed")
+        elif act == "open":
+            lines.set_state(lid, "open")
+        elif act == "keep":
+            lines.keep_open(lid)
+        elif act == "rename":
+            lines.rename(lid, str(q.get("title") or ""), str(q.get("question") or "") or None)
+        elif act == "move":
+            lines.move(page, str(q.get("to") or ""), also=bool(q.get("also")))
+        elif act == "unassign":
+            lines.unassign(page, "also")
+        elif act == "confirm-page":
+            lines.confirm_page(page)
+        elif act == "decline-page":
+            lines.decline_page(page)
+        else:
+            return dict(error="No such action.")
+    except ValueError as e:
+        return dict(error=str(e))
+    _EXPX["key"] = None
+    return dict(ok=True)
 
 
 # ------------------------------------------------------------------ the commit page: the owner commits, the Lab runs git
@@ -2945,6 +3840,1456 @@ def builder_daily():
         print(f"rules: the Builder's evening look: {why}", flush=True)
 
 
+# ------------------------------------------------------------------ the Chatelaine: the page of open items, the old items, the briefing
+WHO_WORDS = {"owner": "Needs your decision", "agent": "An agent can do it"}
+
+
+def item_html(it, extra=""):
+    md = lambda t: markdown.markdown(str(t or ""), extensions=["tables"])  # noqa: E731
+    s, until = chat.state_of(it)
+    a = chat.age_days(it)
+    age = ("raised " + E(it.get("raised") or "") + (f", {a} day{'s' if a != 1 else ''} ago" if a is not None else "")) if it.get("raised") else ""
+    pills = (pill_raw("warn", "older than 7 days") if chat.is_old(it) else "") + (pill_raw("", f"kept until {until}") if s == "kept" else "") + (pill_raw("good", s) if s in ("done", "dropped") else "")
+    return (f'<li class="oi" id="{E(it.get("id") or "")}"><div class="oi-h"><span class="mono small">{E(it.get("id") or "")}</span> {pills}</div><div class="oi-w">{md(it.get("what"))}</div>'
+            f'<div class="oi-n"><b>Next:</b> {md(it.get("next"))}</div><div class="muted small oi-where">Where: {md(it.get("where"))}<span>{age}</span></div>{extra}</li>')
+
+
+def open_items_page():
+    """pages/open-items.md as a readable page: the text above the items, then the items grouped by line of inquiry and
+    by who must act, oldest first; items done or dropped folded at the end."""
+    text = read_text(chat.PAGE)
+    its = chat.items(text)
+    if not its:
+        return None
+    head, tail = text[:its[0]["_span"][0]], text[its[-1]["_span"][1]:]
+    titled = bool(re.match(r"\s*# ", head))
+    intro = markdown.markdown(head, extensions=["tables"])
+    L = {x["id"]: x for x in lines.load()["lines"]}
+    live = [it for it in its if chat.state_of(it)[0] in ("open", "kept")]
+    gone = [it for it in its if chat.state_of(it)[0] in ("done", "dropped")]
+    order = [x["id"] for x in L.values() if x["state"] == "open"] + [x["id"] for x in L.values() if x["state"] == "proposed"] + [None]
+    groups = {}
+    for it in live:
+        groups.setdefault(it.get("line") if it.get("line") in L else None, []).append(it)
+    key = lambda it: (chat.raised_date(it) or __import__("datetime").date.max)  # noqa: E731
+    o = [intro]
+    probs = chat.problems(text)
+    if probs:
+        o.append('<div class="admonition warning"><p class="admonition-title">Not in the fixed form</p><ul>' + "".join(f"<li>{E(p)}</li>" for p in probs) + "</ul></div>")
+    old_n = sum(1 for it in live if chat.is_old(it))
+    o.append(f'<p class="oi-sum">{len(live)} open: {sum(1 for it in live if it.get("who") == "owner")} need your decision, {sum(1 for it in live if it.get("who") != "owner")} an agent can do. '
+             + (f'{old_n} {"are" if old_n != 1 else "is"} older than seven days: <a href="/open-items/old">choose for each</a>. ' if old_n else "")
+             + '<button type="button" class="quiet" id="oi-look">Ask her to look now</button><span class="form-msg muted small"></span></p>')
+    for lid in order:
+        rows = groups.get(lid)
+        if not rows:
+            continue
+        x = L.get(lid)
+        o.append(f'<section class="oi-line"><h2>' + (f'<a href="/line/{E(lid)}">{E(x["title"])}</a>' + (" <small>(proposed line)</small>" if x["state"] == "proposed" else "") if x else "Not in a line of inquiry") + "</h2>")
+        for who in ("owner", "agent"):
+            mine = sorted([it for it in rows if (it.get("who") == who) or (who == "agent" and it.get("who") != "owner")], key=key)
+            if mine:
+                o.append(f'<h3>{WHO_WORDS[who]}</h3><ol class="oi-list">' + "".join(item_html(it) for it in mine) + "</ol>")
+        o.append("</section>")
+    if gone:
+        o.append(f'<details><summary>{len(gone)} done or dropped</summary><ol class="oi-list">' + "".join(item_html(it) for it in gone) + "</ol></details>")
+    if tail.strip():   # free text after the items: shown after them
+        o.append(markdown.markdown(tail, extensions=["tables"]))
+    o.append(f'<p class="muted small">This page is kept by the Chatelaine in <code>{E(LABREL)}/pages/open-items.md</code>, one block per item in a fixed form (see <code>{E(LABREL)}/tools/chatelaine.py</code>). '
+             "She looks each morning and when asked; she decides nothing and does none of the items.</p>")
+    return shell("Open items", "/open-items.md", '<article class="prose oi-page">' + ("" if titled else "<h1>Open items</h1>") + "".join(o) + "</article>")
+
+
+def old_items_page():
+    """The quiet page of old items: open for more than seven days, put to the owner once a day, three choices each."""
+    b = chat.old_batch()
+    its = {it["id"]: it for it in chat.items()}
+    rows = []
+    for i in b.get("ids") or []:
+        it, ch = its.get(i), (b.get("choices") or {}).get(i)
+        if not it:
+            continue
+        done = ""
+        if ch:
+            done = {"now": "Sent to the Archmage as a request.", "drop": "Dropped.", "keep": f"Kept until {ch.get('until')}."}.get(ch["act"], "")
+        later = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=14)).isoformat()
+        rows.append(item_html(it, (f'<p class="oi-done">{pill_raw("good", "chosen")} {E(done)}</p>' if ch else
+                                   f'<div class="oi-act" data-oi="{E(i)}"><button type="button" data-oi-act="now">Do it now</button><button type="button" data-oi-act="drop">Drop it</button>'
+                                   f'<span><button type="button" data-oi-act="keep">Keep it until</button> <input type="date" value="{later}" aria-label="date to look again"></span><span class="form-msg muted small"></span></div>')))
+    body = ('<h1>Old open items</h1><p class="lead">Items open for more than seven days, put to you once a day. For each: do it now (it goes to the Archmage as a request in his chat, '
+            'marked as coming from this page), drop it, or keep it with a date to look again.</p>'
+            + (f'<ol class="oi-list">{"".join(rows)}</ol>' if rows else '<p class="muted">No item is older than seven days today.</p>')
+            + f'<p class="muted small">Batch of {E(b.get("day") or "")}. <a href="/open-items.md">All open items</a>.</p>')
+    return shell("Old open items", "/open-items.md", f'<article class="prose oi-page">{body}</article>')
+
+
+def briefing_page(day=None):
+    days = chat.briefings()
+    day = day or (days[0] if days else None)
+    if not day or day not in days:
+        return shell("Briefing", "/briefing", '<h1>Briefing</h1><p class="muted">No briefing has been written yet. The first comes after the Chatelaine\'s morning look.</p>'), 404 if day else 200
+    text = read_text(os.path.join(chat.BRIEF_DIR, day + ".md"))
+    st = chat.load().get("briefing") or {}
+    by = "Written by the Herald from the Chatelaine's list and the records." if not text.lstrip().startswith("*The Herald could not") else "A plain list made by the Lab."
+    others = "".join(f'<a href="/briefing/{d}">{E(time.strftime("%-d %B", time.strptime(d, "%Y-%m-%d")))}</a> ' for d in days if d != day)[:4000]
+    body = (f'<h1>Briefing of {E(time.strftime("%-d %B %Y", time.strptime(day, "%Y-%m-%d")))}</h1><p class="muted small">{by} <a href="/">Home</a> · <a href="/open-items.md">Open items</a></p>'
+            + markdown.markdown(text, extensions=["tables"]) + (f'<p class="muted small">Earlier briefings: {others}</p>' if others else ""))
+    return shell("Briefing", "/briefing", f'<article class="prose">{body}</article>'), 200
+
+
+CHAT_BUSY = dict(briefing=False, log=False)
+
+
+def chat_tick():
+    """The Chatelaine's day: her look in the morning (a rule run), then the briefing and the batch of old items; the
+    daily log in the evening. Each once a day; a Lab started after the hour does it at the start."""
+    (mh, mm), (eh, em) = chat.times()
+    now, day, d = time.localtime(), chat.today(), chat.load()
+    if (now.tm_hour, now.tm_min) >= (mh, mm) and (d.get("morning") or {}).get("day") != day:
+        q = chat.queue_look(chat.RULE_MORNING)
+        chat.change(lambda x: x.update(morning=dict(day=day, t=time.time(), run=(q or {}).get("id"))))
+        return
+    mo = chat.load().get("morning") or {}
+    if mo.get("day") == day and (d.get("briefing") or {}).get("day") != day and not CHAT_BUSY["briefing"]:
+        run = next((i for i in rules.load() if i.get("id") == mo.get("run")), None)
+        if run is None or run.get("status") not in ("waiting", "running") or time.time() - (mo.get("t") or 0) > 3600:
+            CHAT_BUSY["briefing"] = True
+            threading.Thread(target=chat_briefing, daemon=True).start()
+    if (now.tm_hour, now.tm_min) >= (eh, em) and (d.get("evening") or {}).get("day") != day and not CHAT_BUSY["log"]:
+        CHAT_BUSY["log"] = True
+        threading.Thread(target=chat_log, args=(day,), daemon=True).start()
+    for req in list(d.get("to_archmage") or []):   # "do it now" while he was busy: tried again
+        if not arch_start(req["text"], rule="do it now, chosen on the open-items page"):
+            chat.change(lambda x: x.update(to_archmage=[r for r in x.get("to_archmage") or [] if r.get("t") != req["t"]]))
+
+
+def chat_briefing():
+    try:
+        path, by = chat.write_briefing()
+        b = chat.old_batch()
+        open_ids = [i for i in b.get("ids") or [] if i not in (b.get("choices") or {})]
+        if open_ids and not b.get("item"):
+            subprocess.run([sys.executable, WORK_TOOL, "wait", "Old open items", "--who", "steward", "--no-log", "--sent-by", "rule", "--because", "open items older than seven days",
+                            "--link", "/open-items/old", "--note", f"{len(open_ids)} open item{'s' if len(open_ids) != 1 else ''} older than seven days: do it now, drop it, or keep it until a date"], capture_output=True)
+            chat.change(lambda x: x.setdefault("old", {}).update(item=True))
+        news_add("local", "The morning briefing is written" + (" by the Herald." if by == "herald" else ", as a plain list: the Herald could not be reached."))
+    except Exception as e:  # noqa: BLE001
+        print(f"rules: the briefing: {e!r}", flush=True)
+        chat.change(lambda x: x.update(briefing=dict(day=chat.today(), t=time.time(), by="failed", why=repr(e)[:200])))
+    finally:
+        CHAT_BUSY["briefing"] = False
+
+
+def chat_log(day):
+    try:
+        subprocess.run([sys.executable, WORK_TOOL, "start", "The daily log", "--who", "steward", "--no-log", "--sent-by", "rule", "--because", "the evening log", "--note", f"gathering what happened on {day}"], capture_output=True)
+        path, words = chat.write_log(day)
+        subprocess.run([sys.executable, WORK_TOOL, "done", "The daily log", "--who", "steward", "--no-log", "--note", (f"the log of {day}: {words}" if path else words)]
+                       + (["--link", "/log/" + day + ".md"] if path else []), capture_output=True)
+        chat.change(lambda x: x.update(evening=dict(day=day, t=time.time(), page=os.path.relpath(path, ROOT) if path else None, note=words)))
+    except Exception as e:  # noqa: BLE001
+        subprocess.run([sys.executable, WORK_TOOL, "fail", "The daily log", "--who", "steward", "--no-log", "--note", f"the log of {day} was not written: {e}"[:300]], capture_output=True)
+        chat.change(lambda x: x.update(evening=dict(day=day, t=time.time(), error=repr(e)[:300])))
+    finally:
+        CHAT_BUSY["log"] = False
+
+
+def open_items_post(handler, q):
+    """The owner's choice on an old item (now, drop, keep), or asking her to look now. Refused for the Lab's agents."""
+    try:
+        pid = peer_pid(handler.client_address[1], handler.server.server_address[1]) if sys.platform.startswith("linux") else None
+    except Exception:  # noqa: BLE001
+        pid = None
+    who = agent_origin(pid) if pid else None
+    if who:
+        return dict(error=f"Refused: only the owner chooses here ({who}).")
+    act = q.get("act")
+    if act == "look":
+        got = chat.queue_look(chat.RULE_ASKED)
+        return dict(ok=True, note="She is queued and looks within a few minutes." if got else "She is already waiting to look.")
+    err, msg = chat.old_choice(str(q.get("id") or ""), act, q.get("until"))
+    if err:
+        return dict(error=err)
+    if msg and arch_start(msg, rule="do it now, chosen on the open-items page"):
+        chat.change(lambda x: x.setdefault("to_archmage", []).append(dict(text=msg, t=time.time())))
+    b = chat.old_batch()
+    if all(i in (b.get("choices") or {}) for i in b.get("ids") or []):
+        experiment.item_close("Old open items", "chosen for each")
+    return dict(ok=True)
+
+
+# ------------------------------------------------------------------ checks in rounds: the Scribe, the Arithmancer, the Painter; the Duelist's moments
+# A check (tools/checks.py) is made here when a rule fires, and its reviewer is queued with the id of the check in the
+# request. The reviewer records what it finds with tools/edit.py or tools/look.py; when its run has ended, checks_tick
+# moves the check on. The Scribe's mechanical fixes are applied to a page of the Lab, or prepared as a change for the
+# owner for a file that leaves the Lab (the report); a passage that needs judgment goes to the Writer once and comes
+# back to her for one second look. The Arithmancer's equations of a report file get a second derivation by the ChatGPT
+# model. The Painter's findings with one right answer on a figure made by a script go to a Hand once and come back to
+# her for one second look. There is no step in the program that opens a third round: what still fails is shown to
+# the owner on the report page of the check (/text/<id>, /proof/<id>, /look/<id>) and raised as a quiet item.
+import checks as checklib  # noqa: E402  the checks in rounds (tools/checks.py)
+
+RULE_FINDINGS = "a findings page was changed"
+RULE_WATCHED = "a watched file was changed"
+RULE_REWRITE = "the Writer rewrote a passage"
+RULE_SURPRISE = "a result is surprising"
+RULE_TO_FINDINGS = "before a conclusion goes onto a findings page"
+RULE_TO_REPORT = "before a claim goes into the report"
+RULE_FIGURE = "a figure was changed"
+RULE_FIG_HAND = "a Hand worked on a figure"
+RULE_PDF = "the report's PDF was rebuilt"
+RULE_APP = "the app changed"
+RULE_FIG_BACK = "a figure was sent back"
+RULE_FIG_AGAIN = "a Hand fixed a figure"
+CHECK_BUSY = set()   # checks that a thread of this server is moving on (the Writer, the second derivation, pictures)
+CHECK_SEEN = os.path.join(STATE, "checks", "seen.json")   # scorings and Hands already looked at; made on the first look, which starts nothing
+IMAGE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif")
+TEXT_EXT = (".md", ".tex", ".txt")
+SERVER = dict(port=None)
+WRITE_TOOL = os.path.join(APP, "tools", "write.py")
+FIX_MODEL = "sonnet"   # the Hand that fixes a figure: easy work, the middle model
+DISPLAY = re.compile(r"\\begin\{(?:equation|align|gather|multline|eqnarray|displaymath)\*?\}|\\\[|\$\$")
+INLINE = re.compile(r"\\\(.+?\\\)", re.S)
+
+
+def has_formula(text, where):
+    """Does the text hold a formula of the kind a rule asks for? "report": a displayed equation; "findings": any
+    formula; "experiment": a displayed formula outside the Bars section."""
+    if where == "experiment":
+        span = checklib.section_span(text, "Bars")
+        text = text[:span[0]] + text[span[1]:] if span else text
+    return bool(DISPLAY.search(text) or (where == "findings" and INLINE.search(text)))
+
+
+def prose_sentences(text, tex=False):
+    """The sentences of a text, without headings, tables, code, comments and markup that is not prose."""
+    if tex:
+        text = re.sub(r"(?<!\\)%.*", "", text)
+        text = re.sub(r"\\begin\{(figure|table|equation|align|gather)\*?\}.*?\\end\{\1\*?\}", " ", text, flags=re.S)
+        text = re.sub(r"\\(?:cite|ref|label|eqref)\{[^}]*\}", "", text)
+        text = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?\{([^}]*)\}", r"\1", text)
+    text = re.sub(r"^```.*?^```", " ", text, flags=re.M | re.S)
+    keep = [ln for ln in text.splitlines() if not re.match(r"\s*(#|\||<|!\[|---|\*Last revised|\*Support)", ln)]
+    out = []
+    for para in re.split(r"\n\s*\n", "\n".join(keep)):
+        para = " ".join(para.split())
+        para = re.sub(r"^(?:[-*]|\d+\.)\s+", "", para)
+        for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\\(\[*])", para):
+            s = s.strip(" *")
+            if len(s.split()) >= 6:
+                out.append(s)
+    return out
+
+
+CLAIM = re.compile(r"\b(?:than|faster|slower|better|worse|higher|lower|improv\w*|reduc\w*|increas\w*|decreas\w*|outperform\w*|beats?|holds?|fails?|errors?|accura\w*|match\w*|"
+                   r"within|below|above|times|we (?:find|found|show|observe|measure)\w*)\b|%|\u00d7", re.I)
+
+
+def changed_sentences(old, new, tex=False, claims_only=False):
+    """The sentences of `new` that are not in `old`. For a file that leaves the Lab, only those that state a result:
+    a sentence with a number in it and a word of comparison or measurement (than, faster, lower, error, holds, fails,
+    within, times, %, "we find" and the like). The rule is kept narrow on purpose: a changed sentence without a number
+    does not start the Duelist."""
+    norm = lambda s: re.sub(r"\W+", " ", s).strip().lower()  # noqa: E731
+    before = {norm(s) for s in prose_sentences(old or "", tex)}
+    out = [s for s in prose_sentences(new, tex) if norm(s) not in before]
+    if claims_only:
+        return [s for s in out if re.search(r"\d", s) and CLAIM.search(s)]
+    rank = lambda s: 0 if re.search(r"\d", s) and CLAIM.search(s) else 1 if CLAIM.search(s) or re.search(r"\d", s) else 2  # noqa: E731
+    return sorted(out, key=rank)   # what states a result first, in the order of the page within each kind
+
+
+def first_sentence_of(text):
+    s = prose_sentences(text)
+    return s[0] if s else ""
+
+
+def lab_rel(path):
+    """The path under pages/ of a file of the Lab's pages, or None."""
+    full = os.path.realpath(os.path.join(ROOT, path))
+    return os.path.relpath(full, PAGES).replace(os.sep, "/") if inside(full, PAGES) else None
+
+
+def tell(who, name, say, link=None, page=None, ruling=None, reason=None, because=None):
+    """A message from the Lab on behalf of a character, as an ended entry of the list of work: the Herald judges it by
+    what matters to the owner, as every message. The name is not that of the character's own entry, so that entry
+    is not closed by it."""
+    cmd = [sys.executable, WORK_TOOL, "done", name, "--no-log", "--sent-by", "rule", "--say", say[:1500], "--note", say[:200]]
+    cmd += (["--who", who] if who in castlib.registry() else []) + (["--link", link] if link else []) + (["--page", page] if page else [])
+    cmd += (["--ruling", ruling] if ruling else []) + (["--reason", reason[:300]] if reason else []) + (["--because", because] if because else [])
+    subprocess.run(cmd, capture_output=True, env=child_env())
+
+
+def run_ended(rid):
+    """Has this rule run ended, with the run it was retried as? (ended, the last entry of the chain)."""
+    items = {i["id"]: i for i in rules.load()}
+    it = items.get(rid)
+    while it and it.get("retried") and it["retried"] in items:
+        it = items[it["retried"]]
+    if it is None:
+        return True, None
+    return it.get("status") not in ("waiting", "running"), it
+
+
+def run_ruling(who, rid):
+    """The reviewer's own record of a rule run (its ruling, reason and link), from its log."""
+    _, it = run_ended(rid)
+    ids = {rid} | ({it["id"]} if it else set())
+    return next((r for r in reversed(castlib.log_read(who)) if r.get("rule_run") in ids), None) or {}
+
+
+def check_open_round(c, n, because, request):
+    """Open round n of a check and queue its reviewer. The round is open before the run is queued, so that the
+    reviewer's first finding finds it. Returns the entry of the queue, or None."""
+    checklib.change(c["id"], lambda d: (d.update(round=n, state="open" if n == 1 else "again"), d["rounds"].append(dict(n=n, rule_run=None, opened=time.time()))))
+    item = rules.put(c["who"], because, c.get("page"), request, file=None if c.get("page") else c.get("target"))
+    if item is None:
+        checklib.change(c["id"], lambda d: d.update(round=None, state="failed", note="a run of the same reviewer by the same rule already waits for this file"))
+        return None
+    checklib.change(c["id"], lambda d: d["rounds"][-1].update(rule_run=item["id"]))
+    return item
+
+
+def check_close_round(c):
+    def put(d):
+        d["round"] = None
+        if d["rounds"]:
+            d["rounds"][-1]["closed"] = time.time()
+    checklib.change(c["id"], put)
+
+
+def open_check(kind, **match):
+    return next((c for c in checklib.all_checks(kind) if c.get("state") not in ("closed", "failed") and all(c.get(k) == v for k, v in match.items())), None)
+
+
+# ---- the Scribe
+def text_start(target, because, page=None, scope="file"):
+    """Start the Scribe on a text: a page of the Lab (her mechanical fixes are applied) or a file that leaves the
+    Lab (they are prepared as a change for the owner). scope: the whole file, or the name of the one section."""
+    if open_check("text", target=target):
+        return None
+    c = checklib.new("text", who="editor", target=target, page=page, scope=scope, because=because, apply=bool(page), tex=target.endswith(".tex"), applied=[], proposed=[], passages=[])
+    return check_open_round(c, 1, because, text_request(c, 1))
+
+
+def text_request(c, n):
+    tool, path = f"python3 {LABREL}/tools/edit.py", c["target"]
+    scope = "" if c["scope"] == "file" else f", only its section \u201c{c['scope']}\u201d"
+    name = f"Edit review: {os.path.basename(path) if not c.get('page') else c['page']}"
+    pg = f" --page {c['page']}" if c.get("page") else ""
+    close = (f"Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who editor --note \"...\"{pg}`"
+             f" and close the same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who editor --link /text/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"{pg}`"
+             ". Nobody reads your last message; what is kept is what you record, your ruling and its reason.")
+    if n == 1:
+        what = "Its mechanical fixes are applied to the page by the Lab" if c["apply"] else "This file leaves the Lab: nothing is applied to it; the Lab prepares your fixes as a change the owner applies with one button"
+        return (f"The Lab started you by a rule ({c['because']}). This is check {c['id']}: read {path}{scope} against the writing guide, as your brief says. "
+                f"Do not edit the file and write no report page: record every finding with the Lab's tool, and the Lab writes your report at /text/{c['id']}. {what}. "
+                "What needs judgment goes to the Writer once, and you get one second look at the rewrite.\n\n"
+                f"A mechanical finding (a British spelling, a word from the list not to write, a missing unit, a number format), one exact text and its exact replacement, the text occurring once{' in that section' if scope else ''}:\n"
+                f"    {tool} finding {c['id']} --mechanical --rule \"<rule>\" --old '<exact text>' --new '<replacement>'\n"
+                "A finding that needs judgment (an undefined term, the conclusion not first, a guess stated as a measurement, a failed bar described softly, a symbol used before it is introduced or against the notation page):\n"
+                f"    {tool} finding {c['id']} --judgment --rule \"<rule>\" --where '<the exact passage, whole sentences>' --aim \"<what a rewrite must achieve>\"\n"
+                "Put a text in single quotes when it has a backslash or a dollar sign. The tool says at once when a text does not occur exactly once.\n\n" + close)
+    parts = [f"The Lab started you by a rule ({RULE_REWRITE}). This is check {c['id']}, your second look at {path}: the Writer rewrote the passages below after your first look. "
+             "Read each rewrite against your note only. For a passage that still breaks a rule, record it with --passage and its number, quoting from the rewrite:\n"
+             f"    {tool} finding {c['id']} --passage <k> --judgment --rule \"<rule>\" --where '<exact text of the rewrite>' --aim \"<what is still missing>\"\n"
+             f"    {tool} finding {c['id']} --passage <k> --mechanical --rule \"<rule>\" --old '<exact text of the rewrite>' --new '<replacement>'\n"
+             "For a passage that is now fine, record nothing. This is the last look: the Lab sends nothing back to the Writer again, and what still fails goes to the owner.\n"]
+    for p in c.get("passages") or []:
+        if p.get("rewrite"):
+            parts.append(f"Passage {p['k']}. Your note: rule \u201c{p['rule']}\u201d; a rewrite must achieve: {p['aim']}\nThe rewrite:\n<<<\n{p['rewrite']}\n>>>\n")
+    return "\n".join(parts) + "\n" + close
+
+
+def watch_seen(full):
+    """The Lab itself changed this file (a fix of the Scribe, an undo, the owner's button): the watch rule takes the
+    change as seen, so that the file does not start its reviewers again."""
+    rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
+    keys = ["file:" + rel] + (["page:" + os.path.relpath(full, PAGES)] if inside(full, PAGES) else [])
+    with WATCH_LOCK:
+        try:
+            state = json.load(open(WATCH_FILE, encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        try:
+            mt = os.path.getmtime(full)
+        except OSError:
+            return
+        for k in keys:
+            if k in state:
+                state[k] = mt
+                if full.endswith(TEXT_EXT):
+                    snap_write(k, read_text(full))
+        castlib.write_atomic(WATCH_FILE, json.dumps(state, indent=1) + "\n")
+
+
+def proposed_text(c, text):
+    """The file as it would be with the prepared change: (text, problems). Each replacement must occur exactly once."""
+    out, problems = text, []
+    for p in c.get("proposed") or []:
+        if p.get("dropped"):
+            continue
+        n = checklib.occurrences(out, p["before"])
+        if n != 1:
+            problems.append(f"{p['before'][:60]!r} occurs {n} times")
+            continue
+        out = out.replace(p["before"], p["after"], 1)
+    return out, problems
+
+
+def text_change(c, old, new, kind, ref):
+    """Apply one replacement of a text that occurs exactly once (a page of the Lab), or add it to the change prepared
+    for the owner (a file that leaves the Lab). Returns (status, reason)."""
+    full = os.path.join(ROOT, c["target"])
+    text = read_text(full)
+    if not c.get("apply"):
+        cur, _ = proposed_text(c, text)
+        span = checklib.scope_of(c, cur)
+        n = checklib.occurrences(cur[span[0]:span[1]], old) if span else 0
+        if n != 1:
+            return "refused", f"the text occurs {n} times in what the check is about, not once"
+        checklib.change(c["id"], lambda d: d["proposed"].append(dict(k=len(d["proposed"]) + 1, kind=kind, ref=ref, before=old, after=new)))
+        return "proposed", ""
+    span = checklib.scope_of(c, text)
+    if not span:
+        return "refused", f"the section \u201c{c['scope']}\u201d is no longer in the file"
+    part = text[span[0]:span[1]]
+    n = checklib.occurrences(part, old)
+    if n != 1:
+        return "refused", f"the text occurs {n} times, not once"
+    i = span[0] + part.find(old)
+    pre, post = text[max(0, i - 50):i], text[i + len(old):i + len(old) + 50]
+    castlib.write_atomic(full, text[:i] + new + text[i + len(old):])
+    watch_seen(full)
+    checklib.change(c["id"], lambda d: d["applied"].append(dict(k=len(d["applied"]) + 1, kind=kind, ref=ref, before=old, after=new, before_ctx=pre + old + post, after_ctx=pre + new + post, t=time.time())))
+    return "applied", ""
+
+
+def text_undo(cid, k):
+    """Put back what one applied change replaced. Refused when the text is no longer there exactly once."""
+    c = checklib.load(cid)
+    a = next((a for a in (c or {}).get("applied") or [] if a.get("k") == k), None)
+    if not c or not a:
+        return dict(error="There is no such change in this check.")
+    if a.get("undone"):
+        return dict(error="This change was already undone.")
+    full = os.path.join(ROOT, c["target"])
+    text = read_text(full)
+    if checklib.occurrences(text, a["after_ctx"]) == 1:
+        text = text.replace(a["after_ctx"], a["before_ctx"], 1)
+    elif checklib.occurrences(text, a["after"]) == 1:
+        text = text.replace(a["after"], a["before"], 1)
+    else:
+        return dict(error="The changed text is no longer in the file exactly once, so it was not undone. Change it by hand.")
+    castlib.write_atomic(full, text)
+    watch_seen(full)
+    checklib.change(cid, lambda d: next(x for x in d["applied"] if x["k"] == k).update(undone=time.time()))
+    return dict(ok=True)
+
+
+def text_apply_proposed(cid):
+    """The owner's button: apply the change prepared for a file that leaves the Lab, all of it or nothing."""
+    c = checklib.load(cid)
+    if not c or c.get("kind") != "text" or c.get("apply"):
+        return dict(error="There is no prepared change in this check.")
+    if c.get("owner_applied"):
+        return dict(error="This change was already applied.")
+    if c.get("state") not in ("closed", "failed"):
+        return dict(error="The check is not finished; wait until the Scribe's second look has ended.")
+    full = os.path.join(ROOT, c["target"])
+    new, problems = proposed_text(c, read_text(full))
+    if problems:
+        return dict(error="The file changed since the change was prepared, so nothing was applied: " + "; ".join(problems[:3]) + ".")
+    castlib.write_atomic(full, new)
+    watch_seen(full)
+    checklib.change(cid, lambda d: d.update(owner_applied=time.time()))
+    return dict(ok=True)
+
+
+def writer_sources(passage):
+    """(task, files) of the draft the passage was taken from, when write.py --out kept them; else (None, [])."""
+    try:
+        d = json.load(open(os.path.join(STATE, "writer_sources.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, []
+    want = " ".join(passage.split())
+    for out, v in sorted(d.items(), key=lambda kv: -(kv[1].get("t") or 0)):
+        if want and want in " ".join(read_text(out).split()):
+            return v.get("task"), [s for s in v.get("sources") or [] if os.path.exists(os.path.join(ROOT, s))]
+    return None, []
+
+
+def text_round1(c):
+    """The Scribe's first look has ended: apply or prepare the mechanical fixes, and send what needs judgment to the Writer."""
+    check_close_round(c)
+    rec = run_ruling("editor", c["rounds"][-1]["rule_run"])
+    checklib.change(c["id"], lambda d: d.update(ruling=rec.get("ruling"), reason=rec.get("reason")))
+    found = [f for f in checklib.load(c["id"])["findings"] if f["round"] == 1]
+    for f in found:
+        if f["kind"] == "mechanical":
+            st, why = text_change(checklib.load(c["id"]), f["old"], f["new"], "mechanical", f["k"])
+            checklib.change(c["id"], lambda d, k=f["k"], st=st, why=why: next(x for x in d["findings"] if x["k"] == k).update(status=st, why=why))
+    judg = [f for f in found if f["kind"] == "judgment"]
+    if not judg:
+        return text_close(c["id"])
+    checklib.change(c["id"], lambda d: d.update(state="writer", passages=[dict(k=i + 1, finding=f["k"], where=f["where"], rule=f["rule"], aim=f["aim"]) for i, f in enumerate(judg)]))
+    text_writer(c["id"])
+
+
+def text_writer(cid):
+    """Each passage that needs judgment goes to the Writer once, with the Scribe's notes and the sources it was written from when they are known."""
+    c = checklib.load(cid)
+    d = os.path.join(checklib.DIR, cid)
+    os.makedirs(d, exist_ok=True)
+    markup = "LaTeX" if c.get("tex") else "Markdown"
+    for p in c["passages"]:
+        if p.get("rewrite") or p.get("error"):
+            continue
+        task0, src = writer_sources(p["where"])
+        task = (f"Rewrite one passage of the file {c['target']} so that it meets the note below. Change only what the note names: keep every other sentence, every number, unit, "
+                f"symbol, citation and piece of markup as it is. Return only the rewritten passage, in the {markup} of the file, ready to put in its place.\n\nThe passage:\n<<<\n{p['where']}\n>>>\n\n"
+                f"The note of the Scribe, who reads texts against the writing guide: the rule \u201c{p['rule']}\u201d is broken; a rewrite must achieve: {p['aim']}\n\n"
+                + (f"The passage was written for this task: {task0[:1500]}\nIts sources are named with --from." if task0 else "Its sources are not known; use the file itself."))
+        out = os.path.join(d, f"rewrite-{p['k']}.md")
+        r = subprocess.run([sys.executable, WRITE_TOOL, task, "--from", c["target"], *src, "--out", out], capture_output=True, text=True, timeout=1000, cwd=ROOT, env=child_env())
+        text = read_text(out).strip() if r.returncode == 0 else ""
+        text = re.sub(r"^\[Not yet audited[^\]]*\]\s*", "", text)
+        checklib.change(cid, lambda dd, k=p["k"], text=text, err=(r.stderr or r.stdout).strip()[-300:], src=src: next(x for x in dd["passages"] if x["k"] == k).update(
+            rewrite=text or None, error=None if text else ("the Writer returned nothing: " + err), sources=src))
+    c = checklib.load(cid)
+    if any(p.get("rewrite") for p in c["passages"]):
+        check_open_round(c, 2, RULE_REWRITE, text_request(c, 2))
+    else:
+        text_close(cid)
+
+
+def text_round2(c):
+    """The second look has ended. A rewrite that passed is placed (or added to the prepared change); what still
+    fails goes to the owner. Nothing is sent back again: the program has no step for a third round."""
+    check_close_round(c)
+    c = checklib.load(c["id"])
+    two = [f for f in c["findings"] if f["round"] == 2]
+    for p in c["passages"]:
+        if not p.get("rewrite"):
+            continue
+        final, notes = p["rewrite"], []
+        for f in [f for f in two if f.get("passage") == p["k"]]:
+            if f["kind"] == "mechanical" and checklib.occurrences(final, f["old"]) == 1:
+                final = final.replace(f["old"], f["new"], 1)
+            elif f["kind"] == "judgment":
+                notes.append(f["k"])
+        if notes:
+            checklib.change(c["id"], lambda d, k=p["k"], notes=notes, final=final: next(x for x in d["passages"] if x["k"] == k).update(passed=False, remaining=notes, final=final))
+            continue
+        where = p["where"]   # the passage as it stands now: a mechanical fix of the first look may have changed words in it
+        for f in [f for f in c["findings"] if f["round"] == 1 and f["kind"] == "mechanical" and f.get("status") in ("applied", "proposed")]:
+            if f["old"] in where:
+                where = where.replace(f["old"], f["new"], 1)
+        cur = checklib.load(c["id"])
+        now = read_text(os.path.join(ROOT, cur["target"]))
+        now = now if cur.get("apply") else proposed_text(cur, now)[0]
+        st, why = text_change(cur, p["where"] if checklib.occurrences(now, p["where"]) == 1 else where, final, "rewrite", p["k"])
+        checklib.change(c["id"], lambda d, k=p["k"], st=st, why=why, final=final: next(x for x in d["passages"] if x["k"] == k).update(passed=True, final=final, status=st, why=why))
+    text_close(c["id"])
+
+
+def text_close(cid):
+    def put(d):
+        d.update(state="closed", round=None, closed=time.time())
+    checklib.change(cid, put)
+    c = checklib.load(cid)
+    still = [p for p in c.get("passages") or [] if p.get("passed") is False or p.get("error")]
+    if still:
+        n = len(still)
+        tell("editor", f"After one round: {os.path.basename(c['target'])}",
+             f"{n} passage{'s' if n != 1 else ''} of {c['target']} still {'break' if n != 1 else 'breaks'} the writing guide after one round with the Writer. "
+             f"The Lab sends nothing back again; the passage, both versions and the Scribe's notes are on the page of the check for you to decide.", link=f"/text/{cid}", page=c.get("page"))
+
+
+# ---- the Arithmancer
+def proof_start(target, because, page=None, report=False):
+    if open_check("proof", target=target):
+        return None
+    c = checklib.new("proof", who="proof", target=target, page=page, scope="file", because=because, report=report, equations=[], symbols=[], second=[])
+    return check_open_round(c, 1, because, proof_request(c))
+
+
+def proof_request(c):
+    tool, name = f"python3 {LABREL}/tools/edit.py", f"Proof check: {os.path.basename(c['target']) if not c.get('page') else c['page']}"
+    return (f"The Lab started you by a rule ({c['because']}). This is check {c['id']}: do the proof check of your instruction on {c['target']}. Record every displayed equation you check, "
+            "and only after you derived it yourself:\n"
+            f"    {tool} equation {c['id']} --label \"<its number or label>\" --written '<the equation exactly as the file has it>' --derived '<the result of your derivation, as one LaTeX equation>' --agrees yes|no --note \"<the steps, in one or two sentences>\"\n"
+            "and each symbol that disagrees with the notation page as the corrected line:\n"
+            f"    {tool} symbol {c['id']} --old '<the line as written>' --new '<the line with the symbol as the notation page writes it>' --why \"<one sentence>\"\n"
+            "Put each text in single quotes. Nothing you record is applied; the owner decides. "
+            + ("After your check the Lab asks the ChatGPT model to derive each equation you recorded again, on its own, and shows the three side by side. " if c.get("report") else "")
+            + f"Write no report page: the Lab writes it at /proof/{c['id']}. Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who proof --note \"...\"` and close the same entry with "
+            f"`python3 {LABREL}/tools/work.py done \"{name}\" --who proof --link /proof/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"`. "
+            "Nobody reads your last message.")
+
+
+SECOND_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["derived", "agrees", "reason"],
+                 "properties": {"derived": {"type": "string"}, "agrees": {"type": "boolean"}, "reason": {"type": "string"}}}
+SAME_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["same", "reason"], "properties": {"same": {"type": "boolean"}, "reason": {"type": "string"}}}
+
+
+def codex_json(prompt, schema, effort):
+    """One call of the ChatGPT model through Codex, read-only, in an empty folder so that it sees nothing of the
+    project but what the prompt holds. Returns (answer as a dict or None, tokens in, tokens out, error)."""
+    import tempfile
+    d = tempfile.mkdtemp(prefix="lab-second-")
+    sch, out = os.path.join(d, "schema.json"), os.path.join(d, "out.json")
+    json.dump(schema, open(sch, "w"))
+    r = None
+    try:
+        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "--json", "-C", d, "-c", f'model_reasoning_effort="{effort}"',
+                            "--output-schema", sch, "-o", out, prompt], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+        got = json.load(open(out, encoding="utf-8"))
+        return got, *castlib.codex_usage(r.stdout), None
+    except Exception as e:  # noqa: BLE001
+        return None, *castlib.codex_usage(r.stdout if r else ""), (castlib.codex_error(r.stdout, r.stderr) if r else repr(e))[:300]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def bare_math(x):
+    """A formula without the delimiters around it (\\( \\), \\[ \\], $), so that the page can put its own."""
+    t = str(x or "").strip()
+    for a, b in (("\\(", "\\)"), ("\\[", "\\]"), ("$$", "$$"), ("$", "$")):
+        if t.startswith(a) and t.endswith(b) and len(t) > len(a) + len(b):
+            t = t[len(a):-len(b)].strip()
+    return t
+
+
+def loose_end(text, needle):
+    """The index in text just after needle, matched with any whitespace between its characters; None if not found."""
+    chars = [ch for ch in needle if not ch.isspace()]
+    if not chars:
+        return None
+    m = re.search(r"\s*".join(re.escape(ch) for ch in chars), text)
+    return m.end() if m else None
+
+
+def second_derivation(cid):
+    """For a report file: each equation she recorded is derived again by the ChatGPT model, from the text up to and
+    including the equation and the notation page, without her derivation; then the three are compared."""
+    c = checklib.load(cid)
+    text, notation = read_text(os.path.join(ROOT, c["target"])), read_text(NOTATION)
+    problem = castlib.codex_problem()
+    if problem:
+        checklib.change(cid, lambda d: d.update(second_skipped=f"The second derivation was skipped: {problem}"))
+    else:
+        def one(eq):
+            end = loose_end(text, eq["written"])
+            if end is None:
+                return dict(k=eq["k"], error="the equation as she recorded it was not found in the file, so there was no text up to it to give")
+            env = re.search(r"\\end\{(?:equation|align|gather|multline|eqnarray|displaymath)\*?\}|\\\]|\$\$", text[end:end + 400])
+            upto = text[:end + (env.end() if env else 0)][-40000:]
+            prompt = ("You check one equation of a research report on your own. Below are the project's notation page and the text of the report up to and including the "
+                      "equation. Derive the equation yourself from the definitions that come before it; do not take it as given. Then say whether your derivation gives the "
+                      "equation as written (the same up to notation that means the same thing).\n\nAnswer with: derived (your result as one LaTeX expression), agrees (true or "
+                      "false), reason (one or two sentences: where it differs, or what it rests on).\n\nThe equation to check:\n<<<\n" + eq["written"] + "\n>>>\n\nThe notation page:\n<<<\n"
+                      + notation[:12000] + "\n>>>\n\nThe text up to and including the equation:\n<<<\n" + upto + "\n>>>")
+            got, tin, tout, err = codex_json(prompt, SECOND_SCHEMA, "high")
+            row = dict(k=eq["k"], tokens_in=tin, tokens_out=tout)
+            if not got:
+                return dict(row, error="the ChatGPT model gave no answer: " + str(err))
+            row.update(derived=bare_math(got.get("derived")), agrees=bool(got.get("agrees")), reason=str(got.get("reason") or ""))
+            if not eq["agrees"] and not row["agrees"]:   # neither gives the equation as written: do the two derivations agree with each other?
+                same, t2, o2, _ = codex_json("Two people derived the same equation of a report on their own, from the same definitions. Do they reach the same result, that is, equal "
+                                             "for every value of the symbols, up to rearrangement and notation that means the same thing? The first may be written partly in words; compare the "
+                                             "results, not the wording. Answer with: same (true or false), reason (one sentence).\n\nThe definitions, as the text gives them:\n<<<\n"
+                                             + upto[-3000:] + "\n>>>\n\nThe equation as the text writes it:\n" + eq["written"] + "\n\nThe first derivation:\n" + eq["derived"]
+                                             + "\n\nThe second derivation:\n" + row["derived"], SAME_SCHEMA, "low")
+                row.update(hers_same=bool(same and same.get("same")), same_reason=str((same or {}).get("reason") or ""), tokens_in=(tin or 0) + (t2 or 0), tokens_out=(tout or 0) + (o2 or 0))
+            return row
+        rows, threads = {}, []
+        for eq in c["equations"]:
+            t = threading.Thread(target=lambda eq=eq: rows.__setitem__(eq["k"], one(eq)), daemon=True)
+            threads.append(t); t.start()
+        for t in threads:
+            t.join(timeout=1000)
+        checklib.change(cid, lambda d: d.update(second=[rows[e["k"]] for e in d["equations"] if e["k"] in rows]))
+        tin = sum(r.get("tokens_in") or 0 for r in rows.values()); tout = sum(r.get("tokens_out") or 0 for r in rows.values())
+        castlib.log_put(castlib.record(run=castlib.new_run(), who="proof", name="Second derivation", asked=f"{len(rows)} equation{'s' if len(rows) != 1 else ''} of {c['target']}, by the ChatGPT model",
+                                       started=c["rounds"][-1].get("closed"), ended=time.time(), status="done", result=", ".join(verdict(e, rows.get(e["k"]))[0] for e in c["equations"]),
+                                       model="ChatGPT through Codex, high effort", tokens_in=tin or None, tokens_out=tout or None, link=f"/proof/{cid}", sent_by="rule", because=c["because"]))
+    proof_close(cid)
+
+
+def verdict(eq, sec):
+    """("all agree" | "two agree: ..." | "all differ" | ..., the class for the page) for one equation."""
+    if not sec or sec.get("error"):
+        return ("as written and her derivation agree; no second derivation" if eq["agrees"] else "her derivation differs from the equation as written; no second derivation"), ("good" if eq["agrees"] else "bad")
+    if eq["agrees"] and sec["agrees"]:
+        return "all agree", "good"
+    if eq["agrees"]:
+        return "two agree: as written and hers; the second derivation differs", "warn"
+    if sec["agrees"]:
+        return "two agree: as written and the second derivation; hers differs", "warn"
+    if sec.get("hers_same"):
+        return "two agree: hers and the second derivation; the equation as written differs", "bad"
+    return "all differ", "bad"
+
+
+def proof_round(c):
+    check_close_round(c)
+    rec = run_ruling("proof", c["rounds"][-1]["rule_run"])
+    checklib.change(c["id"], lambda d: d.update(ruling=rec.get("ruling"), reason=rec.get("reason")))
+    c = checklib.load(c["id"])
+    if c.get("report") and c.get("equations"):
+        checklib.change(c["id"], lambda d: d.update(state="second"))
+        second_derivation(c["id"])
+    else:
+        proof_close(c["id"])
+
+
+def proof_close(cid):
+    checklib.change(cid, lambda d: d.update(state="closed", closed=time.time()))
+    c = checklib.load(cid)
+    sec = {r["k"]: r for r in c.get("second") or []}
+    bad = [(e, verdict(e, sec.get(e["k"]))[0]) for e in c.get("equations") or [] if verdict(e, sec.get(e["k"]))[1] != "good" or not e["agrees"]]
+    if bad and c.get("ruling") != "return":   # an equation she or the second derivation cannot confirm: "needs you", with both versions on the page
+        e, v = bad[0]
+        tell("proof", f"Equations to decide: {os.path.basename(c['target'])}",
+             f"{len(bad)} equation{'s' if len(bad) != 1 else ''} of {c['target']} could not be confirmed ({e['label']}: {v}). The equation as written, her derivation"
+             + (" and the second derivation" if c.get("report") else "") + " are side by side on the page of the check; nothing is changed without you.",
+             link=f"/proof/{cid}", page=c.get("page"), ruling="return", reason=f"{e['label']}: {v}")
+        checklib.change(cid, lambda d: d.update(raised=time.time()))
+
+
+# ---- the Painter
+def chromium():
+    return shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+
+
+def shoot(url, out, width, height):
+    """A picture of a page of this Lab, as headless Chromium draws it at this size. Returns an error in words or None."""
+    import tempfile
+    exe = chromium()
+    if not exe:
+        return "no Chromium browser is installed (chromium, chromium-browser or google-chrome)"
+    prof = tempfile.mkdtemp(prefix="lab-shot-")
+    try:
+        r = subprocess.run([exe, "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", f"--user-data-dir={prof}", f"--window-size={width},{height}",
+                            "--virtual-time-budget=6000", f"--screenshot={out}", with_shot(url)], capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+        return None if os.path.isfile(out) else ("Chromium made no picture: " + (r.stderr.strip().splitlines() or ["no message"])[-1][:200])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"Chromium did not finish: {e!r}"[:200]
+    finally:
+        shutil.rmtree(prof, ignore_errors=True)
+
+
+def with_shot(url):
+    """The address with ?shot=1: the app then reports the page's height and shows no passing message over it."""
+    base, hsh = (url.split("#", 1) + [""])[:2]
+    return base + ("&" if "?" in base else "?") + "shot=1" + ("#" + hsh if hsh else "")
+
+
+def page_height(url, width):
+    """The height of the page in pixels at this width, as the app reports it for a picture (?shot=1)."""
+    import tempfile
+    exe = chromium()
+    prof = tempfile.mkdtemp(prefix="lab-shot-")
+    try:
+        r = subprocess.run([exe, "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={prof}", f"--window-size={width},1100", "--virtual-time-budget=6000", "--dump-dom",
+                            with_shot(url)], capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+        m = re.search(r'data-shot-h="(\d+)"', r.stdout or "")
+        return int(m.group(1)) if m else 2200
+    except (OSError, subprocess.TimeoutExpired):
+        return 2200
+    finally:
+        shutil.rmtree(prof, ignore_errors=True)
+
+
+def take_pictures(cid, rnd):
+    """The pictures of one round of a look check, taken by the Lab: pages at the owner's screen width (cut into pieces
+    of 1100 pixels), single screens, image files, and the pages of a PDF. Each is listed in the check."""
+    c = checklib.load(cid)
+    d = os.path.join(checklib.DIR, cid)
+    os.makedirs(d, exist_ok=True)
+    width, base, pics, notes = project.config()["screen_width"], f"http://127.0.0.1:{SERVER['port']}", [], []
+    n = 0
+
+    def add(path, what, url=None):
+        nonlocal n
+        name = f"r{rnd}-{n + 1:02d}.png"
+        os.replace(path, os.path.join(d, name)); n += 1
+        pics.append(dict(name=name, path=os.path.join(d, name), what=what, url=url, round=rnd))
+    for spec in c["specs"]:
+        kind, ref, what = spec["kind"], spec["ref"], spec["what"]
+        tmp = os.path.join(d, "tmp.png")
+        if kind == "shot":
+            err = shoot(base + ref, tmp, width, spec.get("h") or 1000)
+            (notes.append(f"{what}: {err}") if err else add(tmp, what, ref))
+        elif kind == "page":
+            h = min(page_height(base + ref, width), spec.get("max_h") or 6600)
+            err = shoot(base + ref, tmp, width, h)
+            if err:
+                notes.append(f"{what}: {err}"); continue
+            if shutil.which("magick") and h > 1300:
+                subprocess.run(["magick", tmp, "-crop", f"{width}x1100", "+repage", os.path.join(d, "tile-%02d.png")], capture_output=True, timeout=60)
+                os.remove(tmp)
+                tiles = sorted(f for f in os.listdir(d) if f.startswith("tile-"))
+                for i, t in enumerate(tiles):
+                    add(os.path.join(d, t), f"{what}, part {i + 1} of {len(tiles)} (from {i * 1100} px down)", ref)
+            else:
+                add(tmp, what, ref)
+        elif kind == "image":
+            full = os.path.join(ROOT, ref)
+            if ref.lower().endswith(".png"):
+                shutil.copyfile(full, tmp); add(tmp, what)
+            elif shutil.which("magick") and not ref.lower().endswith(".svg"):
+                subprocess.run(["magick", full, tmp], capture_output=True, timeout=60)
+                (add(tmp, what) if os.path.isfile(tmp) else notes.append(f"{what}: the picture could not be converted"))
+            else:   # an SVG: drawn by the browser from the page's folder
+                rel = lab_rel(ref)
+                err = shoot(base + "/" + rel, tmp, width, 1100) if rel else "it is not under the pages of the Lab"
+                (notes.append(f"{what}: {err}") if err else add(tmp, what, "/" + rel))
+        elif kind == "pdf":
+            if not shutil.which("pdftoppm"):
+                notes.append("pdftoppm is not installed (it comes with poppler), so the pages of the PDF were not drawn and not looked at"); continue
+            subprocess.run(["pdftoppm", "-r", "80", "-png", "-l", str(spec.get("pages") or 40), os.path.join(ROOT, ref), os.path.join(d, "pdf")], capture_output=True, timeout=300)
+            pages = sorted(f for f in os.listdir(d) if f.startswith("pdf-") and f.endswith(".png"))
+            if not pages:
+                notes.append(f"{what}: pdftoppm drew no page")
+            for i, f in enumerate(pages):
+                add(os.path.join(d, f), f"{what}, page {i + 1}")
+
+    def put(dd):
+        dd["pictures"] = [p for p in dd.get("pictures") or [] if p.get("round") != rnd] + pics
+        dd.setdefault("picture_notes", {})[str(rnd)] = notes
+    checklib.change(cid, put)
+    return pics, notes
+
+
+def look_start(kind, because, page=None, target=None, specs=None, script=None):
+    """Start the Painter on a figure, a page, the report's PDF or a tour of the Lab's screens. The pictures are taken
+    first, in a thread; her run is queued when they are ready."""
+    if kind != "tour" and open_check("look", page=page, target=target, look=kind):
+        return None
+    if kind == "tour" and open_check("look", look="tour"):
+        return None
+    if specs is None:
+        specs = []
+        if page:
+            specs.append(dict(kind="page", ref="/" + page, what=f"the page /{page} at the owner's screen width"))
+        if target and target.lower().endswith(IMAGE_EXT):
+            specs.append(dict(kind="image", ref=target, what=f"the picture {target}"))
+        if target and target.lower().endswith(".pdf"):
+            specs.append(dict(kind="pdf", ref=target, what=f"the PDF {target}"))
+    if script is None and page:
+        f = os.path.join(PAGES, os.path.dirname(page), "fig.py")
+        script = os.path.relpath(f, ROOT) if os.path.isfile(f) else None
+    c = checklib.new("look", who="viewer", look=kind, page=page, target=target, because=because, specs=specs, script=script, pictures=[], state="pictures")
+    CHECK_BUSY.add(c["id"])   # taken before the thread starts, so that the loop of checks does not start a second one
+    threading.Thread(target=look_round_start, args=(c["id"], 1), daemon=True).start()
+    return c
+
+
+def look_round_start(cid, rnd):
+    CHECK_BUSY.add(cid)
+    try:
+        pics, notes = take_pictures(cid, rnd)
+        c = checklib.load(cid)
+        if not pics:
+            checklib.change(cid, lambda d: d.update(state="failed", note="no picture could be taken: " + "; ".join(notes)[:400]))
+            return
+        check_open_round(c, rnd, c["because"] if rnd == 1 else RULE_FIG_AGAIN, look_request(c, rnd))
+    finally:
+        CHECK_BUSY.discard(cid)
+
+
+def look_request(c, rnd):
+    tool = f"python3 {LABREL}/tools/look.py"
+    what = {"figure": f"a figure that changed on the page /{c.get('page')}" if c.get("page") else f"the figure {c.get('target')}", "page": f"the page /{c.get('page')}, which a Hand of the kind \u201cfigure\u201d worked on",
+            "pdf": f"the pages of the report's PDF {c.get('target')}", "tour": "the Lab's own screens, after the app was changed"}[c["look"]]
+    name = f"Look review: {c.get('page') or os.path.basename(c.get('target') or '') or 'the Lab'}" if c["look"] != "tour" else "Look review: the Lab's screens"
+    pics = [p for p in c["pictures"] if p["round"] == rnd]
+    lst = "\n".join(f"- {p['name']}: {p['what']}. File: {p['path']}" for p in pics)
+    notes = (checklib.load(c["id"]).get("picture_notes") or {}).get(str(rnd)) or []
+    head = (f"The Lab started you by a rule ({c['because'] if rnd == 1 else RULE_FIG_AGAIN}). This is check {c['id']}: {what}. The Lab took these pictures at the owner's screen width "
+            f"({project.config()['screen_width']} pixels) or, for a PDF, of its pages. Open each with the Read tool and look at it as a reader would:\n{lst}\n"
+            + ("Pictures that could not be taken: " + "; ".join(notes) + "\n" if notes else ""))
+    rec = (f"Record each finding:\n    {tool} finding {c['id']} --kind right --picture <name> --region \"<x>,<y>,<width>,<height>\" --what \"<what you see, with the words of the labels>\" --rule \"<rule of the figure guide>\"\n"
+           f"    {tool} finding {c['id']} --kind judgment --picture <name> --region \"<x>,<y>,<width>,<height>\" --what \"<one sentence>\"\n"
+           "right: it has one right answer (text that overlaps, a label or title cut off, text too small or too faint, a table wider than the page, a missing picture, raw markup). "
+           "judgment: it needs the owner (the figure says nothing, it disagrees with its caption or with the numbers in the text). ")
+    if rnd == 2:
+        sent = [f for f in c["findings"] if f["round"] == 1 and f.get("sent")]
+        rec = ("This is your second look, after a Hand changed the script of the figure. Look again at your findings of the first look, only these:\n"
+               + "\n".join(f"- finding {f['k']}: {f['what']} (first seen on {f['picture']}, region {','.join(map(str, f['region']))})" for f in sent)
+               + f"\nFor each that still fails, record it again on the new picture with --of and its number:\n    {tool} finding {c['id']} --of <k> --kind right --picture <name> --region \"<x>,<y>,<width>,<height>\" --what \"<what you see>\"\n"
+               "For one that is fixed, record nothing. This is the last look: the Lab sends nothing back to a Hand again, and what still fails goes to the owner with its picture. ")
+    script = f"The figure is made by the script {c['script']}. " if c.get("script") else ""
+    return (head + rec + script + f"Write no report page: the Lab writes it at /look/{c['id']} with the pictures. Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who viewer --note \"...\"` and close the "
+            f"same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who viewer --link /look/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"`. "
+            "Nobody reads your last message.")
+
+
+def look_round1(c):
+    check_close_round(c)
+    rec = run_ruling("viewer", c["rounds"][-1]["rule_run"])
+    checklib.change(c["id"], lambda d: d.update(ruling=rec.get("ruling"), reason=rec.get("reason")))
+    c = checklib.load(c["id"])
+    right = [f for f in c["findings"] if f["round"] == 1 and f["kind"] == "right"]
+    scripted = [f for f in right if c["look"] in ("figure", "page") and (f.get("script") or c.get("script"))]
+    if not scripted:
+        return look_close(c["id"])
+    script = scripted[0].get("script") or c["script"]
+    checklib.change(c["id"], lambda d: [f.update(sent=True) for f in d["findings"] if f["k"] in {x["k"] for x in scripted}])
+    pics = {p["name"]: p for p in c["pictures"]}
+    items = "\n".join(f"- {f['what']}" + (f" (rule: {f['rule']})" if f.get("rule") else "") + f". Picture: {pics[f['picture']]['path']}, region x,y,width,height = {','.join(map(str, f['region']))}" for f in scripted)
+    page = c.get("page") or ""
+    req = (f"The Lab started you by a rule ({RULE_FIG_BACK}). The Painter looked at a figure and found what has one right answer:\n{items}\n\n"
+           f"The figure is made by the script {script}. Open the pictures with the Read tool, then change the script so that these findings are gone, and change nothing else: not the data, "
+           "not the numbers, not the page's text. Run the script to make the figure again (it is small; it runs on this computer). "
+           f"Announce yourself with `python3 {LABREL}/tools/work.py start \"Fixing a figure: {page or script}\" --who worker --task figure --note \"...\"` and close the same entry with "
+           f"`python3 {LABREL}/tools/work.py done \"Fixing a figure: {page or script}\" --who worker --note \"<what you changed>\"`. The Painter then looks once more; nothing is sent back again.")
+    item = rules.put("worker", RULE_FIG_BACK, page or None, req, model=FIX_MODEL, limit_s=20 * 60)
+    checklib.change(c["id"], lambda d: d.update(state="hand", hand_run=item["id"] if item else None, script=script))
+    if item is None:
+        look_close(c["id"])
+
+
+def look_after_hand(c):
+    """The Hand has ended: what it changed is taken as seen by the watch rule, and the Painter looks once more."""
+    folder = os.path.join(ROOT, os.path.dirname(c["script"]))
+    for f in os.listdir(folder) if os.path.isdir(folder) else []:
+        watch_seen(os.path.join(folder, f))
+    with WATCH_LOCK:   # the figure files are watched as "fig:" keys
+        try:
+            state = json.load(open(WATCH_FILE, encoding="utf-8"))
+            for k in list(state):
+                if k.startswith("fig:") and os.path.exists(os.path.join(PAGES, k[4:])) and inside(os.path.join(PAGES, k[4:]), folder):
+                    state[k] = os.path.getmtime(os.path.join(PAGES, k[4:]))
+            castlib.write_atomic(WATCH_FILE, json.dumps(state, indent=1) + "\n")
+        except (OSError, ValueError):
+            pass
+    checklib.change(c["id"], lambda d: d.update(state="pictures"))
+    look_round_start(c["id"], 2)
+
+
+def look_round2(c):
+    check_close_round(c)
+    c = checklib.load(c["id"])
+    again = {f.get("of") for f in c["findings"] if f["round"] == 2 and f.get("of")}
+    checklib.change(c["id"], lambda d: [f.update(status="still fails" if f["k"] in again else "fixed") for f in d["findings"] if f["round"] == 1 and f.get("sent")])
+    look_close(c["id"])
+
+
+def look_close(cid):
+    checklib.change(cid, lambda d: d.update(state="closed", round=None, closed=time.time()))
+    c = checklib.load(cid)
+    owner = [f for f in c["findings"] if f["kind"] == "judgment" or (f["round"] == 1 and not f.get("sent")) or f.get("status") == "still fails" or (f["round"] == 2 and not f.get("of"))]
+    if c["look"] == "tour":
+        if c["findings"]:
+            n = len(c["findings"])
+            tell("viewer", "The Lab's screens", f"The Painter looked at the Lab's screens after the app was changed and found {n} thing{'s' if n != 1 else ''} that cannot be read or understood. "
+                 "They are listed with the pictures on the page of the check; nothing was sent to a Hand.", link=f"/look/{cid}")
+        return
+    if owner:
+        n = len(owner)
+        tell("viewer", f"Figures to decide: {c.get('page') or os.path.basename(c.get('target') or '')}",
+             f"{n} finding{'s' if n != 1 else ''} of the Painter on {c.get('page') or c.get('target')} {'are' if n != 1 else 'is'} for you to decide, each with its picture"
+             + (" (what a Hand could not fix in its one round, and what needs judgment)." if any(f.get("sent") for f in c["findings"]) else "."), link=f"/look/{cid}", page=c.get("page"))
+
+
+def tour_specs():
+    """The fixed tour of the Lab's screens: the main pages, and each drawer in its three sizes."""
+    pages = [("/?home=1", "the home page"), ("/cast", "the cast"), ("/cast/main", "a character page (the Archmage)"), ("/commit", "the commit page")]
+    X = exp_index() if os.path.isdir(os.path.join(PAGES, "experiments")) else {}
+    if X:
+        n = sorted(X)[-1]
+        pages.insert(1, ("/" + X[n]["page"], "an experiment page"))
+    ls = lines.load()["lines"]
+    if ls:
+        pages.append((f"/line/{ls[0]['id']}", "a line of inquiry"))
+    specs = [dict(kind="page", ref=u, what=w, max_h=2200) for u, w in pages]
+    drawers = ["archmage", "owl", "news", "work", "needs"] + ["adv:" + cid for cid in castlib.advisors()] + [m["name"] for m in machines_client()[:1]]
+    for dr in drawers:
+        for z in ("narrow", "half", "full"):
+            specs.append(dict(kind="shot", ref=f"/?home=1&size={z}#{urllib.parse.quote(dr)}", what=f"the drawer \u201c{dr}\u201d, {z}"))
+    return specs
+
+
+def app_version():
+    import hashlib
+    h = hashlib.sha256()
+    for f in ("app/server.py", "app/guard.py", "app/assets/app.js", "app/assets/app.css"):
+        h.update(open(os.path.join(APP, f), "rb").read() if os.path.exists(os.path.join(APP, f)) else b"")
+    return h.hexdigest()[:12]
+
+
+def app_tour_due():
+    """At the start of the server: has the app changed since the Painter last looked at its screens? The first start
+    with this rule only notes the version and starts nothing."""
+    f, v = os.path.join(STATE, "checks", "app_seen.json"), app_version()
+    try:
+        was = json.load(open(f, encoding="utf-8")).get("version")
+    except (OSError, ValueError):
+        was = None
+    castlib.write_atomic(f, json.dumps(dict(version=v, t=time.time(), first=was is None)) + "\n")
+    return was is not None and was != v
+
+
+# ---- the Duelist
+def duel_start(claims, because, page=None, file=None, left=0, surprises=()):
+    """Queue the Duelist on conclusions: their text and the page or file they stand on, and nothing of the reasoning of
+    whoever wrote them. Returns the entry of the queue, or None."""
+    if not claims or "skeptic" not in castlib.registry():
+        return None
+    where = f"{LABREL}/pages/{page}" if page else file
+    one = len(claims) == 1
+    conc = "\n".join(f"Conclusion{'' if one else ' ' + str(i + 1)}: \u201c{s}\u201d" for i, s in enumerate(claims))
+    sur = ("\nBars that came out against the expectation written before the run, as the scoring recorded them:\n" + "\n".join(f"- {s}" for s in surprises) + "\n") if surprises else ""
+    name = f"Second opinion: {page or os.path.basename(file or '')}"
+    req = (f"The Lab started you by a rule ({because}). Test {'this conclusion' if one else 'these conclusions, each on its own'} as your brief says. You are given "
+           f"{'the conclusion' if one else 'the conclusions'} and the {'page' if page else 'file'} {'it stands' if one else 'they stand'} on, and deliberately not the reasoning of whoever wrote "
+           f"{'it' if one else 'them'}: read the page, its data and its code yourself.\n\n{conc}\n{sur}\nIt stands on: {where}\n"
+           + (f"({left} more changed statement{'s' if left != 1 else ''} were left out; the Lab gives you at most three at once.)\n" if left else "")
+           + f"\nWrite your report as your brief says, and record each smallest run that would settle an untested rival with `python3 {LABREL}/tools/propose.py experiment ... --by skeptic`. "
+           f"Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who skeptic --note \"...\"" + (f" --page {page}" if page else "")
+           + f"`, and close the same entry with `work.py done` with --link to your report, --ruling, --reason and --say" + (f" and --page {page}" if page else "") + ". Nobody reads your last message.")
+    return rules.put("skeptic", because, page, req, file=None if page else file)
+
+
+def seen_load():
+    try:
+        d = json.load(open(CHECK_SEEN, encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def moments_tick():
+    """The moments that start a reviewer outside the watch rule: a page was scored (the Scribe on its Reading, the
+    Arithmancer when it brings a formula of its own, the Duelist when a bar came out against the expectation), and a
+    Hand of the kind "figure" ended its work on a page (the Painter). The first look notes what is there and starts nothing."""
+    seen = seen_load()
+    first = seen is None
+    seen = seen or {}
+    sc, hands = seen.setdefault("scored", {}), set(seen.setdefault("hands", []))
+    for name, rec in experiment.load().items():
+        t = rec.get("scored") if isinstance(rec, dict) else None
+        if not t or (sc.get(name) or 0) >= t:
+            continue
+        sc[name] = t
+        if first:
+            continue
+        page = f"experiments/{name}/index.md"
+        target = f"{LABREL}/pages/{page}"
+        text = read_text(os.path.join(PAGES, page))
+        span = checklib.section_span(text, "Reading")
+        if span and text[span[0]:span[1]].strip():
+            text_start(target, experiment.RULE_AFTER, page=page, scope="Reading")
+        if has_formula(text, "experiment"):
+            proof_start(target, experiment.RULE_AFTER, page=page)
+        sur = [s["text"] for s in rec.get("surprises") or [] if (s.get("t") or 0) >= t - 5]
+        conc = first_sentence_of(text[span[0]:span[1]]) if span else ""
+        if sur and conc:
+            duel_start([conc], RULE_SURPRISE, page=page, surprises=sur)
+    for w in work_file():
+        if w.get("who") != "worker" or w.get("task") != "figure" or not w.get("ended") or w.get("run") in hands:
+            continue
+        hands.add(w.get("run"))
+        if first or w.get("status") != "done" or w.get("because") in (RULE_FIG_BACK,) or not w.get("page"):
+            continue
+        page = w["page"] if str(w["page"]).endswith(".md") else f"{w['page'].rstrip('/')}/index.md"
+        if os.path.exists(os.path.join(PAGES, page)):
+            look_start("page", RULE_FIG_HAND, page=page)
+    seen["hands"] = sorted(hands)[-400:]
+    castlib.write_atomic(CHECK_SEEN, json.dumps(seen, indent=1) + "\n")
+
+
+def checks_tick():
+    """Move each open check on when the run it waits for has ended."""
+    for c in checklib.all_checks():
+        if c["id"] in CHECK_BUSY or c.get("state") in ("closed", "failed"):
+            continue
+        st = c.get("state")
+        if c.get("round") is not None and c["rounds"] and c["rounds"][-1].get("rule_run"):
+            ended, it = run_ended(c["rounds"][-1]["rule_run"])
+            if not ended:
+                continue
+            step = {("text", 1): text_round1, ("text", 2): text_round2, ("proof", 1): proof_round, ("look", 1): look_round1, ("look", 2): look_round2}.get((c["kind"], c["round"]))
+        elif st == "writer":
+            step = lambda c: text_writer(c["id"])  # noqa: E731  a server before this one stopped while the Writer wrote
+        elif st == "second":
+            step = lambda c: second_derivation(c["id"])  # noqa: E731
+        elif st == "hand" and c.get("hand_run"):
+            if not run_ended(c["hand_run"])[0]:
+                continue
+            step = look_after_hand
+        elif st == "pictures":
+            step = lambda c: look_round_start(c["id"], 1 if not c["rounds"] else c["rounds"][-1]["n"] + 1)  # noqa: E731
+        else:
+            continue
+
+        def go(c=c, step=step):
+            try:
+                step(c)
+            except Exception as e:  # noqa: BLE001
+                print(f"checks: {c['id']}: {e!r}", flush=True)
+                checklib.change(c["id"], lambda d: d.update(state="failed", note=repr(e)[:300]))
+            finally:
+                CHECK_BUSY.discard(c["id"])
+        CHECK_BUSY.add(c["id"])
+        threading.Thread(target=go, daemon=True).start()
+
+
+# ---- the report pages of the checks, with the owner's buttons
+CHECK_STATE = {"open": "the reviewer is reading", "again": "in the second look", "writer": "the Writer is rewriting the passages that need judgment", "second": "the ChatGPT model derives the equations again", "hand": "a Hand is fixing the figure",
+               "pictures": "the Lab is taking the pictures", "closed": "finished", "failed": "did not finish"}
+
+
+def check_head(c, title):
+    reg = castlib.registry()
+    who = reg.get(c["who"]) or {}
+    rul = c.get("ruling")
+    target = f'<a href="/{E(c["page"])}">{E(c["page"])}</a>' if c.get("page") else f"<code>{E(c.get('target') or '')}</code>"
+    return (f'<p class="muted small"><a href="/cast/{E(c["who"])}">{E(who.get("name", c["who"]))}</a> · check {E(c["id"])} · started {E(f_when(c.get("created")))} by the rule \u201c{E(c.get("because") or "")}\u201d</p>'
+            f'<h1>{E(title)}</h1><p class="lead">{target}' + (f' · section \u201c{E(c["scope"])}\u201d' if c.get("scope") not in (None, "file") else "") + "</p>"
+            + f'<p>{pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", CHECK_STATE.get(c.get("state"), c.get("state") or ""))}'
+            + (pill_raw(RULING_CLS.get(rul, "warn"), "ruling: " + rul) if rul else "") + (f' <span class="small">{E(c.get("reason") or "")}</span>' if c.get("reason") else "")
+            + (f' <span class="small bad">{E(c.get("note") or "")}</span>' if c.get("note") else "") + "</p>")
+
+
+def mark_in(text, part):
+    """The text with one passage marked, escaped for HTML."""
+    i = text.find(part) if part else -1
+    return E(text) if i < 0 else E(text[:i]) + "<mark>" + E(part) + "</mark>" + E(text[i + len(part):])
+
+
+def text_page(cid):
+    import difflib
+    c = checklib.load(cid)
+    if not c or c.get("kind") != "text":
+        return None
+    o = ['<div class="check-page">', check_head(c, "Edit review" + (": proposed change" if not c.get("apply") else ""))]
+    mech = [f for f in c["findings"] if f["kind"] == "mechanical" and f["round"] == 1]
+    ps = c.get("passages") or []
+    applied = {(a["kind"], a["ref"]): a for a in c.get("applied") or []}
+    passed = [p for p in ps if p.get("passed")]
+    still = [p for p in ps if p.get("passed") is False or p.get("error")]
+    o.append("<h2>In short</h2><p>" + (f"{len(mech)} mechanical fix{'es' if len(mech) != 1 else ''} " + ("applied to the page" if c.get("apply") else "prepared for you; nothing was applied to the file")
+                                       + f"; {len(ps)} passage{'s' if len(ps) != 1 else ''} went to the Writer once: {len(passed)} passed her second look, {len(still)} still fail{'s' if len(still) == 1 else ''} and "
+                                       + ("are" if len(still) != 1 else "is") + " yours to decide.") + "</p>")
+    o.append('<p class="muted small">The Lab gives a passage one round: the Writer rewrites it once and the Scribe looks once more. What still fails is shown here and is not sent back again.</p>')
+    o.append("<h2>Mechanical fixes</h2>")
+    if mech:
+        rows = []
+        for f in mech:
+            a = applied.get(("mechanical", f["k"]))
+            act = ""
+            if a and not a.get("undone"):
+                act = f'<button type="button" class="chk-act" data-act="undo" data-k="{a["k"]}">Undo</button>'
+            elif a:
+                act = '<span class="pill warn">undone</span>'
+            elif f.get("status") == "proposed":
+                act = '<span class="pill mid">in the proposed change</span>'
+            elif f.get("status"):
+                act = f'<span class="pill bad">{E(f["status"])}</span> <span class="small">{E(f.get("why") or "")}</span>'
+            rows.append(f'<tr><td class="small">{E(f["rule"])}</td><td><del>{E(f["old"])}</del></td><td><ins>{E(f["new"])}</ins></td><td>{act}</td></tr>')
+        o.append('<table class="chk"><tr><th>Rule</th><th>Before</th><th>After</th><th></th></tr>' + "".join(rows) + "</table>")
+    else:
+        o.append('<p class="muted">None.</p>')
+    o.append("<h2>Passages sent to the Writer</h2>")
+    if not ps:
+        o.append('<p class="muted">None: nothing needed judgment.</p>')
+    for p in ps:
+        two = {f["k"]: f for f in c["findings"] if f["round"] == 2 and f.get("passage") == p["k"]}
+        state = ('<span class="pill good">passed the second look</span>' + (" applied to the page" if p.get("status") == "applied" and c.get("apply") else " in the proposed change" if p.get("status") == "proposed" else f" {E(p.get('why') or '')}")
+                 if p.get("passed") else '<span class="pill bad">still fails: yours to decide</span>' if p.get("passed") is False else f'<span class="pill bad">{E(p["error"])}</span>' if p.get("error") else '<span class="pill mid">waiting</span>')
+        a = applied.get(("rewrite", p["k"]))
+        undo = f' <button type="button" class="chk-act" data-act="undo" data-k="{a["k"]}">Undo</button>' if a and not a.get("undone") else ""
+        rest = "".join(f'<li><b>{E(f["rule"])}</b>: {E(f.get("aim") or "")} <span class="small muted">(marked in the rewrite)</span></li>' for f in two.values() if f["kind"] == "judgment")
+        marked = p.get("final") or p.get("rewrite") or ""
+        for f in two.values():
+            if f["kind"] == "judgment":
+                marked_html = mark_in(marked, f["where"]); break
+        else:
+            marked_html = E(marked)
+        o.append(f'<section class="chk-p"><h3>Passage {p["k"]} {state}{undo}</h3><p class="small">The Scribe\'s note: <b>{E(p["rule"])}</b>. A rewrite must achieve: {E(p["aim"])}</p>'
+                 + (f'<p class="small muted">Written from: {E(", ".join(p["sources"]))}</p>' if p.get("sources") else "")
+                 + f'<div class="chk-2"><div><h4>As it was</h4><pre class="chk-t">{E(p["where"])}</pre></div><div><h4>The Writer\'s rewrite</h4><pre class="chk-t">{marked_html}</pre></div></div>'
+                 + (f'<p class="small">What still fails after the second look:</p><ul>{rest}</ul>' if rest else "") + "</section>")
+    if not c.get("apply"):
+        full = os.path.join(ROOT, c["target"])
+        cur = read_text(full)
+        new, problems = proposed_text(c, cur)
+        diff = "".join(difflib.unified_diff(cur.splitlines(True), new.splitlines(True), fromfile=c["target"] + " (now)", tofile=c["target"] + " (with the change)", n=2))
+        o.append("<h2>The proposed change to the file</h2><p>The file stays as it is until you press the button. " + ("" if c.get("state") in ("closed", "failed") else "The check is not finished yet. "))
+        if c.get("owner_applied"):
+            o.append(f'</p><p>{pill_raw("good", "applied by you at " + f_when(c["owner_applied"]))}</p>')
+        else:
+            o.append("</p>" + (f'<p class="bad small">{E("; ".join(problems))}</p>' if problems else "")
+                     + (f'<pre class="chk-diff">{diff_html(diff)}</pre>' if diff else '<p class="muted">Nothing to change.</p>')
+                     + (f'<p><button type="button" class="chk-act" data-act="apply">Apply this change to the file</button></p>' if diff and c.get("state") in ("closed", "failed") else ""))
+    o.append(f'<p class="form-msg small" id="chk-msg"></p></div>')
+    return shell("Edit review", "/text/" + cid, "".join(o), extra=f'<script>window.NB_CHECK = {json.dumps(dict(id=cid, kind="text"))};</script>')
+
+
+def diff_html(diff):
+    return "".join(f'<span class="{"d-add" if ln.startswith("+") and not ln.startswith("+++") else "d-del" if ln.startswith("-") and not ln.startswith("---") else "d-ctx"}">{E(ln)}</span>' for ln in diff.splitlines(True))
+
+
+def proof_page(cid):
+    c = checklib.load(cid)
+    if not c or c.get("kind") != "proof":
+        return None
+    sec = {r["k"]: r for r in c.get("second") or []}
+    o = ['<div class="check-page">', check_head(c, "Proof check"), "<h2>Equations</h2>"]
+    if c.get("second_skipped"):
+        o.append(f'<p class="warn">{E(c["second_skipped"])}</p>')
+    elif not c.get("report"):
+        o.append('<p class="muted small">This is not a file of the report, so no second derivation was asked for.</p>')
+    eqs = c.get("equations") or []
+    if eqs:
+        head = "<tr><th>Equation</th><th>As written</th><th>Her derivation</th>" + ("<th>Second derivation</th>" if c.get("report") else "") + "<th>Verdict</th></tr>"
+        rows = []
+        for e in eqs:
+            s = sec.get(e["k"]) or {}
+            v, cls = verdict(e, s if c.get("report") else None)
+            col3 = ""
+            if c.get("report"):
+                col3 = f'<td>{("\\(" + E(s["derived"]) + "\\)") if s.get("derived") else ""}<p class="small muted">{E(s.get("reason") or s.get("error") or ("waiting" if c.get("state") != "closed" else ""))}</p></td>'
+            rows.append(f'<tr><td>{E(e["label"])}</td><td>\\({E(bare_math(e["written"]))}\\)</td><td>\\({E(bare_math(e["derived"]))}\\)<p class="small muted">{E(e.get("note") or "")}</p></td>{col3}<td>{pill_raw(cls, v)}</td></tr>')
+        o.append('<table class="chk eq">' + head + "".join(rows) + "</table>")
+    else:
+        o.append('<p class="muted">She recorded no equation.</p>')
+    o.append("<h2>Symbols against the notation page</h2>")
+    sy = c.get("symbols") or []
+    o.append(('<table class="chk"><tr><th>As written</th><th>Proposed line</th><th>Why</th></tr>' + "".join(f'<tr><td><del>{E(s["old"])}</del></td><td><ins>{E(s["new"])}</ins></td><td class="small">{E(s["why"])}</td></tr>' for s in sy) + "</table>"
+              '<p class="muted small">Nothing she finds is changed without you: these lines are proposals.</p>') if sy else '<p class="muted">None.</p>')
+    o.append("</div>")
+    return shell("Proof check", "/proof/" + cid, "".join(o))
+
+
+def look_page(cid):
+    c = checklib.load(cid)
+    if not c or c.get("kind") != "look":
+        return None
+    pics = {p["name"]: p for p in c.get("pictures") or []}
+    title = {"tour": "Look review: the Lab's screens", "pdf": "Look review: the report's PDF"}.get(c.get("look"), "Look review")
+    o = ['<div class="check-page">', check_head(c, title)]
+    for rnd, notes in sorted((c.get("picture_notes") or {}).items()):
+        if notes:
+            o.append(f'<p class="warn small">Pictures of round {E(rnd)} that could not be taken: {E("; ".join(notes))}</p>')
+    fs = c.get("findings") or []
+    words = {"right": "one right answer", "judgment": "needs your judgment"}
+    o.append("<h2>Findings</h2>" + ("" if fs else '<p class="muted">None.</p>'))
+    for f in fs:
+        p = pics.get(f["picture"]) or {}
+        size = None
+        try:
+            import struct
+            with open(p.get("path") or "", "rb") as fh:
+                hd = fh.read(24)
+            size = struct.unpack(">II", hd[16:24]) if hd[:8] == b"\x89PNG\r\n\x1a\n" else None
+        except OSError:
+            pass
+        x, y, w, h = f["region"]
+        box = f'<span class="look-box" style="left:{100 * x / size[0]:.2f}%;top:{100 * y / size[1]:.2f}%;width:{100 * w / size[0]:.2f}%;height:{100 * h / size[1]:.2f}%"></span>' if size else ""
+        st = f.get("status") or ("sent to a Hand" if f.get("sent") else "")
+        own = f.get("owner")
+        btn = (f'<span class="pill {"good" if own == "agreed" else "warn"}">{E(own)}</span>' + (f' <span class="small">{E(f.get("owner_why") or "")}</span>' if f.get("owner_why") else "") if own else
+               f'<span class="look-v"><button type="button" class="chk-act" data-act="agreed" data-k="{f["k"]}">agreed</button><input class="look-why" type="text" placeholder="why it is not a problem (one line)" aria-label="Why it is not a problem"><button type="button" class="chk-act quiet" data-act="notproblem" data-k="{f["k"]}">not a problem</button></span>')
+        o.append(f'<section class="look-f"><a class="look-pic" href="/checks/{E(cid)}/{E(f["picture"])}" target="_blank"><img src="/checks/{E(cid)}/{E(f["picture"])}" alt="{E(p.get("what") or "")}">{box}</a>'
+                 f'<div><p><b>{E(f["what"])}</b></p><p class="small">{pill_raw("warn" if f["kind"] == "right" else "mid", words[f["kind"]])} round {f["round"]}'
+                 + (f" · rule: {E(f['rule'])}" if f.get("rule") else "") + (f" · of finding {f['of']}" if f.get("of") else "") + (f" · {pill_raw('good' if st == 'fixed' else 'bad' if st == 'still fails' else 'mid', st)}" if st else "")
+                 + f'</p><p class="small muted">{E(p.get("what") or f["picture"])}</p>{btn}</div></section>')
+    o.append("<h2>All pictures</h2><p class=\"muted small\">Kept with the check in the Lab's state, not in git.</p><div class=\"look-grid\">"
+             + "".join(f'<a href="/checks/{E(cid)}/{E(n)}" target="_blank"><img src="/checks/{E(cid)}/{E(n)}" alt="" loading="lazy"><span class="small">{E(n)}: {E(p["what"])}</span></a>' for n, p in pics.items()) + "</div>")
+    o.append('<p class="form-msg small" id="chk-msg"></p></div>')
+    return shell(title, "/look/" + cid, "".join(o), extra=f'<script>window.NB_CHECK = {json.dumps(dict(id=cid, kind="look"))};</script>')
+
+
+def look_verdict(cid, k, v, why):
+    """The owner's word on one finding of the Painter. "not a problem" needs one line of why, which becomes a dated
+    line of the figure guide under "Learned from reviews" and a lesson of the Painter."""
+    c = checklib.load(cid)
+    f = next((f for f in (c or {}).get("findings") or [] if f.get("k") == k), None)
+    if not f:
+        return dict(error="There is no such finding.")
+    if v not in ("agreed", "not a problem"):
+        return dict(error="The word is agreed or not a problem.")
+    why = " ".join(str(why or "").split())[:300]
+    if v == "not a problem":
+        if not why:
+            return dict(error="Say in one line why it is not a problem.")
+        day = time.strftime("%Y-%m-%d")
+        guide = os.path.join(PAGES, "guide", "figures.md")
+        text = read_text(guide).rstrip("\n")
+        line = f"- {day}: {why} (the Painter had flagged: {f['what'][:160].rstrip('.')})"
+        text = (text + "\n" if re.search(r"^## Learned from reviews[ \t]*$", text, re.M) else text + "\n\n## Learned from reviews\n\nWhat the owner said was not a problem in a finding of the Painter, one line each.\n\n") + line + "\n"
+        castlib.write_atomic(guide, text)
+        viewer = castlib.registry().get("viewer") or {}
+        if viewer.get("lessons"):
+            les = os.path.join(ROOT, viewer["lessons"])
+            base = read_text(les).rstrip("\n") or "# Lessons for the Painter"
+            castlib.write_atomic(les, base + ("\n" if base.splitlines()[-1].startswith("- ") else "\n\n") + f"- {day}: Not a problem: {f['what'][:160].rstrip('.')}. Why: {why}\n")
+    checklib.change(cid, lambda d: next(x for x in d["findings"] if x["k"] == k).update(owner=v, owner_why=why or None, owner_t=time.time()))
+    return dict(ok=True)
+
+
+def owner_refusal(handler):
+    """None when this request may be the owner's own click, else the reason: the same checks as the other buttons
+    only the owner presses (the Lab's own address, no agent of the Lab above the sender, a page of the Lab)."""
+    try:
+        pid = peer_pid(handler.client_address[1], handler.server.server_address[1]) if sys.platform.startswith("linux") else None
+    except Exception:  # noqa: BLE001
+        pid = None
+    who = agent_origin(pid) if pid else None
+    if who:
+        return f"Refused: only the owner does this ({who})."
+    if (handler.headers.get("Sec-Fetch-Site") or "") != "same-origin":
+        return "Refused: the request was not sent by a browser from the Lab's own page. Press the button on the page."
+    return None
+
+
+def check_post(handler, kind, cid, act, q):
+    err = owner_refusal(handler)
+    if err:
+        return dict(error=err)
+    if kind == "text" and act == "undo":
+        return text_undo(cid, q.get("k"))
+    if kind == "text" and act == "apply":
+        return text_apply_proposed(cid)
+    if kind == "look" and act in ("agreed", "notproblem"):
+        return look_verdict(cid, q.get("k"), "agreed" if act == "agreed" else "not a problem", q.get("why"))
+    return dict(error="No such action.")
+
+
+def checks_html(who):
+    """On a reviewer's page: the latest checks of this reviewer, with links to their pages."""
+    kind = {"editor": "text", "proof": "proof", "viewer": "look"}.get(who)
+    if not kind:
+        return ""
+    cs = checklib.all_checks(kind)[:25]
+    url = {"text": "/text/", "proof": "/proof/", "look": "/look/"}[kind]
+    rows = "".join(f'<li><a href="{url}{E(c["id"])}">{E(c.get("page") or c.get("target") or c.get("look") or c["id"])}</a> {pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", CHECK_STATE.get(c.get("state"), ""))}'
+                   f'<span class="muted small">{E(f_when(c.get("created")))} · {E(c.get("because") or "")}</span></li>' for c in cs)
+    return ('<section><h2 id="checks">Checks</h2><p class="muted small">The checks the Lab started by a rule, newest first. Each page shows what was found and what the Lab did with it.</p>'
+            + (f'<ul class="list threads">{rows}</ul>' if rows else '<p class="muted">None yet.</p>') + "</section>")
+
+
+def proposals_page():
+    import propose
+    items = propose.load()[::-1]
+    rows = []
+    for i in items:
+        page = i.get("page") or ""
+        link = f'<a href="/{E(page)}">{E(title_of(os.path.join(PAGES, page)) if page.endswith(".md") else page)}</a>' if os.path.exists(os.path.join(PAGES, page)) and page else E(page)
+        rows.append(f'<tr><td class="num small">{E(f_when(i.get("t")))}</td><td><b>{E(i["question"])}</b>' + (f'<p class="small muted">Rival: {E(i["rival"])}</p>' if i.get("rival") else "")
+                    + f'</td><td class="small">{E(i["bar"])}</td><td class="num">{i["minutes"]:g} min</td><td class="small"><code>{E(i["script"])}</code></td><td class="small">{link}</td>'
+                    f'<td>{pill_raw("mid", i.get("state") or "proposed")}</td></tr>')
+    body = ('<h1>Proposals</h1><p class="lead">The smallest runs that would settle a rival explanation, as the Duelist names them. A proposal is only a proposal: it becomes an experiment '
+            'through the usual page, the Judge and your approval.</p>'
+            + ('<table class="chk"><tr><th>When</th><th>What it would settle</th><th>Bar</th><th>Length</th><th>Script</th><th>Page</th><th></th></tr>' + "".join(rows) + "</table>" if rows else
+               '<p class="muted">No proposal yet.</p>') + f'<p class="muted small">Recorded with <code>{E(LABREL)}/tools/propose.py</code>; kept in <code>{E(LABREL)}/state/proposals.json</code>.</p>')
+    return shell("Proposals", "/proposals", body)
+
+
+def proposals_for(names):
+    """The proposals that concern one of these experiment pages (folder names), for the page of a line."""
+    import propose
+    pages = {f"experiments/{n}/index.md" for n in names}
+    return [i for i in propose.load()[::-1] if i.get("page") in pages]
+
+
+# ------------------------------------------------------------------ only the owner's own click approves
+# The approve button of an experiment page is the owner's act. The endpoint refuses what can be told to come from
+# anyone else: (1) a request whose sending process, or any process above it, was started by the Lab or carries the
+# Lab's agent environment (LAB_SENT_BY, LAB_RULE_RUN, LAB_TURN, LAB_ADVISOR, LAB_EXPERIMENT), read from /proc on Linux
+# by the port the request came from; (2) a request without a one-time token that the server writes only into an
+# experiment page it serves to a browser (a request for a page that a browser sends as a document), bound to that
+# page and good for one use within a day; (3) a request that a browser did not send from the Lab's own page
+# (Sec-Fetch-Site: same-origin). A program that pretends to be a browser and runs outside the Lab is not caught by
+# (1) to (3): the terminal session of Claude Code is not bound by these rules yet. The override with a stated reason
+# (`experiment.py launch --force "<reason>"`) is the only other route, and it shows on the page in amber.
+REQ = threading.local()
+APPROVE_TOKENS = {}   # token: (experiment folder, time given)
+AGENT_MARKS = (b"LAB_SENT_BY=", b"LAB_RULE_RUN=", b"LAB_TURN=", b"LAB_ADVISOR=", b"LAB_EXPERIMENT=")
+
+
+def approve_token(name):
+    """A token for the approve button of this page, or "" when the page is not being served to a browser."""
+    if not getattr(REQ, "browser", False):
+        return ""
+    import secrets
+    now = time.time()
+    for k in [k for k, (_, t) in APPROVE_TOKENS.items() if now - t > 86400]:
+        APPROVE_TOKENS.pop(k, None)
+    while len(APPROVE_TOKENS) > 500:
+        APPROVE_TOKENS.pop(next(iter(APPROVE_TOKENS)))
+    tok = secrets.token_urlsafe(18)
+    APPROVE_TOKENS[tok] = (name, now)
+    return tok
+
+
+def peer_pid(client_port, server_port):
+    """The process that holds the client end of a connection to this server, from /proc (Linux); None if not found."""
+    want_l, want_r, inode = f":{client_port:04X}", f":{server_port:04X}", None
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        for ln in read_text(f).splitlines()[1:]:
+            parts = ln.split()
+            if len(parts) > 9 and parts[1].endswith(want_l) and parts[2].endswith(want_r):
+                inode = parts[9]; break
+        if inode:
+            break
+    if not inode or inode == "0":
+        return None
+    target = f"socket:[{inode}]"
+    for pid in (d for d in os.listdir("/proc") if d.isdigit()):
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                if os.readlink(f"/proc/{pid}/fd/{fd}") == target:
+                    return int(pid)
+        except OSError:
+            continue
+    return None
+
+
+def agent_origin(pid):
+    """Words naming the Lab's agent above this process, or None: the process or one above it carries the Lab's
+    agent environment, or is a run the Lab started."""
+    started = {ARCH_RUN["proc"].pid} if ARCH_RUN.get("proc") else set()
+    started |= {i.get("pid") for i in rules.load() if i.get("status") == "running" and i.get("pid")}
+    seen = 0
+    while pid and pid > 1 and seen < 64:
+        seen += 1
+        try:
+            env = open(f"/proc/{pid}/environ", "rb").read()
+            stat = open(f"/proc/{pid}/stat", "rb").read().decode("utf-8", "replace")
+        except OSError:
+            return None
+        hit = next((m.decode()[:-1] for m in AGENT_MARKS if env.startswith(m) or b"\0" + m in env), None)
+        if hit or pid in started:
+            return f"process {pid} " + (f"carries the Lab's agent environment ({hit})" if hit else "is a run the Lab started")
+        pid = int(stat.rsplit(")", 1)[1].split()[1])
+    return None
+
+
+def approve_refusal(handler, name, token):
+    """None when this request may approve, else the reason in words. See the comment above."""
+    try:
+        pid = peer_pid(handler.client_address[1], handler.server.server_address[1]) if sys.platform.startswith("linux") else None
+    except Exception:  # noqa: BLE001
+        pid = None
+    who = agent_origin(pid) if pid else None
+    if who:
+        return ("Refused: this request comes from an agent of the Lab (" + who + "). Only the owner's own click on the page approves. "
+                "An agent reports that the page waits for approval and stops; the only other route is the override with a stated reason, "
+                "experiment.py launch --force \"<reason>\", which shows on the page in amber.")
+    got = APPROVE_TOKENS.pop(token, None) if isinstance(token, str) and token else None
+    if not got or got[0] != name or time.time() - got[1] > 86400:
+        return "Refused: the request does not carry the token of the page as it was shown in a browser. Load the page again and press the button."
+    if (handler.headers.get("Sec-Fetch-Site") or "") != "same-origin":
+        return "Refused: the request was not sent by a browser from the Lab's own page. Press the button on the page."
+    return None
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -2973,7 +5318,16 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/cast/([a-z]+)/([a-z]+)", path)
         x = re.fullmatch(r"/api/experiment/([A-Za-z0-9][A-Za-z0-9_-]*)/approve", path)
         v = re.fullmatch(r"/api/advisor/([a-z]+)/([a-z]+)", path)
-        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop", "/api/commit", "/api/commit/push") and not m and not x and not v:
+        lp = re.fullmatch(r"/api/line/([a-z0-9-]+)/([a-z-]+)", path)
+        ckp = re.fullmatch(r"/api/check/(text|look)/([a-z0-9]+)/([a-z]+)", path)
+        if ckp:   # the owner's buttons on the page of a check: undo a fix, apply the prepared change, agreed or not a problem
+            try:
+                q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                r = check_post(self, ckp.group(1), ckp.group(2), ckp.group(3), q if isinstance(q, dict) else {})
+            except Exception as e:  # noqa: BLE001
+                r = dict(error=repr(e)[:300])
+            return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
+        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop", "/api/commit", "/api/commit/push", "/api/needs/dismiss", "/api/open-items") and not m and not x and not v and not lp:
             return self.send("not found", code=404)
         try:
             q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -2984,12 +5338,31 @@ class H(BaseHTTPRequestHandler):
                     r = commitlib.do_commit([f for f in files if isinstance(f, str)], q.get("message") if isinstance(q.get("message"), str) else "", q.get("staged") if q.get("staged") in ("include", "leave") else None,
                                             q.get("token") if isinstance(q.get("token"), str) else None)
                 return self.send(json.dumps(r), "application/json")
+            if path == "/api/needs/dismiss":   # the owner takes an item off the list of what needs them
+                try:
+                    pid = peer_pid(self.client_address[1], self.server.server_address[1]) if sys.platform.startswith("linux") else None
+                except Exception:  # noqa: BLE001
+                    pid = None
+                who = agent_origin(pid) if pid else None
+                if who:
+                    return self.send(json.dumps(dict(error=f"Refused: only the owner dismisses an item ({who}).")), "application/json", code=403)
+                key = q.get("key") if isinstance(q, dict) else None
+                if not isinstance(key, str) or not key:
+                    return self.send(json.dumps(dict(error="no item named")), "application/json")
+                needs_dismiss(key)
+                return self.send(json.dumps(dict(ok=True)), "application/json")
+            if path == "/api/open-items":   # the owner's choice on an old item, or asking the Chatelaine to look now
+                return self.send(json.dumps(open_items_post(self, q if isinstance(q, dict) else {})), "application/json")
             if path == "/api/commit/push":   # the second button: the current branch to its upstream, nothing else
                 with COMMIT_LOCK:
                     r = commitlib.do_push()
                 return self.send(json.dumps(r), "application/json")
             if x:   # the owner has seen the bars and the setup of this page as they were shown, and lets it start
                 q = q if isinstance(q, dict) else {}
+                err = approve_refusal(self, x.group(1), q.get("token"))
+                if err:
+                    print(f"approve {x.group(1)}: {err[:160]}", flush=True)
+                    return self.send(json.dumps(dict(error=err)), "application/json", code=403)
                 err = experiment.approve(x.group(1), dict(bars_hash=q.get("bars_hash") or None, setup_hash=q.get("setup_hash") or None))
                 if not err:   # the command stored by `experiment.py ready`, never anything of this request, starts if nothing else is missing
                     try:
@@ -2997,6 +5370,8 @@ class H(BaseHTTPRequestHandler):
                     except Exception:  # noqa: BLE001  the next look at the experiments tries again
                         pass
                 return self.send(json.dumps(dict(error=err) if err else dict(ok=True)), "application/json")
+            if lp:   # the owner decides on a line of inquiry, on its page
+                return self.send(json.dumps(line_post(lp.group(1), lp.group(2), q if isinstance(q, dict) else {})), "application/json")
             if m:
                 return self.send(json.dumps(cast_post(m.group(1), m.group(2), q if isinstance(q, dict) else {})), "application/json")
             if v:
@@ -3035,14 +5410,31 @@ class H(BaseHTTPRequestHandler):
         if not self.local():
             return
         u = urllib.parse.urlparse(self.path); path = urllib.parse.unquote(u.path); qs = urllib.parse.parse_qs(u.query)
+        REQ.browser = (self.headers.get("Sec-Fetch-Dest") or "") == "document" and "Mozilla/" in (self.headers.get("User-Agent") or "")
         try:
-            if path == "/":
+            if path == "/":   # the first visit of the day opens the briefing, once it is written
+                day = chat.today()
+                if day in chat.briefings() and f"lab_briefing={day}" not in (self.headers.get("Cookie") or "") and "home" not in qs:
+                    self.send_response(302); self.send_header("Location", "/briefing"); self.send_header("Content-Length", "0"); self.end_headers(); return
                 return self.send(dashboard())
+            bm = re.fullmatch(r"/briefing(?:/(\d{4}-\d\d-\d\d))?/?", path)
+            if bm:
+                body, code = briefing_page(bm.group(1))
+                b = body.encode("utf-8")
+                self.send_response(code); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-store")
+                self.send_header("Set-Cookie", f"lab_briefing={chat.today()}; Path=/; Max-Age=172800; SameSite=Strict"); self.end_headers(); self.wfile.write(b)
+                return
+            if path in ("/open-items.md", "/open-items", "/open-items/"):
+                page = open_items_page()
+                if page:
+                    return self.send(page)
+            if path.rstrip("/") == "/open-items/old":
+                return self.send(old_items_page())
             if path == "/api/status":
                 if "refresh" in qs:
                     poll_once()
                 with LOCK:
-                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_today(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], refused=arch_refused()), experiments=exp_running(), rules=rules_view(), cast_now=cast_now(), advisors=advisors_now(), now=time.time())), "application/json")
+                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_view(), needs=needs_view(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], refused=arch_refused()), experiments=exp_running(), rules=rules_view(), cast_now=cast_now(), advisors=advisors_now(), now=time.time())), "application/json")
             if path == "/api/archmage":
                 return self.send(json.dumps(arch_view()), "application/json")
             v = re.fullmatch(r"/api/advisor/([a-z]+)(?:/thread/([a-z0-9]+))?", path)
@@ -3052,6 +5444,30 @@ class H(BaseHTTPRequestHandler):
                 return self.send(json.dumps(adv_thread_view(v.group(1), v.group(2)) if v.group(2) else adv_view(v.group(1))), "application/json")
             if path == "/machines":
                 return self.send(machines())
+            ck = re.fullmatch(r"/(text|proof|look)/([a-z0-9]+)/?", path)
+            if ck:   # the report page of a check (tools/checks.py)
+                page = {"text": text_page, "proof": proof_page, "look": look_page}[ck.group(1)](ck.group(2))
+                return self.send(page) if page else self.send(shell("Not found", "", "<h1>Not found</h1><p>No such check.</p>"), code=404)
+            cp = re.fullmatch(r"/checks/([a-z0-9]+)/([a-z0-9-]+\.png)", path)
+            if cp:   # a picture the Painter looked at, kept with its check in the state folder
+                full = os.path.join(checklib.DIR, cp.group(1), cp.group(2))
+                return self.send(open(full, "rb").read(), "image/png") if os.path.isfile(full) else self.send("not found", code=404)
+            if path.rstrip("/") == "/proposals":
+                return self.send(proposals_page())
+            if path.rstrip("/") == "/line":
+                return self.send(line_list_page())
+            lm = re.fullmatch(r"/line/([a-z0-9-]+)/?", path)
+            if lm:
+                page = line_page(lm.group(1))
+                return self.send(page) if page else self.send(shell("Not found", "/line/", '<h1>Not found</h1><p>No such line. <a href="/line/">The lines of inquiry</a>.</p>'), code=404)
+            cm = re.fullmatch(r"/chat/([a-z]+)(?:/([a-z0-9]+))?/?", path)
+            if cm:
+                cid, tid = cm.group(1), cm.group(2)
+                if cid not in ("archmage", "owl") and cid not in castlib.advisors():
+                    return self.send(shell("Not found", "", "<h1>Not found</h1><p>No such chat.</p>"), code=404)
+                key = cid if cid in ("archmage", "owl") else "adv:" + cid
+                name = {"archmage": "The Archmage", "owl": "The owl"}.get(cid) or castlib.registry()[cid]["name"]
+                return self.send(shell(name, f"/chat/{cid}", f'<div id="chat-page" data-open="{E(key)}" data-thread="{E(tid or "")}"></div>', chat=key))
             if path.rstrip("/") == "/commit":
                 return self.send(commit_page())
             if path == "/api/commit/diff":
@@ -3096,6 +5512,10 @@ class H(BaseHTTPRequestHandler):
             full = os.path.join(PAGES, rel)
             if rel.startswith("..") or not inside(full, PAGES):
                 return self.send("not found", code=404)
+            if rel in APP_ONLY and not dev_mode():   # as it was when the server started
+                if rel not in ASSET_MEM:
+                    asset_load()
+                return self.send(ASSET_MEM[rel], mimetypes.guess_type(rel)[0] or "application/octet-stream", keep=3600 if "v" in qs else 0)
             if rel.startswith("assets" + os.sep):   # the app's own script, look and portraits; a project may put its own portraits in pages/assets/cast
                 own = os.path.join(ASSETS, rel[7:])
                 if os.path.isfile(own) and inside(own, ASSETS) and (rel in APP_ONLY or not os.path.isfile(full)):
@@ -3113,6 +5533,32 @@ class H(BaseHTTPRequestHandler):
 
 
 APP_ONLY = (os.path.join("assets", "app.js"), os.path.join("assets", "app.css"))   # never taken from the project
+# The app's script and style sheet are read once, when the server starts, and served from memory: a page and its
+# script then always come from the same version of the app, also while its files are being edited. `lab serve --dev`
+# (or LAB_DEV=1) reads them from disk at every request instead, for work on the app itself.
+ASSET_MEM = {}
+
+
+def dev_mode():
+    return os.environ.get("LAB_DEV") == "1"
+
+
+def asset_load():
+    """Read app.js and app.css into memory, with a stamp of their text for the address (so a browser never mixes versions)."""
+    import hashlib
+    for rel in APP_ONLY:
+        b = open(os.path.join(ASSETS, rel[7:]), "rb").read()
+        ASSET_MEM[rel] = b
+    ASSET_MEM["v"] = hashlib.sha256(b"".join(ASSET_MEM[r] for r in APP_ONLY)).hexdigest()[:10]
+
+
+def asset_v():
+    """The stamp put after /assets/app.js and /assets/app.css in every page."""
+    if dev_mode():
+        return str(int(max(_mt(os.path.join(ASSETS, r[7:])) for r in APP_ONLY)))
+    if "v" not in ASSET_MEM:
+        asset_load()
+    return ASSET_MEM["v"]
 
 
 def link_ok(rel, href):
@@ -3144,6 +5590,22 @@ def check():
         for src in re.findall(r'<img\b[^>]*?\bsrc="([^"#?]+)"', body):
             if not re.match(r"[a-z]+:", src) and not src.startswith("/") and not link_ok(rel, src):
                 print(f"MISSING PICTURE in {rel}: {src}"); bad += 1
+    try:   # the pages of the lines of inquiry must render too; a Line: row that names no line is noticed, not counted
+        for x in lines.load()["lines"]:
+            line_page(x["id"])
+        line_list_page()
+        for n, e in exp_index().items():
+            for k in ("line_row", "also_row"):
+                if e[k] and not e[k.split("_")[0]]:
+                    print(f"NOTE experiments/{n}: the {'Line' if k == 'line_row' else 'Also'} row names no line of lines.json: {e[k]}")
+    except Exception as e:  # noqa: BLE001
+        print(f"FAIL the pages of the lines of inquiry: {e!r}"); bad += 1
+    try:   # the Chatelaine's pages render too; an item not in the fixed form is noticed, not counted
+        open_items_page(); briefing_page()
+        for p in chat.problems() if "```item" in read_text(chat.PAGE) else []:
+            print(f"NOTE open-items.md: {p}")
+    except Exception as e:  # noqa: BLE001
+        print(f"FAIL the page of open items or the briefing: {e!r}"); bad += 1
     try:   # noticed, not counted: a note of the Library that is not in the fixed form
         import library
         for line in library.problems():
@@ -3165,9 +5627,15 @@ def serve(port=None):
     for p in project.config()["problems"]:
         print(f"lab.json: {p}")
     httpd = ThreadingHTTPServer(("127.0.0.1", port), H)   # this computer only
+    SERVER["port"] = port
+    if not dev_mode():
+        asset_load()
+    guard_install()
     castlib.write_atomic(os.path.join(STATE, "server.json"), json.dumps(dict(port=port, pid=os.getpid(), started=time.time())) + "\n")   # tools/ask.py finds the running Lab by it
     threading.Thread(target=poller, daemon=True).start()
     threading.Thread(target=herald_loop, daemon=True).start()
     threading.Thread(target=rules_loop, daemon=True).start()
+    if app_tour_due():   # the app changed since the Painter last looked at the Lab's screens: she looks at a fixed tour, once the server answers
+        threading.Thread(target=lambda: (time.sleep(20), look_start("tour", RULE_APP, specs=tour_specs())), daemon=True).start()
     print(f"Research Lab for {project.config()['project'] or ROOT} at http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     httpd.serve_forever()

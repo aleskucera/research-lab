@@ -36,6 +36,22 @@ scored against the bars as they were approved, `experiment.py score <folder>`. A
 started again with `experiment.py relaunch <folder> -- <command>`; its bars stay. `experiment.py launch` still
 records a launch for a job you start by hand, under the same conditions.
 
+Only the owner's own click on the experiment page approves. Never record an approval yourself, through the endpoint
+or any other way: the Lab refuses such a request from any process it started, and one without the token of the page
+as a browser showed it. If an approval is missing, say so in your report and stop. The only other route is the
+override, `experiment.py launch <folder> --force "<the reason the owner gave>"`: it is recorded and shown on the page
+in amber, and when a start command is stored, the Lab starts that command itself, as at any launch. Do not start the
+job yourself after it.
+
+When a run ends, the Lab starts a Hand by the rule "a run has ended" to score the page, following
+`{{LAB}}/pages/guide/briefs/scoring.md`. If you were sent to score a page and `experiment.py status` shows that
+another Hand is scoring it or has scored it, say so and stop.
+
+A new experiment page names its line of inquiry in a row under its title, `Line: [<title of the line>](/line/<id>)`,
+with the id and title as `python3 {{LAB}}/tools/line.py list` prints them for the open lines, and rarely a second line in a
+row `Also: ...`. If no open line fits, do not make one up: say so in your report, and the main agent proposes a new line
+to the owner.
+
 You do not commit, push or stage files, and no brief changes that: in every run the Lab starts, `git commit`,
 `git push`, `git add` and the steps of git that rewrite or throw away work are refused before they run. When you are
 sent to prepare a commit, look at what changed (`python3 {{LAB}}/tools/commit.py status`, `git diff`, and `git log` for the

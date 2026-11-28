@@ -17,9 +17,15 @@ function pic(name, px, attrs) {
   return `<img src="${url(a)}"${b !== a ? ` srcset="${url(a)} 1x, ${url(b)} 2x"` : ""}` + rest;
 }
 
+// Keys: "/" the search of the bar, "f" the filter of the left panel, Alt+W the size of the drawer (narrow, half, full),
+// Escape: from full back to the size before, else the drawer closes.
 addEventListener("keydown", e => {
-  if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
-  if (e.key === "Escape" && OPEN) openDrawer(null);
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
+  if (e.key === "/" && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); $("q").focus(); }
+  if (e.key === "f" && !typing && !e.ctrlKey && !e.altKey && !e.metaKey && $("nav-q")) { e.preventDefault(); peekSide(true); $("nav-q").focus(); }
+  if (e.altKey && !e.ctrlKey && (e.code === "KeyW" || e.key === "w" || e.key === "W") && OPEN) { e.preventDefault(); stepSize(); }
+  if (e.key === "Escape" && document.activeElement === $("nav-q")) { $("nav-q").value = ""; navFilter(""); $("nav-q").blur(); return; }
+  if (e.key === "Escape" && OPEN && !PAGE_CHAT) { if (sizeOf(OPEN) === "full") setSize(OPEN, PREV_SIZE[OPEN] && PREV_SIZE[OPEN] !== "full" ? PREV_SIZE[OPEN] : "half"); else openDrawer(null); }
 });
 addEventListener("load", () => { if (window.renderMathInElement) renderMathInElement(document.body, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]}); });
 
@@ -66,8 +72,9 @@ const shortName = c => c.name.replace(/^The /, ""), isAdvisor = id => !!(CAST[id
 const sayKey = w => w.key || (w.name + "|" + Math.trunc((w.started || 0) * 1000));
 let SAYING = null, TYPER = null;
 function seen() { try { return JSON.parse(localStorage.getItem("nb-said") || "[]"); } catch (e) { return []; } }
+const SHOT = new URLSearchParams(location.search).has("shot");   // a picture taken by the Lab for the Painter: no passing message over the page
 function say(w) {
-  const c = CAST[w.who]; if (!c || !w.say) return;
+  const c = CAST[w.who]; if (!c || !w.say || SHOT) return;
   SAYING = sayKey(w); try { localStorage.setItem("nb-said", JSON.stringify(seen().concat(SAYING).slice(-80))); } catch (e) {}
   let b = $("say"); if (!b) { b = document.createElement("aside"); b.id = "say"; b.className = "say-box"; document.body.appendChild(b); }
   b.style.setProperty("--who", c.col); b.classList.toggle("gpt", !!c.gpt); b.hidden = false; b.classList.remove("in"); void b.offsetWidth; b.classList.add("in");
@@ -80,7 +87,7 @@ function say(w) {
   $("say-x").addEventListener("click", () => { clearInterval(TYPER); b.hidden = true; SAYING = null; newMessages(); });
 }
 // What rises in the message box: what the Herald judged worth interrupting for, and long replies of the Archmage.
-const asSay = d => ({key: d.key, who: "herald", source: d.source, headline: d.headline, say: d.text, link: d.link, ended: d.t, importance: d.importance, needs_you: d.needs_you, raw: d.raw});
+const asSay = d => ({key: d.key, who: "herald", source: d.source, headline: d.headline, say: d.text, link: d.link, ended: d.t, importance: d.importance, needs_you: d.needs_you, raw: d.raw, group: d.group, gkey: d.gkey});
 function newMessages() {
   if (SAYING || !S) return;
   const s = seen(), d = (S.digest || []).slice().reverse().find(x => x.importance === "now" && !s.includes(x.key));
@@ -246,9 +253,12 @@ const advOf = () => OPEN && OPEN.startsWith("adv:") ? OPEN.slice(4) : null;
 const advSt = id => ADV[id] || (ADV[id] = {tid: (() => { try { return sessionStorage.getItem("nb-adv-" + id) || null; } catch (e) { return null; } })(), list: null, thread: null, t: null});
 async function advPost(id, act, body) { try { return await (await fetch(`/api/advisor/${id}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } }
 function advOpen(id, tid) {
+  if (PAGE_CHAT && PAGE_CHAT !== "adv:" + id) { window.open("/chat/" + id + (tid ? "/" + tid : ""), "_blank"); return; }
   const a = advSt(id); a.tid = tid || null; a.thread = null; try { tid ? sessionStorage.setItem("nb-adv-" + id, tid) : sessionStorage.removeItem("nb-adv-" + id); } catch (e) {}
-  if (OPEN !== "adv:" + id) openDrawer("adv:" + id); else { $("drawer-b").innerHTML = ""; advBuild(id); }
+  if (PAGE_CHAT) history.replaceState(null, "", "/chat/" + id + (tid ? "/" + tid : ""));
+  if (OPEN !== "adv:" + id) openDrawer("adv:" + id); else { $("drawer-b").innerHTML = ""; advBuild(id); applySize(); }
 }
+const advFull = () => !!OPEN && sizeOf(OPEN) === "full";
 const dayOf = t => { const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : d.toLocaleDateString("en-US", {day: "numeric", month: "short"}); };
 function advListHtml(id) {
   const a = advSt(id), L = a.list, c = CAST[id]; if (!L) return '<p class="muted">Loading…</p>';
@@ -268,7 +278,8 @@ function advLog(id) {
   const face = pic(c.img, 30), tk = (m, i) => T.id + ":" + (m.turn || i);
   const live = () => { const rows = T.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(T.activity || "Thinking")} · <span id="arch-since">${mins(T.since)}</span></span></li>`;
     return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(r => traceRow(r, id)).join("")}${now}</ul></details>`; };
-  l.innerHTML = (T.chat.length ? "" : `<p class="muted small">${id === "proof" ? "The Arithmancer explains step by step, with every symbol introduced before it is used. She reads the project and changes nothing. When a point is settled she proposes a line for the <a href=\"/guide/notation.md\">notation page</a>, and you adopt it with one click."
+  l.innerHTML = (T.chat.length ? "" : `<p class="muted small">${id === "skeptic" ? "The Duelist takes one conclusion and the page it stands on, and looks for the cheapest explanation that would make it wrong. She reads the project and changes nothing. For a rival that no data has tested she names the smallest run that would settle it; it is listed on <a href=\"/proposals\">Proposals</a> and becomes an experiment only through a page, the Judge and your approval."
+      : id === "proof" ? "The Arithmancer explains step by step, with every symbol introduced before it is used. She reads the project and changes nothing. When a point is settled she proposes a line for the <a href=\"/guide/notation.md\">notation page</a>, and you adopt it with one click."
       : "The Librarian answers what is known, checks what a cited work says, and tests whether an idea is new. He marks every claim as read or from memory, says how deep he looked, and keeps a note in the <a href=\"/library/index.md\">Library</a> for each work he reads. His web searches are read by the Lab before they leave."} This thread is kept and continues.</p>`)
     + (T.kind === "consult" ? `<p class="why">A consultation: asked by ${esc(T.by || "someone")} with ask.py.</p>` : "")
     + T.chat.map((m, i) => m.role === "you" ? `<div class="owl-q">${m.quote ? `<blockquote>${esc(m.quote)}</blockquote>` : ""}${m.page ? `<span class="why">on ${esc(m.page)}</span>` : ""}${esc(m.text)}</div>`
@@ -285,7 +296,7 @@ async function advLoad(id) {
   const a = advSt(id); clearTimeout(a.t); if (advOf() !== id) return;
   try {
     if (a.tid) { const d = await (await fetch(`/api/advisor/${id}/thread/${a.tid}`)).json(); if (d.error) return advOpen(id, null); a.thread = d; advLog(id); }
-    else { a.list = await (await fetch(`/api/advisor/${id}`)).json(); const b = $("adv-list"); if (b && !(document.activeElement && document.activeElement.id === "adv-new-in" && $("adv-new-in").value)) { b.innerHTML = advListHtml(id); } }
+    if (!a.tid || advFull()) { a.list = await (await fetch(`/api/advisor/${id}`)).json(); const b = $("adv-list"); if (b && !(document.activeElement && document.activeElement.id === "adv-new-in" && $("adv-new-in").value)) { b.innerHTML = advListHtml(id); const on = a.tid && b.querySelector(`[data-thread="${a.tid}"]`); if (on) on.classList.add("on"); } }
   } catch (e) {}
   if (advOf() === id) a.t = setTimeout(() => advLoad(id), a.thread && a.tid && a.thread.busy ? 1500 : 8000);
 }
@@ -296,14 +307,15 @@ async function advSend(id) {
   advLoad(id);
 }
 function advBuild(id) {
-  const a = advSt(id), c = CAST[id]; $("drawer-t").textContent = c.name;
-  if (!a.tid) { $("drawer-b").innerHTML = `<div id="adv-list" class="adv" data-adv-panel="${id}">${advListHtml(id)}</div>`; advLoad(id); return; }
-  $("drawer-b").innerHTML = `<div class="owl adv" data-adv-panel="${id}"><div class="adv-head"><button type="button" id="adv-back" title="All threads">‹ Threads</button><b id="adv-title"></b><span><button type="button" id="adv-ren" class="quiet">Rename</button><button type="button" id="adv-arch" class="quiet">Archive</button></span></div>
+  const a = advSt(id), c = CAST[id], full = advFull(), list = `<div id="adv-list" class="adv" data-adv-panel="${id}">${advListHtml(id)}</div>`; $("drawer-t").textContent = c.name;
+  if (!a.tid) { $("drawer-b").innerHTML = full ? `<div class="adv-cols">${list}<div class="adv-none">Choose a thread, or start one.</div></div>` : list; advLoad(id); return; }
+  const conv = `<div class="owl adv" data-adv-panel="${id}"><div class="adv-head">${full ? "" : '<button type="button" id="adv-back" title="All threads">‹ Threads</button>'}<b id="adv-title"></b><span><button type="button" id="adv-ren" class="quiet">Rename</button><button type="button" id="adv-arch" class="quiet">Archive</button></span></div>
     <div id="adv-log" class="owl-log"></div><div id="adv-quote" class="owl-quote" hidden></div>
-    <form id="adv-form"><textarea id="adv-in" rows="3" placeholder="${id === "proof" ? "Ask about a formula, a symbol, a derivation…" : "Ask what is known, what a work says, whether an idea is new…"}"></textarea><div class="owl-f"><span></span><span><button type="button" id="adv-stop" hidden>Stop</button> <button type="submit" id="adv-send">Send</button></span></div></form></div>`;
+    <form id="adv-form"><textarea id="adv-in" rows="3" placeholder="${id === "skeptic" ? "A conclusion to test, or a question about one…" : id === "proof" ? "Ask about a formula, a symbol, a derivation…" : "Ask what is known, what a work says, whether an idea is new…"}"></textarea><div class="owl-f"><span></span><span><button type="button" id="adv-stop" hidden>Stop</button> <button type="submit" id="adv-send">Send</button></span></div></form></div>`;
+  $("drawer-b").innerHTML = full ? `<div class="adv-cols">${list}${conv}</div>` : conv;
   $("adv-form").addEventListener("submit", e => { e.preventDefault(); advSend(id); });
   $("adv-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); advSend(id); } });
-  $("adv-back").addEventListener("click", () => advOpen(id, null));
+  if ($("adv-back")) $("adv-back").addEventListener("click", () => advOpen(id, null));
   $("adv-stop").addEventListener("click", async () => { await advPost(id, "stop", {thread: a.tid}); advLoad(id); });
   $("adv-arch").addEventListener("click", async () => { await advPost(id, "archive", {thread: a.tid, archived: !(a.thread && a.thread.archived)}); advOpen(id, null); });
   $("adv-ren").addEventListener("click", () => {
@@ -339,52 +351,96 @@ function renderDrawer() {
   if (advOf()) { if (!CAST[advOf()]) return openDrawer(OPEN); const p = document.querySelector("[data-adv-panel]"); if (!p || p.dataset.advPanel !== advOf()) advBuild(advOf()); return; }
   if (!OPEN || !S) return;
   const H = S.hosts, m = mOf(OPEN);
-  if (OPEN !== "work" && OPEN !== "news" && !m) return openDrawer(OPEN);   // a machine that is no longer in lab.json: close
-  if (OPEN === "news") store("nb-read", store("nb-read").concat(inbox().map(sayKey)).filter((v, i, x) => x.indexOf(v) === i));
-  $("drawer-t").textContent = OPEN === "work" ? "Background work" : OPEN === "news" ? "News" : m.label;
-  $("drawer-b").innerHTML = (OPEN === "news" ? newsDetail() : OPEN === "work" ? workDetail() : m.kind === "slurm" ? slurmDetail(H[m.name], m.gpu_cap) : boxDetail(m.name, H[m.name]))
+  if (OPEN !== "work" && OPEN !== "news" && OPEN !== "needs" && !m) return openDrawer(OPEN);   // a machine that is no longer in lab.json: close
+  $("drawer-t").textContent = OPEN === "work" ? "Background work" : OPEN === "news" ? "News" : OPEN === "needs" ? "Needs you" : m.label;
+  $("drawer-b").innerHTML = (OPEN === "news" ? newsDetail() : OPEN === "needs" ? needsDetail() : OPEN === "work" ? workDetail() : m.kind === "slurm" ? slurmDetail(H[m.name], m.gpu_cap) : boxDetail(m.name, H[m.name]))
     + (machines().length ? `<p class="drawer-f"><button id="refresh2" type="button">Check now</button> <a href="/machines">All machines on one page</a></p>` : "");
   if ($("refresh2")) $("refresh2").addEventListener("click", () => load(true));
 }
+// ---- the drawer in three sizes: narrow, half the window (the page stays beside it), full. Each drawer remembers its own.
+const SIZES = ["narrow", "half", "full"], SIZE_WORDS = {narrow: "Narrow", half: "Half", full: "Full"}, PREV_SIZE = {};
+const PAGE_CHAT = document.body.dataset.chat || null;   // a chat shown as a page of its own (/chat/<id>)
+const objGet = k => { try { const v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+const objPut = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const sizeKey = k => k && k.startsWith("m:") ? "machines" : k;
+function sizeOf(k) { if (PAGE_CHAT && k === PAGE_CHAT) return "full"; const z = objGet("nb-size")[sizeKey(k)]; return SIZES.includes(z) ? z : k === "adv:proof" ? "half" : "narrow"; }
+function setSize(k, v) { const z = objGet("nb-size"), was = sizeOf(k); z[sizeKey(k)] = v; objPut("nb-size", z); if (v === "full" && was !== "full") PREV_SIZE[k] = was; applySize(); if (k === OPEN && advOf() && (was === "full") !== (v === "full")) { $("drawer-b").innerHTML = ""; advBuild(advOf()); } }
+function stepSize() { if (!OPEN || PAGE_CHAT) return; const cur = sizeOf(OPEN); setSize(OPEN, SIZES[(SIZES.indexOf(cur) + 1) % SIZES.length]); }
+const chatUrl = k => k === "archmage" || k === "owl" ? "/chat/" + k : k && k.startsWith("adv:") ? "/chat/" + k.slice(4) + (advSt(k.slice(4)).tid ? "/" + advSt(k.slice(4)).tid : "") : null;
+function applySize() {
+  const s = OPEN ? sizeOf(OPEN) : null, b = document.body;
+  SIZES.forEach(x => b.classList.toggle("dw-" + x, s === x)); b.classList.toggle("side-strip", !!s && s !== "narrow" && !PAGE_CHAT);
+  const sb = $("drawer-size"); if (sb) { const nx = s ? SIZES[(SIZES.indexOf(s) + 1) % SIZES.length] : "half"; sb.hidden = !!PAGE_CHAT; sb.innerHTML = `${SIZE_WORDS[nx]}<kbd>Alt W</kbd>`; sb.title = `Size: ${s || "narrow"}. Press for ${nx} (Alt+W steps through narrow, half and full; Escape leaves full).`; }
+  const tb = $("drawer-tab"), u = chatUrl(OPEN); if (tb) { tb.hidden = !u || !!PAGE_CHAT; if (u) tb.href = u; }
+  if ($("drawer-x")) $("drawer-x").hidden = !!PAGE_CHAT;
+}
 function openDrawer(what) {
+  if (PAGE_CHAT && what !== PAGE_CHAT) { if (what) window.open(chatUrl(what) || "/#" + encodeURIComponent(what), "_blank"); return; }   // the chat of this page stays; another opens in its own tab
   OPEN = what === OPEN ? null : what;
   if (!OPEN || !OPEN.startsWith("adv:") || !document.querySelector(`[data-adv-panel="${OPEN.slice(4)}"]`)) $("drawer-b").innerHTML = "";   // each drawer builds its own content
   $("drawer").hidden = !OPEN; document.body.classList.toggle("drawer-open", !!OPEN);
   document.querySelectorAll(".bar [data-open]").forEach(b => b.classList.toggle("on", b.dataset.open === OPEN));
-  try { OPEN ? sessionStorage.setItem("nb-drawer", OPEN) : sessionStorage.removeItem("nb-drawer"); } catch (e) {}
-  renderDrawer();
+  if (!PAGE_CHAT) try { OPEN ? sessionStorage.setItem("nb-drawer", OPEN) : sessionStorage.removeItem("nb-drawer"); } catch (e) {}
+  applySize(); renderDrawer();
 }
 // ---- the party bar: who needs you, who is working, when the next job ends, news, the Archmage, the owl
 const hms = s => { if (!s) return 0; let d = 0; if (s.includes("-")) { d = +s.split("-")[0]; s = s.split("-")[1]; } const p = s.split(":").map(Number); while (p.length < 3) p.unshift(0); return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]; };
 const span = s => s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify(v.slice(-200))); } catch (e) { return []; } };
+// What needs you: the server's list (waiting items, failed runs, what the Herald marked), and failed jobs on a cluster.
+// Each item can be dismissed from the list; items older than a day are folded there and not counted on the marker.
 function needs() {
-  const ack = store("nb-ack"), out = [];
-  for (const a of (S.agents || [])) {
-    if (/waiting/.test(a.status)) out.push({who: a.who || "main", why: a.note || "is waiting for you", level: "warn", open: a.link === "/commit" ? "page:/commit" : a.page ? "page:/" + a.page : a.who === "main" || !a.who ? "archmage" : "work"});
-    else if (/fail/.test(a.status) && !ack.includes(sayKey(a))) out.push({who: a.who || "main", why: a.note || "did not finish", level: "bad", open: "work", key: sayKey(a)});
-  }
-  for (const d of (S.digest || [])) if (d.needs_you && !ack.includes(d.key)) out.push({who: d.source || "herald", why: d.headline, level: "warn", open: "news", key: d.key});
+  const ack = store("nb-ack"), out = (S.needs || []).map(x => Object.assign({why: x.title ? x.title + (x.what ? ": " + x.what : "") : x.what}, x));
   for (const m of slurms()) for (const j of S.hosts[m.name].done) { const key = "job|" + m.name + "|" + j.id;
-    if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key}); }
-  return out.sort((x, y) => (x.level === "bad" ? 0 : 1) - (y.level === "bad" ? 0 : 1));
+    if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", title: `${j.name} on ${m.label}`, what: j.state.replace(/_/g, " "), why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key, local: true, t: S.now}); }
+  return out.sort((x, y) => (x.old ? 1 : 0) - (y.old ? 1 : 0) || (x.level === "bad" ? 0 : 1) - (y.level === "bad" ? 0 : 1) || (y.t || 0) - (x.t || 0));
 }
+const whenWords = t => { if (!t) return ""; const d = new Date(t * 1000), n = new Date(); return (d.toDateString() === n.toDateString() ? "today " : d.toLocaleDateString("en-US", {day: "numeric", month: "short"}) + " ") + d.toTimeString().slice(0, 5); };
+const leadsTo = x => x.open && x.open.startsWith("page:") ? `<a href="${esc(x.open.slice(5))}">${esc(x.open.slice(5).replace(/^\//, ""))}</a>` : x.open === "news" ? '<a href="#" data-goto="news">the Herald\'s news</a>' : x.open === "archmage" ? '<a href="#" data-goto="archmage">the Archmage</a>' : '<a href="#" data-goto="work">background work</a>';
+function needsDetail() {
+  const nd = needs(), fresh = nd.filter(x => !x.old), old = nd.filter(x => x.old);
+  const row = x => { const c = CAST[x.who] || CAST.herald; return `<li data-need-key="${esc(x.key || "")}"><span class="face">${pic(c.img, 36)}</span><div class="w-h"><b>${esc(x.title || c.name)}</b><span class="pill ${x.level === "bad" ? "bad" : "warn"}">${x.level === "bad" ? "did not finish" : "waits for you"}</span></div>
+    <div class="small">${esc(x.what || "")}</div><div class="muted small">${esc(c.name)} · ${esc(whenWords(x.t))} · leads to ${leadsTo(x)}${x.key ? ` · <button type="button" class="quiet nd-x" data-dismiss="${esc(x.key)}"${x.local ? ' data-local="1"' : ""}>Dismiss</button>` : ""}</div></li>`; };
+  return (fresh.length ? `<ul class="work">${fresh.map(row).join("")}</ul>` : '<p class="muted">Nothing new waits for you.</p>')
+    + (old.length ? `<details><summary>${plural(old.length, "item")} older than a day</summary><ul class="work">${old.map(row).join("")}</ul></details>` : "")
+    + '<p class="muted small">Dismiss takes an item off this list for you; it does not approve or decide anything.</p>';
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-dismiss]"); if (!b) return; e.preventDefault(); b.disabled = true;
+  if (b.dataset.local) store("nb-ack", store("nb-ack").concat([b.dataset.dismiss]));
+  else { try { const d = await (await fetch("/api/needs/dismiss", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key: b.dataset.dismiss})})).json(); if (d.error) { alert(d.error); b.disabled = false; return; } } catch (err) { b.disabled = false; return; } }
+  if (S) S.needs = (S.needs || []).filter(x => x.key !== b.dataset.dismiss); render();
+});
 function inbox() { return (S.digest || []).map(asSay); }
+// The Herald's list, grouped by line of inquiry or experiment, newest group first, each group by hour, newest first.
+// A group is marked read when it is opened; "Mark all read" marks everything.
+const NEWS_OPEN = new Set();
 function newsDetail() {
-  const H = S.hosts, all = inbox(), items = all.filter(m => m.importance !== "skip"), minor = all.filter(m => m.importance === "skip");
-  const row = m => { const c = CAST[m.source] || CAST.herald; return `<li><button type="button" class="face" data-say="${esc(m.key)}" title="Hear it again">${pic(c.img, 36)}</button><div class="w-h"><b>${esc(m.headline)}</b>${m.needs_you ? '<span class="pill warn">needs you</span>' : m.importance === "now" ? '<span class="pill mid">now</span>' : ""}</div><div class="small">${esc(m.say)}</div><div class="muted small">${esc(c.name)} · ${new Date(m.ended * 1000).toTimeString().slice(0, 5)}${m.link ? ` · <a href="${esc(m.link)}">full report</a>` : ""}</div></li>`; };
+  const H = S.hosts, all = inbox(), items = all.filter(m => m.importance !== "skip"), minor = all.filter(m => m.importance === "skip"), read = store("nb-read");
+  const row = m => { const c = CAST[m.source] || CAST.herald, unread = !read.includes(sayKey(m)); return `<li${unread ? ' class="unread"' : ""}><button type="button" class="face" data-say="${esc(m.key)}" title="Hear it again">${pic(c.img, 36)}</button><div class="w-h">${unread ? '<i class="dot-new" title="not read"></i>' : ""}<b>${esc(m.headline)}</b>${m.needs_you ? '<span class="pill warn">needs you</span>' : m.importance === "now" ? '<span class="pill mid">now</span>' : ""}</div><div class="small">${esc(m.say)}</div><div class="muted small">${esc(c.name)} · ${new Date(m.ended * 1000).toTimeString().slice(0, 5)}${m.link ? ` · <a href="${esc(m.link)}">full report</a>` : ""}</div></li>`; };
+  const groups = {};
+  for (const m of items) { const k = m.gkey || "other"; (groups[k] = groups[k] || {key: k, label: m.group || "Other", items: []}).items.push(m); }
+  const gl = Object.values(groups).map(g => Object.assign(g, {items: g.items.sort((a, b) => b.ended - a.ended)})).sort((a, b) => b.items[0].ended - a.items[0].ended);
+  const hour = t => new Date(t * 1000).toTimeString().slice(0, 2) + ":00";
+  const body = g => { let h = null, o = ""; for (const m of g.items) { const hh = hour(m.ended); if (hh !== h) { if (h !== null) o += "</ul>"; o += `<h4 class="news-h">${hh}</h4><ul class="work">`; h = hh; } o += row(m); } return o + "</ul>"; };
+  const nUnread = g => g.items.filter(m => !read.includes(sayKey(m))).length;
+  const grp = g => { const n = nUnread(g); return `<details class="news-g" data-g="${esc(g.key)}"${NEWS_OPEN.has(g.key) ? " open" : ""}><summary><b>${esc(g.label)}</b> <span class="muted small">${plural(g.items.length, "message")}, latest ${new Date(g.items[0].ended * 1000).toTimeString().slice(0, 5)}</span>${n ? ` <span class="pill warn">${n} new</span>` : ""}${g.items.some(m => m.needs_you) ? ' <span class="pill warn">needs you</span>' : ""}</summary>${body(g)}</details>`; };
+  const unread = items.filter(m => !read.includes(sayKey(m))).length;
   return (machines().length ? `<h3>Machines</h3><div class="mrow">${machines().map(m => { const h = H[m.name]; return `<button type="button" class="st" data-goto="${esc(mKey(m.name))}"><i class="dot ${dotOf(h)}"></i>${esc(m.label)}<span class="muted small">${esc(h && h.ok ? h.say : WORDS[dotOf(h)])}</span></button>`; }).join("")}</div>` : "") + `
-    <h3>Today</h3>${items.length ? `<ul class="work">${items.map(row).join("")}</ul>` : '<p class="muted">The Herald has nothing for you today.</p>'}
+    <div class="news-top"><h3>Today</h3>${unread ? `<button type="button" id="news-all" class="quiet">Mark all read (${unread})</button>` : ""}</div>${gl.length ? gl.map(grp).join("") : '<p class="muted">The Herald has nothing for you today.</p>'}
     ${minor.length ? `<details><summary>${minor.length} left out as minor</summary><ul class="work">${minor.map(row).join("")}</ul></details>` : ""}
     <p class="muted small">She decides by <a href="/guide/what-matters.md">what matters to me</a>.</p>`;
 }
+document.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details.news-g")) return;
+  if (d.open) { NEWS_OPEN.add(d.dataset.g); const keys = inbox().filter(m => (m.gkey || "other") === d.dataset.g).map(sayKey); store("nb-read", store("nb-read").concat(keys).filter((v, i, x) => x.indexOf(v) === i)); setTimeout(() => { if (S) render(); }, 1500); } else NEWS_OPEN.delete(d.dataset.g); }, true);
+document.addEventListener("click", e => { if (e.target.id !== "news-all") return; store("nb-read", store("nb-read").concat(inbox().map(sayKey)).filter((v, i, x) => x.indexOf(v) === i)); render(); });
 function render() {
   const H = S.hosts, now = S.now || Date.now() / 1000;
   const {live, done} = workItems(), bad = live.concat(done).filter(w => /fail|timeout|cancel|error|waiting/.test(w.status)).length;
   // who needs you: the first one steps into the bar with a mark over the head
-  const nd = needs(), n0 = nd[0], nb = $("need");
-  if (nb) nb.innerHTML = n0 ? `<button type="button" class="quest ${n0.level}" data-need="0" title="${esc(n0.why)}">${pic((CAST[n0.who] || CAST.herald).img, 44)}<i class="mark">!</i><span class="pp-t">${esc((CAST[n0.who] || CAST.herald).name)}<small>${esc(n0.why.slice(0, 44))}</small></span>${nd.length > 1 ? `<span class="more">+${nd.length - 1}</span>` : ""}</button>` : "";
-  if (n0) nb.querySelector(".quest").onclick = () => { if (n0.key) store("nb-ack", store("nb-ack").concat(nd.filter(x => x.key).map(x => x.key))); if (n0.open.startsWith("page:")) { location.href = n0.open.slice(5); return; } if (OPEN !== n0.open) openDrawer(n0.open); render(); };
+  const nall = needs(), nd = nall.filter(x => !x.old), n0 = nd[0] || nall[0], nb = $("need");
+  if (nb) nb.innerHTML = n0 ? `<button type="button" class="quest ${n0.level}${nd.length ? "" : " folded"}" data-need="0" title="${esc(nall.length > 1 ? plural(nall.length, "item") + " wait for you: open the list" : n0.why)}">${pic((CAST[n0.who] || CAST.herald).img, 44)}<i class="mark">!</i><span class="pp-t">${esc((CAST[n0.who] || CAST.herald).name)}<small>${esc((n0.why || "").slice(0, 44))}</small></span>${nd.length > 1 ? `<span class="more">+${nd.length - 1}</span>` : ""}</button>` : "";
+  if (n0) nb.querySelector(".quest").onclick = () => { if (nall.length > 1) { if (OPEN !== "needs") openDrawer("needs"); return; } if (n0.open.startsWith("page:")) { location.href = n0.open.slice(5); return; } if (OPEN !== n0.open) openDrawer(n0.open); render(); };
   // who is working: faces with a thin bar (time run against the usual time), and a count of jobs on the machines
   const ag = live.filter(w => w.kind === "agent" && CAST[w.who] && w.who !== "main" && /running|working/.test(w.status)), jobs = live.filter(w => w.kind === "job"), wk = $("working");
   if (wk) { wk.hidden = !(ag.length || jobs.length);
@@ -419,12 +475,18 @@ function render() {
 let LOAD_T = null;
 async function load(force) { try { const r = await fetch("/api/status" + (force ? "?refresh=1" : "")); S = await r.json(); render(); } catch (e) {} }
 document.querySelectorAll(".bar [data-open]").forEach(b => b.addEventListener("click", () => openDrawer(b.dataset.open)));
-document.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) openDrawer(g.dataset.goto); });
+document.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) { e.preventDefault(); if (OPEN !== g.dataset.goto) openDrawer(g.dataset.goto); } });
 $("drawer-x").addEventListener("click", () => openDrawer(null));
+$("drawer-size").addEventListener("click", stepSize);
 if ($("refresh")) $("refresh").addEventListener("click", () => load(true));
-try { const h = decodeURIComponent(location.hash.slice(1)), saved = sessionStorage.getItem("nb-drawer");
+if (PAGE_CHAT) { const cp = $("chat-page"); if (PAGE_CHAT.startsWith("adv:") && cp && cp.dataset.thread) advSt(PAGE_CHAT.slice(4)).tid = cp.dataset.thread; else if (PAGE_CHAT.startsWith("adv:")) advSt(PAGE_CHAT.slice(4)).tid = null; openDrawer(PAGE_CHAT); }
+else try { const h = decodeURIComponent(location.hash.slice(1)), saved = sessionStorage.getItem("nb-drawer");
   const av = /^adv:([a-z]+)(?::([a-z0-9]+))?$/.exec(h); if (av && isAdvisor(av[1]) && av[2]) advSt(av[1]).tid = av[2];
-  const d = av && isAdvisor(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isAdvisor(saved.slice(4)) ? null : saved); if (d) openDrawer(d); } catch (e) {}
+  const d = av && isAdvisor(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news", "needs"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isAdvisor(saved.slice(4)) ? null : saved);
+  const qz = new URLSearchParams(location.search).get("size");   // ?size=narrow|half|full with a drawer in the address: the size it opens at (the Painter's pictures of the drawers use it)
+  if (d && SIZES.includes(qz)) { const z = objGet("nb-size"); z[sizeKey(d)] = qz; objPut("nb-size", z); }
+  if (d) openDrawer(d); } catch (e) {}
+if (new URLSearchParams(location.search).has("shot")) addEventListener("load", () => setTimeout(() => { document.body.dataset.shotH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight); }, 300));   // the height of the page, for the Painter's picture
 load(false);
 document.addEventListener("click", e => { const f = e.target.closest(".face[data-say]"); if (!f || !S) return; const w = inbox().concat(S.agents || []).find(a => sayKey(a) === f.dataset.say); if (w) { SAYING = null; say(w); } });
 // ---- the character pages (/cast and /cast/<id>): what each is doing now, verdicts, lessons, instruction, settings, summon
@@ -455,7 +517,7 @@ if (CP) {
 // ---- an experiment page: the button with which the owner approves its bars and setup
 if ($("exp-approve")) $("exp-approve").addEventListener("click", async e => {
   const b = e.currentTarget, m = b.parentNode.querySelector(".form-msg"); b.disabled = true;
-  try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, setup_hash: b.dataset.setup})})).json();
+  try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, setup_hash: b.dataset.setup, token: b.dataset.token})})).json();
     if (d.error) { m.textContent = d.error; m.classList.add("bad"); b.disabled = false; } else location.reload();
   } catch (err) { m.textContent = "The Lab's server did not answer."; m.classList.add("bad"); b.disabled = false; }
 });
@@ -492,3 +554,89 @@ if ($("cm-form") || $("cm-push")) {
   });
   const bl = $("cm-builder"); if (bl && /waiting|running/.test(bl.dataset.state)) { const poll = async () => { try { const r = await (await fetch("/api/commit/builder")).json(); const n = document.createElement("div"); n.innerHTML = r.html; const nb = n.firstElementChild; if (nb) { $("cm-builder").replaceWith(nb); if (/waiting|running/.test(nb.dataset.state)) setTimeout(poll, 8000); } } catch (e) { setTimeout(poll, 15000); } }; setTimeout(poll, 8000); }
 }
+// ---- the left panel: a filter, folds remembered in this browser, the marks of what you have not seen, the strip
+const SIDE = $("side");
+let FILTER_WAS = null;
+function seenBase() { try { let b = +localStorage.getItem("nb-seen-base"); if (!b) { b = Math.floor(Date.now() / 1000); localStorage.setItem("nb-seen-base", b); } return b; } catch (e) { return 0; } }
+function navMarks() {
+  if (!SIDE) return;
+  const seen = objGet("nb-seen"), base = seenBase();
+  SIDE.querySelectorAll("a[data-ch]").forEach(a => {
+    const u = a.querySelector(".u"); if (!u) return;
+    const s = seen[a.getAttribute("href")] || base, p = +(a.dataset.pb || 0) > s, n = +a.dataset.ch > s;
+    u.hidden = !(p || n); u.classList.toggle("p", p);
+    u.title = p ? "A reviewer ruled flag or return since you last opened this page" : n ? "Changed since you last opened it: a review ruled, a correction was added, or it was scored" : "";
+  });
+  SIDE.querySelectorAll("details.lg").forEach(d => {   // a folded group shows the strongest mark of what it holds
+    const u = d.querySelector(":scope > summary .u"); if (!u) return;
+    const inner = [...d.querySelectorAll(":scope > .lb .u")].filter(x => !x.hidden), p = inner.some(x => x.classList.contains("p"));
+    u.hidden = d.open || !inner.length; u.classList.toggle("p", p); u.title = inner.length ? `${inner.length} page${inner.length > 1 ? "s" : ""} changed since you last opened ${inner.length > 1 ? "them" : "it"}` + (p ? ", a reviewer ruled flag or return" : "") : "";
+  });
+  const rv = SIDE.querySelector('[data-unseen="reviews"]');
+  if (rv) { const n = [...SIDE.querySelectorAll('details[data-k="sec:reviews"] a[data-ch]')].filter(a => +a.dataset.ch > (seen[a.getAttribute("href")] || base)).length; rv.textContent = n ? n + " new" : ""; }
+}
+if (SIDE) {
+  // opening a page marks it seen, with the time of its last change as the server gave it
+  const mine = SIDE.querySelector(`a[data-ch][href="${CSS.escape(decodeURIComponent(location.pathname))}"]`);
+  if (mine) { seenBase(); const sn = objGet("nb-seen"); sn[mine.getAttribute("href")] = Math.max(+mine.dataset.ch, +(mine.dataset.pb || 0), sn[mine.getAttribute("href")] || 0); objPut("nb-seen", sn); }
+  navMarks();
+  SIDE.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details[data-k]")) return; if (d.dataset.prog) { delete d.dataset.prog; return; } const f = objGet("nb-fold"); f[d.dataset.k] = d.open; objPut("nb-fold", f); navMarks(); }, true);
+  const cur = SIDE.querySelector(".r.on"); if (cur) cur.scrollIntoView({block: "nearest"});
+  const q = $("nav-q"); if (q) q.addEventListener("input", () => navFilter(q.value));
+  SIDE.addEventListener("click", e => { const b = e.target.closest("[data-strip]"); if (!b) return; peekSide(true); const t = $(b.dataset.strip); if (b.dataset.strip === "nav-q") t.focus(); else if (t) t.scrollIntoView({block: "start"}); });
+  document.addEventListener("click", e => { if (!e.target.closest("#side")) peekSide(false); });
+  const hook = new URLSearchParams(location.search).get("filter"); if (hook && q) { q.value = hook; navFilter(hook); }   // ?filter=<text>: the filter as typed (also a test hook)
+}
+function peekSide(on) { if (SIDE) SIDE.classList.toggle("peek", !!on && (document.body.classList.contains("side-strip") || matchMedia("(max-width: 760px)").matches)); }
+function navFilter(text) {
+  const q = text.trim().toLowerCase(), full = SIDE.querySelector(".side-full"), dets = [...full.querySelectorAll("details")];
+  if (q && !FILTER_WAS) FILTER_WAS = new Map(dets.map(d => [d, d.open]));
+  SIDE.classList.toggle("filtering", !!q);
+  full.querySelectorAll("[data-hide]").forEach(x => x.removeAttribute("data-hide"));
+  if (!q) { if (FILTER_WAS) { FILTER_WAS.forEach((o, d) => { if (d.open !== o) { d.dataset.prog = 1; d.open = o; } }); FILTER_WAS = null; } return; }
+  dets.forEach(d => { if (!d.open) { d.dataset.prog = 1; d.open = true; } });
+  const hit = el => (el.dataset.t || el.textContent).toLowerCase().includes(q);
+  full.querySelectorAll(".r").forEach(r => { if (!hit(r)) r.setAttribute("data-hide", ""); });
+  [...full.querySelectorAll("details.lg")].reverse().forEach(d => {   // inner groups first
+    const t = d.querySelector(":scope > summary .t"), any = d.querySelector(":scope > .lb > .r:not([data-hide]), :scope > .lb > details:not([data-hide])");
+    if (t && hit(t)) d.querySelectorAll(":scope > .lb > .r").forEach(r => r.removeAttribute("data-hide")); else if (!any) d.setAttribute("data-hide", "");
+  });
+  full.querySelectorAll(".ng").forEach(g => { if (!g.querySelector(".r:not([data-hide]), details:not([data-hide]) > summary")) g.setAttribute("data-hide", ""); else if (!g.querySelector(":scope > .r:not([data-hide]), :scope > details:not([data-hide])")) g.setAttribute("data-hide", ""); });
+  full.querySelectorAll(".nav-none").forEach(x => x.setAttribute("data-hide", ""));
+}
+// ---- the page of a line of inquiry: what the owner decides
+const LP = document.querySelector("[data-line]");
+if (LP) {
+  const post = async (act, body) => { try { return await (await fetch(`/api/line/${LP.dataset.line}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } };
+  const tell = (el, d) => { const m = (el.closest(".line-ask, form, td, .cform-f") || LP).querySelector(".form-msg"); if (d.error) { if (m) { m.textContent = d.error; m.classList.add("bad"); } else alert(d.error); return false; } return true; };
+  LP.addEventListener("click", async e => {
+    const b = e.target.closest("button.la"); if (!b) return; b.disabled = true;
+    const d = await post(b.dataset.act, b.dataset.page ? {page: b.dataset.page} : {});
+    if (tell(b, d)) location.href = b.dataset.act === "decline" ? "/" : location.pathname; else b.disabled = false;
+  });
+  LP.addEventListener("submit", async e => { if (!e.target.matches(".line-mv")) return; e.preventDefault(); const f = e.target, d = await post("move", {page: f.elements.page.value, to: f.elements.to.value, also: f.elements.also.checked}); if (tell(f, d)) location.reload(); });
+  LP.addEventListener("submit", async e => { if (!e.target.matches(".line-ren")) return; e.preventDefault(); const f = e.target, d = await post("rename", {title: f.elements.title.value, question: f.elements.question.value}); if (tell(f, d)) location.reload(); });
+}
+// ---- the open items: ask the Chatelaine to look now; on the page of old items, the owner's three choices
+async function oiPost(body) { try { return await (await fetch("/api/open-items", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } }
+if ($("oi-look")) $("oi-look").addEventListener("click", async e => { const b = e.currentTarget, m = b.parentNode.querySelector(".form-msg"); b.disabled = true; const d = await oiPost({act: "look"}); m.textContent = d.error || d.note || ""; m.classList.toggle("bad", !!d.error); if (d.error) b.disabled = false; });
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-oi-act]"); if (!b) return; const box = b.closest("[data-oi]"), m = box.querySelector(".form-msg"), act = b.dataset.oiAct;
+  const until = act === "keep" ? box.querySelector("input[type=date]").value : null;
+  box.querySelectorAll("button").forEach(x => { x.disabled = true; });
+  const d = await oiPost({act, id: box.dataset.oi, until});
+  if (d.error) { m.textContent = d.error; m.classList.add("bad"); box.querySelectorAll("button").forEach(x => { x.disabled = false; }); return; }
+  box.outerHTML = `<p class="oi-done"><span class="pill good">chosen</span> ${act === "now" ? "Sent to the Archmage as a request." : act === "drop" ? "Dropped." : "Kept until " + esc(until) + "."}</p>`;
+});
+
+// ---- the page of a check (/text/<id>, /look/<id>): the owner's buttons. "not a problem" asks for one line of why, which becomes a line of the figure guide.
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".chk-act"); if (!b || !window.NB_CHECK) return; e.preventDefault();
+  const C = window.NB_CHECK, act = b.dataset.act, body = {k: b.dataset.k ? +b.dataset.k : undefined}, msg = $("chk-msg");
+  if (act === "notproblem") { const i = b.parentNode.querySelector(".look-why"), why = i ? i.value.trim() : "";
+    if (!why) { if (i) i.focus(); if (msg) { msg.textContent = "Say in one line why it is not a problem; the line is added to the figure guide and to the Painter's lessons."; msg.className = "form-msg small warn"; } return; } body.why = why; }
+  b.disabled = true;
+  try { const d = await (await fetch(`/api/check/${C.kind}/${C.id}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+    if (d.error) { b.disabled = false; if (msg) { msg.textContent = d.error; msg.className = "form-msg small bad"; } } else location.reload(); }
+  catch (x) { b.disabled = false; if (msg) msg.textContent = "The Lab's server did not answer."; }
+});

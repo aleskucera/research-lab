@@ -6,7 +6,7 @@
     lab update <project root> [--dir lab] [--take <file> ...]
                                    refresh the agent definitions and the block in CLAUDE.md, and list the files
                                    of the template that changed since the project took them
-    lab serve <Lab folder> [--port N]    the web app, on this computer only
+    lab serve <Lab folder> [--port N] [--dev]    the web app, on this computer only (--dev: the app's files are read at each request)
     lab check <Lab folder>               render every page, report broken links and missing pictures
     lab doctor [<Lab folder>]            which optional tools are present, and whether each machine answers
     lab portraits <Lab folder> <folder of pictures> [--quality 80]
@@ -232,6 +232,8 @@ def use_lab(arg):
 def cmd_serve(a):
     lab = use_lab(a.lab)
     pointer(lab)
+    if a.dev:   # the app's script and style sheet are read from disk at every request, and hooks run app/guard.py itself
+        os.environ["LAB_DEV"] = "1"
     import server
     try:
         server.serve(a.port)
@@ -344,6 +346,7 @@ if __name__ == "__main__":
         p = sub.add_parser(name, help=text); p.set_defaults(fn=fn)
         p.add_argument("lab", nargs="?", help="the Lab folder of the project (or set LAB_DIR)")
     sub.choices["serve"].add_argument("--port", type=int, default=None, help="instead of the port in lab.json")
+    sub.choices["serve"].add_argument("--dev", action="store_true", help="for work on the app: serve app.js and app.css as they are on disk at each request (by default they are read once, at the start)")
     p = sub.add_parser("portraits", help="make portraits in four sizes from a folder of square pictures"); p.set_defaults(fn=cmd_portraits)
     p.add_argument("lab", nargs="?"); p.add_argument("folder", nargs="?")
     p.add_argument("--app", action="store_true", help="write the pictures that come with the app, not those of one project")

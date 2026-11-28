@@ -3,5 +3,6 @@
  "port": 8000,
  "machines": [],
  "private_words": [],
- "watch": []
+ "watch": [],
+ "screen_width": 1500
 }

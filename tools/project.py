@@ -12,7 +12,12 @@ project is read from that folder; the app's own folder holds no project data.
               web search of an advisor), watch (files outside the Lab whose change starts a character by a rule), and for
               the commit page commit_large_file_mb (files above it are marked; 1), builder_evening (when the Builder looks
               at the code changed on a day without a proposal; "18:00") and report_dir (the folder of the report, from
-              the top; by default docs/report, report or paper when one exists)
+              the top; by default docs/report, report or paper when one exists), and colors (the color scheme of the app:
+              "current" (Current neutral, the default), "slate" (Night slate), "oak" (Lamp and oak) or "desk" (Lit desk)), and
+              chatelaine_morning and chatelaine_evening (when the Chatelaine looks at the open items and when the daily
+              log is written; "07:00" and "19:00"), and screen_width (the width in pixels of the owner's screen, at which the
+              Painter's pictures of pages are taken; 1500). In watch, "who" names characters by id or by name
+              ("scribe", "arithmancer", "duelist", "painter", "librarian"); tools/cast.py resolve() turns names into ids.
 """
 import json
 import os
@@ -24,6 +29,7 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*")   # a machine name, an ssh alias, a partition: never starts with a dash
 KINDS = ("box", "slurm")
 POLL_S = 90
+SCHEMES = {"current": "Current neutral", "slate": "Night slate", "oak": "Lamp and oak", "desk": "Lit desk"}   # app/assets/app.css holds their colors
 
 
 def _lab():
@@ -59,7 +65,8 @@ def check_config(raw):
     """(config, problems). The config always has every field; a machine with a problem is left out and named."""
     problems = []
     if not isinstance(raw, dict):
-        return dict(project="", port=8000, machines=[], private_words=[], watch=[], commit_large_file_mb=1, builder_evening="18:00", report_dir=None), ["lab.json must hold one object"]
+        return dict(project="", port=8000, machines=[], private_words=[], watch=[], commit_large_file_mb=1, builder_evening="18:00", report_dir=None, colors="current",
+                    chatelaine_morning="07:00", chatelaine_evening="19:00", screen_width=1500), ["lab.json must hold one object"]
     port = raw.get("port", 8000)
     if not isinstance(port, int) or not 1024 <= port <= 65535:
         problems.append(f"port {port!r} is not a number from 1024 to 65535; 8000 is used"); port = 8000
@@ -97,11 +104,26 @@ def check_config(raw):
     eve = raw.get("builder_evening", "18:00")
     if not isinstance(eve, str) or not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", eve):
         problems.append(f"builder_evening {eve!r} is not a time of day such as \"18:00\"; 18:00 is used"); eve = "18:00"
+    hours = {}
+    for k, default in (("chatelaine_morning", "07:00"), ("chatelaine_evening", "19:00")):
+        v = raw.get(k, default)
+        if not isinstance(v, str) or not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", v):
+            problems.append(f"{k} {v!r} is not a time of day such as \"{default}\"; {default} is used"); v = default
+        hours[k] = v
     rep = raw.get("report_dir")
     if rep is not None and (not isinstance(rep, str) or os.path.isabs(rep) or ".." in rep.split("/")):
         problems.append(f"report_dir {rep!r} must be a folder from the top of the project; it is not used"); rep = None
+    colors = raw.get("colors", "current")
+    by_name = {v.lower(): k for k, v in SCHEMES.items()}
+    if isinstance(colors, str) and (colors.lower() in SCHEMES or colors.lower() in by_name):
+        colors = colors.lower() if colors.lower() in SCHEMES else by_name[colors.lower()]
+    else:
+        problems.append(f"colors {colors!r} is not one of " + ", ".join(f'"{k}" ({v})' for k, v in SCHEMES.items()) + "; \"current\" is used"); colors = "current"
+    width = raw.get("screen_width", 1500)
+    if isinstance(width, bool) or not isinstance(width, int) or not 600 <= width <= 4000:
+        problems.append(f"screen_width {width!r} is not a whole number of pixels from 600 to 4000; 1500 is used"); width = 1500
     return dict(project=str(raw.get("project") or "")[:80], port=port, machines=machines, private_words=[w.strip() for w in words if w.strip()], watch=watch,
-                commit_large_file_mb=big, builder_evening=eve, report_dir=rep), problems
+                commit_large_file_mb=big, builder_evening=eve, report_dir=rep, colors=colors, screen_width=width, **hours), problems
 
 
 def config():
