@@ -434,8 +434,9 @@ MARK = {
     "closed": '<rect x="1.2" y="2" width="9.6" height="2.6" rx=".6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 4.6v5.6h7.6V4.6M4.6 6.8h2.8" fill="none" stroke="currentColor" stroke-width="1.2"/>',
     "ref": '<path d="M1.2 2.4h3.4c.7 0 1.1.3 1.4.8.3-.5.7-.8 1.4-.8h3.4v7.6H7.2c-.6 0-1 .2-1.2.6-.2-.4-.6-.6-1.2-.6H1.2z" fill="none" stroke="currentColor" stroke-width="1.2"/>',
     # the four research tabs of the panel and the gear of the Lab's own pages
-    "qbub": '<path d="M6 .9c2.9 0 5.1 1.9 5.1 4.4S8.9 9.7 6 9.7c-.5 0-1-.1-1.5-.2L1.9 11l.6-2.4C1.5 7.8.9 6.6.9 5.3.9 2.8 3.1.9 6 .9z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>'
-            '<path d="M4.7 4.1c.1-.7.6-1.1 1.3-1.1.8 0 1.3.5 1.3 1.1 0 .9-1.3 1-1.3 1.9" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="6" cy="7.3" r=".62" fill="currentColor"/>',
+    # an investigation: a path forks, one lead is crossed off, the other reaches its answer (the dot); it opens downward, clear of the badge
+    "inv": '<path d="M6 1V4.6L8.3 6.9M6 4.6 4.3 6.3" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>'
+           '<path d="M1.6 8l2.2 2.2M3.8 8l-2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/><circle cx="9.2" cy="9.1" r="1.8" fill="currentColor"/>',
     "flask": '<path d="M4.4 1h3.2M4.9 1v3.3L1.6 10c-.3.5 0 1 .6 1h7.6c.6 0 .9-.5.6-1L7.1 4.3V1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>'
              '<path d="M2.9 7.8h6.2l1.3 2.3c.1.3 0 .5-.4.5H2c-.4 0-.5-.2-.4-.5z" fill="currentColor" opacity=".55"/>',
     "bulb": '<path d="M6 .9a3.6 3.6 0 0 0-2.2 6.5c.4.3.6.7.6 1.1v.4h3.2v-.4c0-.4.2-.8.6-1.1A3.6 3.6 0 0 0 6 .9z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>'
@@ -641,7 +642,7 @@ def research_tabs(X, L, hue, cur, cur_name):
     An experiment row here repeats one of the Questions tab (class dup): the filter shows it there, not here."""
     def qsq(qid):
         x = L.get(qid)
-        return f'<i class="qsq" style="--qh: var(--q{hue[qid]})" title="Question: {E(x["title"])}"></i>' if x else ""
+        return f'<i class="qsq" style="--qh: var(--q{hue[qid]})" title="Investigation: {E(x["title"])}"></i>' if x else ""
     out = []
     # Experiments: by day, newest first; a day's diary linked from its header
     by_day = {}
@@ -658,7 +659,7 @@ def research_tabs(X, L, hue, cur, cur_name):
         for n, depth in with_repeats(names, X):
             e = X[n]
             q = placed(e)[0]
-            rows.append(nav_row(e, cur, "dup" + (" sub" if depth else ""), qsq(q), tip=f' · question: {L[q]["title"]}' if q in L else " · not in a question yet"))
+            rows.append(nav_row(e, cur, "dup" + (" sub" if depth else ""), qsq(q), tip=f' · investigation: {L[q]["title"]}' if q in L else " · not in an investigation yet"))
         label = day_words(d) if d else "Undated"
         di = diaries.get(d)
         dl = (f'<a class="dy{" on" if di == cur else ""}" href="{E(di)}" title="The diary of {E(label)}" aria-label="The diary of {E(label)}">diary</a>') if di else ""
@@ -676,7 +677,7 @@ def research_tabs(X, L, hue, cur, cur_name):
     rows = []
     for u, t in section_pages("findings"):
         qs = of.get(u, [])
-        tip = (" · question: " + "; ".join(L[q]["title"] for q in qs)) if qs else ""
+        tip = (" · investigation: " + "; ".join(L[q]["title"] for q in qs)) if qs else ""
         sub = (E(L[qs[0]]["title"]) + (f" +{len(qs) - 1}" if len(qs) > 1 else "")) if qs else ""
         rows.append(f'<a class="r fdr{" on" if u == cur else ""}{" two" if qs else ""}" href="{E(u)}" title="{E(t)}{E(tip)}" data-t="{E(t.lower())} {E(sub.lower())}" data-ch="{_mt(os.path.join(PAGES, u.lstrip("/"))):.0f}">'
                     f'{mark("belief")}<span class="t">{E(t)}</span><span class="x">{"".join(qsq(q) for q in qs)}<i class="u" hidden></i></span>'
@@ -720,62 +721,42 @@ def nav_html(cur):
     live = [e for e in X.values() if e["state"] in ("approval", "ready", "running") or (e["state"] == "scored" and e["scored_today"])]
     live = sorted(live, key=lambda e: (rank[e["state"]], -(e["launched"] or e["changed"])))[:5]
     if live:
-        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in a question yet")) for e in live)
+        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in an investigation yet")) for e in live)
         o.append(f'<section class="ng" id="nav-now" data-sec="now"><div class="gh">{mark("now")}<span>Now</span></div>{rows}</section>')
 
-    def group(x, cls=""):
-        mine, sec = main_of.get(x["id"], []), also_of.get(x["id"], [])
-        names = mine + [n for n in sec if n not in mine]
-        rows = []
-        if x.get("findings"):
-            ft = title_of(os.path.join(PAGES, x["findings"]))
-            rows.append(f'<a class="r fd{" on" if "/" + x["findings"] == cur else ""}" href="/{E(x["findings"])}" title="What we currently believe: {E(ft)}{(" (" + E(x["findings_note"]) + ")") if x.get("findings_note") else ""}" '
-                        f'data-t="what we believe {E(ft.lower())}">{mark("belief")}<span class="t">What we believe</span><span class="x"></span></a>')
-        else:
-            rows.append(f'<a class="r fd none" href="/line/{E(x["id"])}" title="No findings page holds this question\'s answer yet" data-t="what we believe">{mark("belief")}<span class="t">What we believe: not written yet</span><span class="x"></span></a>')
-        for n, depth in with_repeats(names, X):
-            e = X[n]
-            tags = ('<em class="tg">second</em>' if n in sec and n not in mine else "") + ('<em class="tg dash">proposed</em>' if x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and n not in mine and not e["also"])) else "")
-            rows.append(nav_row(e, cur, ("sub " if depth else "") + ("also" if n in sec and n not in mine else ""), tags))
-        busy = sum(X[n]["state"] in ("running", "approval", "ready") for n in mine)
-        cnt = (('<em class="tg dash" title="The Archmage suggests closing this question">close?</em>' if x.get("close_proposal") else "")
-               + (mark("running", "calm") if busy else "") + '<i class="u" hidden></i>' + f'<span class="cnt">{len(mine)}</span>')
+    # The Investigations tab: one entry per investigation and nothing that unfolds. An entry is its square, its full
+    # name (up to two lines) and one small line: the status word, the number of experiments, and what waits for the
+    # owner on it. A click opens the investigation's page, where its map leads to the experiments. No group headings:
+    # each entry carries its status; the order is those with something waiting first, then open, suggested, closed.
+    def entry(x):
+        names = main_of.get(x["id"], []) + [n for n in also_of.get(x["id"], []) if n not in main_of.get(x["id"], [])]
+        st = inv_status_word(x)
+        wait = inv_wait_n(x, names, X)
+        n = len(names)
+        bits = [f'<em class="iv-st {INV_STATUS_CLS.get(st, "open")}">{E(st)}</em>', f'{n} experiment{"s" if n != 1 else ""}']
+        wait_h = f'<span class="iv-w">{wait} thing{"s wait" if wait != 1 else " waits"} for you</span>' if wait else ""
         here = x["id"] in cur_lines
-        tip = E(("Closed " + eu_text(x["closed"]) + ". " if x["state"] == "closed" and x.get("closed") else "") + x["title"] + ": " + x.get("question", ""))
-        return (f'<details class="lg{" " + cls if cls else ""}" data-k="line:{E(x["id"])}" data-q="{hue[x["id"]]}" style="--qh: var(--q{hue[x["id"]]})"{" data-cur open" if here else ""}><summary class="lh" title="{tip}">{mark("chev", "fold")}'
-                f'<a class="t" href="/line/{E(x["id"])}" data-t="{E(x["title"].lower())}">{E(x["title"])}</a><span class="x">{cnt}</span></summary><div class="lb">{"".join(rows)}</div></details>')
+        cls = " proposed" if x["state"] == "proposed" else " closed" if x["state"] == "closed" else ""
+        tip = ("Closed " + eu_text(x["closed"]) + ". " if x["state"] == "closed" and x.get("closed") else "") + x["title"] + ": " + main_question(x)
+        cur_attr = ' aria-current="page"' if cur == f'/line/{x["id"]}' else ""
+        return wait, (f'<a class="r iv{" on" if here else ""}{cls}" href="/line/{E(x["id"])}" data-q="{hue[x["id"]]}" style="--qh: var(--q{hue[x["id"]]})" title="{E(tip)}" '
+                      f'data-t="{E(x["title"].lower())}"{cur_attr}><span class="sq" aria-hidden="true"></span><span class="t">{E(x["title"])}</span>'
+                      f'<span class="d">{" · ".join(bits)}{wait_h}</span></a>')
     opens = [x for x in d["lines"] if x["state"] == "open"]
     props = [x for x in d["lines"] if x["state"] == "proposed"]
-    closed = [x for x in d["lines"] if x["state"] == "closed"]
+    st_rank = {"open": 1, "proposed": 2, "closed": 3}
+    ents = sorted(((entry(x), st_rank.get(x["state"], 3), i) for i, x in enumerate(d["lines"])), key=lambda t: (0 if t[0][0] else t[1], t[2]))
+    rows = "".join(h for (_, h), _, _ in ents) or '<p class="nav-none">None yet.</p>'
     free = [n for n, e in X.items() if placed(e)[0] not in L]
-    # The Questions tab: one card (the sections of data-sec="questions" are joined) holding four groups, each under a
-    # quiet header: Open, Suggested, Not in a question yet (when any), Closed (folded). While a search is typed, the
-    # first section left shows the card's name (.pv-qh) and each its group's header.
-    qh = f'<div class="gh pv-qh">{mark("lines")}<span>Questions</span></div>'
-
-    def ghead(label, n, extra="", fold=False, dim=False):
-        inner = (mark("chev", "fold") if fold else "") + f'<span class="t">{label}</span>{extra}<span class="qg-n">{n}</span>'
-        return f'<summary class="qg-h">{inner}<i class="u" hidden></i></summary>' if fold else f'<div class="qg-h{" dim" if dim else ""}">{inner}</div>'
-    none = ('<p class="nav-none">None yet. Confirm a suggested question to open it.</p>' if props else '<p class="nav-none">None yet.</p>')
-    o.append(f'<section class="ng" id="nav-lines" data-sec="questions"><div class="gh">{mark("lines")}<span>Questions</span><i>{len(opens) + len(props)}</i></div>'
-             + ghead("Open", len(opens)) + ("".join(group(x) for x in opens) if opens else none) + "</section>")
-    if props:
-        o.append(f'<section class="ng" id="nav-prop" data-sec="questions">{qh}' + ghead("Suggested", len(props), '<em class="tg dash">to confirm</em>')
-                 + "".join(group(x, "proposed") for x in props) + "</section>")
-    if free:
-        here = cur_name in free
-        rows = "".join(nav_row(X[n], cur, "sub" if depth else "") for n, depth in with_repeats(free, X))
-        o.append(f'<section class="ng" id="nav-free" data-sec="questions">{qh}<details class="lg qg" data-k="noline"{" data-cur open" if here else ""}>'
-                 + ghead("Not in a question yet", len(free), fold=True) + f'<div class="lb qg-b">{rows}</div></details></section>')
-    here = any(x["id"] in cur_lines for x in closed)
-    o.append(f'<section class="ng" id="nav-closed" data-sec="questions">{qh}'
-             + (f'<details class="lg qg" data-k="closed"{" data-cur open" if here else ""}>' + ghead("Closed", len(closed), fold=True)
-                + f'<div class="lb qg-b">{"".join(group(x, "closed") for x in closed)}</div></details>' if closed else ghead("Closed", 0, dim=True)) + "</section>")
+    if free:   # the pages under no investigation: one row that leads to their list
+        rows += (f'<a class="r ivfree{" on" if cur_name in free else ""}" href="/line/#not-in-one" title="Experiments that belong to no investigation yet: their list" data-t="not in an investigation yet">'
+                 f'{mark("doc")}<span class="t">Not in an investigation yet</span><span class="x"><span class="cnt">{len(free)}</span></span></a>')
+    o.append(f'<section class="ng" id="nav-lines" data-sec="questions"><div class="gh">{mark("inv")}<span><a href="/line/">Investigations</a></span><i>{len(d["lines"])}</i></div>{rows}</section>')
     # the tabs Experiments, Findings and Library; the Lab's own pages are behind the link to /settings at the bottom
     o.extend(research_tabs(X, L, hue, cur, cur_name))
     # (key, icon, tooltip, badge, section): the badge is the number of suggested questions
     tabs = ([("now", "now", "Now", len(live), "nav-now")] if live else []) + [
-        ("questions", "qbub", f"Questions ({len(props)} to confirm)" if props else "Questions", len(props), "nav-lines"),
+        ("questions", "inv", f"Investigations ({len(props)} to confirm)" if props else "Investigations", len(props), "nav-lines"),
         ("experiments", "flask", "Experiments, by day", 0, "nav-exps"), ("findings", "bulb", "Findings", 0, "nav-finds"), ("library", "book", "Library", 0, "nav-lib")]
     # the folded panel (a wide drawer, a narrow screen): the search, the tabs and the settings as icons
     tog = lambda: f'<button type="button" class="side-tog" data-side-tog title="Hide the panel ([)" aria-label="Hide the panel" aria-expanded="true" aria-controls="side">{mark("pane-l")}</button>'  # noqa: E731
@@ -1048,13 +1029,13 @@ def dashboard():
     problems = "".join(f"<li>{html.escape(p)}</li>" for p in project.config()["problems"])
     pl, pp, pc = lines.pending()   # a quiet item: what the Archmage proposed about lines of inquiry
     links = lambda xs: ", ".join(f'<a href="/line/{E(x["id"])}">{E(x["title"])}</a>' for x in xs)  # noqa: E731
-    quiet = [f"{len(pl)} new question{'s' if len(pl) != 1 else ''}: {links(pl)}"] if pl else []
+    quiet = [f"{len(pl)} new investigation{'s' if len(pl) != 1 else ''}: {links(pl)}"] if pl else []
     if pp:
         d = lines.load()
-        quiet.append(f"{len(pp)} page{'s' if len(pp) != 1 else ''} for open questions, on the pages of " + links({x["id"]: x for n in pp for k in ("line", "also") for x in [lines.find(d, d["proposed"][n].get(k))] if x and x["state"] == "open"}.values()))
+        quiet.append(f"{len(pp)} page{'s' if len(pp) != 1 else ''} for open investigations, on the pages of " + links({x["id"]: x for n in pp for k in ("line", "also") for x in [lines.find(d, d["proposed"][n].get(k))] if x and x["state"] == "open"}.values()))
     if pc:
         quiet.append(f"closing {links(pc)}")
-    quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage suggests ' + "; ".join(quiet) + ". Confirm or decline on each question's page.</p>" if quiet else ""
+    quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage suggests ' + "; ".join(quiet) + ". Confirm or decline on each investigation's page.</p>" if quiet else ""
     bd = chat.briefings()
     brief_h = f'<p class="brief-link">{mark("doc")} <a href="/briefing">The briefing of {E(eu_date(bd[0]))}</a></p>' if bd else ""
     body = f"""<h1>{html.escape(project.config()["project"] or "Research Lab")}</h1>{f'<div class="admonition warning"><p class="admonition-title">lab.json</p><ul>{problems}</ul></div>' if problems else ""}
@@ -1263,7 +1244,7 @@ def herald_view():
         e = X.get(name) if name else None
         if e and (e.get("line") or e.get("pline")) in L:
             lid = e.get("line") or e.get("pline")
-            g, gk = "Question: " + L[lid], "line:" + lid
+            g, gk = "Investigation: " + L[lid], "line:" + lid
         elif e:
             g, gk = "Experiment: " + e["title"], "exp:" + name
         elif d.get("source") in (None, "herald", "news"):
@@ -3492,29 +3473,49 @@ def first_sentence_md(path):
     return ""
 
 
-def xt_line_meta(name):
-    """The question(s) the page belongs to, as square and name, for the meta line."""
-    e = exp_index().get(name)
+def xt_path(name):
+    """The line above the title of an experiment page: where it belongs, read as a path. The investigation's square
+    and name; when the experiment sits on the investigation's map, the round (or lane), linked to that place on the
+    investigation's page, and the chip's label (the first chip by map order); at the right end the previous and the
+    next experiment in map order. A page under no investigation says so, with a link to the list of such pages."""
+    X = exp_index()
+    e = X.get(name)
     if not e:
         return ""
     d = lines.load()
     L, hue = {x["id"]: x for x in d["lines"]}, q_hue(d)
+    main, also, prop = placed(e)
+    open_ = '<nav class="xt-path" aria-label="Where this experiment belongs">'
+    if main not in L:
+        if e["line_row"]:
+            return open_ + f'<span class="xp-inv">{E(e["line_row"])}</span> <span class="xt-tag warn">no investigation of this name</span></nav>'
+        return open_ + '<a class="xp-none" href="/line/#not-in-one">Not in an investigation yet</a></nav>'
+    x = L[main]
+    sep = '<span class="xp-sep" aria-hidden="true">›</span>'
+    tag = ("suggested" if x["state"] == "proposed" else "closed" if x["state"] == "closed" else "not yet confirmed" if prop else "")
+    o = [f'<span class="xp-step"><a class="qlink xp-inv" href="/line/{E(main)}" style="--qh: var(--q{hue[main]})" title="The investigation this experiment belongs to">{E(x["title"])}</a>'
+         + (f' <span class="xt-tag">{tag}</span>' if tag else "") + "</span>"]
+    places = [(n, p) for n, p in inv_map_places(main) if n in X]
+    idx = {n: i for i, (n, _) in enumerate(places)}
+    if name in idx:
+        p = places[idx[name]][1]
+        o.append(f'<span class="xp-step">{sep}<a href="/line/{E(main)}#{E(p["anchor"])}" title="This place on the investigation\'s map">{E(p["step"])}</a></span>')
+        o.append(f'<span class="xp-step">{sep}<span class="xp-chip">{E(p["chip"])}</span></span>')
+    if also in L and also != main:
+        o.append(f'<span class="xp-step xp-also">also <a class="qlink" href="/line/{E(also)}" style="--qh: var(--q{hue[also]})">{E(L[also]["title"])}</a></span>')
+    if name in idx and len(places) > 1:
+        i = idx[name]
 
-    def link(lid, lead=""):
-        x = L[lid]
-        tag = ' <span class="xt-tag">suggested</span>' if x["state"] == "proposed" else ' <span class="xt-tag">closed</span>' if x["state"] == "closed" else ""
-        return f'{lead}<a class="qlink" href="/line/{E(lid)}" style="--qh: var(--q{hue[lid]})" title="The question this page belongs to">{E(x["title"])}</a>{tag}'
-    parts = []
-    if e["line"] in L:
-        parts.append(link(e["line"]))
-    elif e["line_row"]:
-        parts.append(f'{E(e["line_row"])} <span class="xt-tag warn">no question of this name</span>')
-    if e["also"] in L:
-        parts.append(link(e["also"], "also "))
-    for k in ("pline", "palso"):
-        if e[k] in L:
-            parts.append(link(e[k], "suggested for "))
-    return " ".join(parts) if parts else '<a href="/line/" class="muted">not part of a question yet</a>'
+        def arrow(j, word, sym):
+            if not 0 <= j < len(places):
+                return f'<span class="xp-a off" aria-hidden="true">{sym}</span>'
+            n, p = places[j]
+            return f'<a class="xp-a" data-noaud href="{E(X[n]["url"])}" title="{word} on the map: {E(p["chip"])} · {E(X[n]["title"])}" aria-label="{word} on the map: {E(p["chip"])}">{sym}</a>'
+        o.append(f'<span class="xp-nav">{arrow(i - 1, "Previous", "←")}{arrow(i + 1, "Next", "→")}</span>')
+    return open_ + "".join(o) + "</nav>"
+
+
+XT_PATH = re.compile(r'<nav class="xt-path"[^>]*>.*?</nav>', re.S)
 
 
 def sr_the(name):
@@ -4129,7 +4130,7 @@ def exp_header(name):
         dur = f"expected {f_dur(rd['minutes'] * 60)}"
     else:
         dur = ""
-    bits = [x for x in (xt_line_meta(name), E(date), (f'on {E(where)}' if where else ""), E(dur)) if x]
+    bits = [x for x in (E(date), (f'on {E(where)}' if where else ""), E(dur)) if x]   # the investigation is on the line above the title (xt_path)
     meta = '<div class="xt-meta">' + "".join(f"<span>{b}</span>" for b in bits) + "</div>"
     head = (f'<section class="exp-head xt" data-exp="{E(name)}">{meta}<!--xt-prov--><div class="xt-row">{badge_h}</div>'
             + "".join(act) + flags_up + back + ask + (f'<div class="reviews">{"".join(cards_up)}</div>' if cards_up else "") + block + "</section>")
@@ -4200,6 +4201,8 @@ def exp_page(rel, body, out=None):
     head = head.replace("<!--xt-prov-->", prov)
     body = xt_question(top + h2 + rest)
     body = body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
+    path = xt_path(name)
+    body = re.sub(r"<h1\b", lambda m: path + m.group(0), body, count=1) if "<h1" in body else path + body
     if rec:
         box = f'<details class="exp-run xt-rr" id="run-record"><summary>Run record <span class="muted">· start command, launch and end, commit</span></summary>{rec}</details>'
         m = re.search(r'<h2 id="record">[^<]*</h2>', body)
@@ -4244,6 +4247,8 @@ def exp_combined(rel, srel):
         return None
     j = close_of(full, i, "section")
     fh1, head, record = full[:i], full[i:j], full[j:]
+    pm = XT_PATH.search(fh1)
+    path, fh1 = (pm.group(0), fh1[:pm.start()] + fh1[pm.end():]) if pm else ("", fh1)   # the line above the title goes above the short page's title
     sbody, stoc, stitle = render_md(srel)
     sbody = audit_links(srel, sbody)
     m = re.match(r"\s*<h1[^>]*>.*?</h1>", sbody, re.S)
@@ -4280,7 +4285,7 @@ def exp_combined(rel, srel):
         if k >= 0:   # the pill "Waiting for your approval" leads to the box
             e = close_of(head, k, "span")
             head = head[:k] + '<a class="xt-badge need" href="#approve-box">' + head[k + len('<span class="xt-badge need">'):e - len("</span>")] + "</a>" + head[e:]
-    return stitle, sh1 + head + f'<div class="xs-short words-scope">{sbody}</div>' + fold, list(stoc) + [(FULL_ID, "The exact bars and setup" if plan else "The full record")]
+    return stitle, path + sh1 + head + f'<div class="xs-short words-scope">{sbody}</div>' + fold, list(stoc) + [(FULL_ID, "The exact bars and setup" if plan else "The full record")]
 
 
 # The two shapes of a short page (guide/experiments.md, "The page"), told apart by their headings: a proposal, written at
@@ -4373,7 +4378,7 @@ def audit_links(rel, body):
             return m.group(0)
         target = href.lstrip("/") if href.startswith("/") else os.path.normpath(os.path.join(here, href)).replace(os.sep, "/")
         x = EXP_LINK.fullmatch(target)
-        if not x or x.group(1) not in marks or target.rstrip("/").removesuffix("/index.md") == here:
+        if not x or x.group(1) not in marks or target.rstrip("/").removesuffix("/index.md") == here or " data-noaud" in m.group(0).split(">", 1)[0]:   # data-noaud: a link that is a control (the arrows of xt_path)
             return m.group(0)
         return m.group(0) + AUDIT_MARK[marks[x.group(1)]]
     return A_TAG.sub(fix, body)
@@ -4443,19 +4448,19 @@ def line_note(name):
     d = lines.load()
     L = {x["id"]: x for x in d["lines"]}
     hue = q_hue(d)
-    link = lambda lid: f'<a class="qlink" href="/line/{E(lid)}" style="--qh: var(--q{hue[lid]})">{E(L[lid]["title"])}</a>' + (" " + pill_raw("mid", "suggested question") if L[lid]["state"] == "proposed" else "") + (" (closed)" if L[lid]["state"] == "closed" else "")  # noqa: E731
+    link = lambda lid: f'<a class="qlink" href="/line/{E(lid)}" style="--qh: var(--q{hue[lid]})">{E(L[lid]["title"])}</a>' + (" " + pill_raw("mid", "suggested investigation") if L[lid]["state"] == "proposed" else "") + (" (closed)" if L[lid]["state"] == "closed" else "")  # noqa: E731
     parts = []
     if e["line"] in L:
-        parts.append("Part of the question: " + link(e["line"]))
+        parts.append("Part of the investigation: " + link(e["line"]))
     elif e["line_row"]:
-        parts.append(f"Part of the question: {E(e['line_row'])} " + pill_raw("warn", "no question of this name"))
+        parts.append(f"Part of the investigation: {E(e['line_row'])} " + pill_raw("warn", "no investigation of this name"))
     if e["also"] in L:
         parts.append("also " + link(e["also"]))
     prop = [(k, e[k]) for k in ("pline", "palso") if e[k] in L]
     if prop:
-        parts.append("suggested for " + " and ".join(link(v) + (" as its second question" if k == "palso" else "") for k, v in prop) + ", not yet confirmed")
+        parts.append("suggested for " + " and ".join(link(v) + (" as its second investigation" if k == "palso" else "") for k, v in prop) + ", not yet confirmed")
     if not parts:
-        return ("", 'Not part of a question yet. <a href="/line/">The questions</a>.')
+        return ("", 'Not part of an investigation yet. <a href="/line/">The investigations</a>.')
     return ("", "; ".join(parts) + ".")
 
 
@@ -4631,7 +4636,7 @@ def library_front(body):
         meta = [E(lib_authors(n["names"]))] if n["names"] else []
         meta += [E(n["year"])] if n["year"] else []
         meta += [E(n["venue"])] if n["venue"] else []
-        chips = "".join(f'<a class="lib-q" href="/line/{E(q)}" style="--qh: var(--q{hue[q]})" title="Question: {E(L[q]["question"])}"><i></i>{E(L[q]["title"])}</a>' for q in qs.get(n["key"], []) if q in L)
+        chips = "".join(f'<a class="lib-q" href="/line/{E(q)}" style="--qh: var(--q{hue[q]})" title="Investigation: {E(main_question(L[q]))}"><i></i>{E(L[q]["title"])}</a>' for q in qs.get(n["key"], []) if q in L)
         t = th.get(n["rel"])
         talk = (f'<a class="lib-talk" href="{E(n["url"])}#discuss" title="{len(t["chat"])} message{"s" if len(t["chat"]) != 1 else ""} with the Librarian on this paper">{SVG_TALK}{len(t["chat"])}</a>') if t and t["chat"] else ""
         title = E(n["title"]) if n["parsed"] else E(n["head"])
@@ -4709,9 +4714,830 @@ def duelist_reports(names):
     return out
 
 
+# ------------------------------------------------------------------ the page of an investigation, written by hand
+# An investigation (a "line" in the code) may have a page of its own, pages/investigations/<id>.md, in a fixed form
+# (guide/investigations.md): a title (its name), "Last revised", then sections in this order. When the file exists,
+# /line/<id> shows it, with the map drawn from its fenced `map` block, and the Lab's generated record folded under it.
+INV_DIR = "investigations"
+INV_ORDER = (("main question", "Main question"), ("short status", "Short status"), ("why we", "Why we are looking into this"),
+             ("what is going on", "What is going on"), ("how it went", "How it went"), ("narrowing", "Narrowing down"),
+             ("how to close", "What is missing, and how to close it"), ("words used", "Words used on this page"))
+INV_END_HEAD = "What is missing, and how to close it"
+INV_TWO_END = ("What is missing to conclude", "What you can do now")   # the end in two sections, on the morning of 1.12.2026: shown in the new layout, the check calls them outdated
+INV_OLD_END = (("still open", "Still open", "still-open"), ("what next", "What next", "what-next"))   # the two last sections until 1.12.2026: still shown as before, the check calls them outdated
+INV_ALIAS = {"short status": ("short status", "conclusion so far")}   # the heading the short status had until 1.12.2026
+INV_MOVABLE = "how it went"   # the story in time: right after "Why …" or right before the map
+INV_STATUS = ("Partly concluded", "Concluded", "Open")   # "Partly concluded" before "Concluded": the first that matches wins
+INV_LIMITS = {"short status": 70, "why we": 120, "what is going on": 160, "how it went": 280, "still open": 100, "what next": 60}
+INV_FIGS = {"why we": 1, "what is going on": 2}   # at most this many figures in the section
+INV_TOTAL, INV_NUMBERS, INV_CAPTION = 880, 10, 25   # words between the folds (about 750), numbers in the running text, words per caption
+INV_MARKS = {"x": "dead", "+": "win", "?": "open", "~": "part", ">": "plan"}
+INV_MARK_TXT = {"win": "survived", "dead": "crossed out", "open": "not settled", "part": "helps in part", "plan": "next, or not looked at yet"}
+_INVC = {}
+
+
+def inv_rel(lid):
+    rel = f"{INV_DIR}/{lid}.md"
+    return rel if re.fullmatch(r"[a-z0-9-]+", lid or "") and os.path.isfile(os.path.join(PAGES, rel)) else None
+
+
+def inv_read(lid):
+    """The page file of an investigation, parsed (cached by its time of change), or None when there is none:
+    title, revised (ISO date or None), secs [(heading, text)], sec(key) -> text of the first heading holding key."""
+    rel = inv_rel(lid)
+    if not rel:
+        return None
+    full = os.path.join(PAGES, rel)
+    key = (rel, _mt(full))
+    if _INVC.get(lid, (None,))[0] == key:
+        return _INVC[lid][1]
+    text = read_text(full)
+    head, *rest = re.split(r"^## +", text, flags=re.M)
+    secs = []
+    for part in rest:
+        h, _, body = part.partition("\n")
+        secs.append((h.strip(), body.strip()))
+    title = next((ln[2:].strip() for ln in head.splitlines() if ln.startswith("# ")), lid)
+    rv = re.search(r"[Ll]ast revised\s+(\d{1,2})\.(\d{1,2})\.(\d{4})", head)
+    inv = dict(rel=rel, text=text, title=title, revised=f"{rv.group(3)}-{int(rv.group(2)):02d}-{int(rv.group(1)):02d}" if rv else None, secs=secs)
+    inv["sec"] = lambda k, secs=secs: next((b for h, b in secs if any(a in h.lower() for a in INV_ALIAS.get(k, (k,)))), None)
+    mq = " ".join((inv["sec"]("main question") or "").split())
+    inv["main_q"] = re.sub(r"[*_`]", "", mq)
+    _INVC[lid] = (key, inv)
+    return inv
+
+
+def main_question(x):
+    """The main question of an investigation: from its page file when it has one, else the question in lines.json."""
+    inv = inv_read(x["id"])
+    return (inv and inv["main_q"]) or x.get("question") or ""
+
+
+def inv_map_parse(src):
+    """The map block of an investigation page (form in guide/investigations.md) as a plan to draw: rounds, an optional
+    split into lanes, "not on the map" lines, and what could not be read."""
+    m = dict(rows=[], split=None, lanes=[], off=[], problems=[])
+    cur = None
+    for i, ln in enumerate(src.splitlines(), 1):
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        f = [x.strip() for x in ln.strip().split("|")]
+        r = re.match(r"(\d+)\.\s+(.*)", f[0])
+        if r and not ln[0].isspace():
+            cur = dict(n=r.group(1), ask=r.group(2), when=f[1] if len(f) > 1 else "", chips=[])
+            m["rows"].append(cur)
+            continue
+        r = re.match(r"split:\s*(.*)", f[0])
+        if r:
+            m["split"] = dict(ask=r.group(1), when=f[1] if len(f) > 1 else "")
+            continue
+        r = re.match(r"lane(?:\s+(solved|open))?:\s*(.*)", f[0])
+        if r:
+            cur = dict(kind=r.group(1) or "", name=r.group(2), chips=[])
+            m["lanes"].append(cur)
+            continue
+        r = re.match(r"off:\s*(.*)", f[0])
+        if r:
+            m["off"].append((r.group(1).strip(), f[1] if len(f) > 1 else ""))
+            continue
+        r = re.match(r"\s+([x+?~>])\s+(.*)", ln.split("|")[0])
+        if r and cur is not None:
+            note, ex = (f[1] if len(f) > 1 else ""), (f[2] if len(f) > 2 else "")
+            if len(f) == 2 and re.fullmatch(r"\s*\d{4}-\d\d-\d\d-[\w-]+(?:\s*,\s*\d{4}-\d\d-\d\d-[\w-]+)*\s*", note):
+                note, ex = "", note   # "<label> | <folders>": the note left out
+            exps = [e.strip() for e in ex.split(",") if e.strip()]
+            cur["chips"].append(dict(st=INV_MARKS[r.group(1)], label=r.group(2).strip(), note=note, exps=exps))
+            continue
+        m["problems"].append(f"map line {i} is not in the form: {ln.strip()[:60]}")
+    return m
+
+
+def inv_answer(name, X):
+    """One sentence on what an experiment found, for the panel under a chip: the first sentence of "The answer" of its
+    short page (with the next one when the first is a bare "Yes." or "Partly."); else what state it is in."""
+    e = X.get(name)
+    short = os.path.join(PAGES, "experiments", name, SHORT_FILE)
+    text = read_text(short) if os.path.isfile(short) else ""
+    m = re.search(r"^## +The answer[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if m:
+        body = re.sub(r"<figure.*?</figure>", "", m.group(1), flags=re.S)
+        s = sentences(re.sub(r"<[^>]+>", "", body))
+        if s:
+            return " ".join(s[:2]) if len(s[0].split()) <= 3 and len(s) > 1 else s[0]
+    if e and e["state"] in ("approval", "ready", "running", "ran", "notstarted", "failed"):
+        return STATE_WORDS[e["state"]].capitalize() + "."
+    return first_sentence((e or {}).get("outcome") or "", 260)
+
+
+def inv_md(text, rel):
+    """A section of an investigation page as HTML, with its relative links made absolute. Figures are included as on
+    an experiment page: a line `--8<-- "<path under pages>"` inside a <figure class="nb-fig">."""
+    src = SNIP.sub(lambda m: open(in_pages(m.group(1)), encoding="utf-8").read().strip(), text or "")
+    h = with_math(src, lambda t: markdown.markdown(t, extensions=["tables", "md_in_html", "attr_list"]))
+    return re.sub(r'href="(?![a-z]+:|/|#)([^"]+)"', lambda m: f'href="/{os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1))).replace(os.sep, "/")}"', h)
+
+
+def inv_map_html(m, X):
+    """The map as HTML: a row per round with its chips; a chip that rests on experiments opens a panel under its row."""
+    k = [0]
+
+    def chips(cs):
+        bs, ps = [], []
+        for c in cs:
+            k[0] += 1
+            mk = {"win": "✓", "open": "?", "plan": "→", "part": "", "dead": ""}[c["st"]]
+            inner = (f'<span class="mk {c["st"]}" aria-hidden="true">{mk}</span>' if c["st"] not in ("dead",) else "") + f'<span class="ct"><span class="cl">{E(c["label"])}</span>' + (f' <small>{E(c["note"])}</small>' if c["note"] else "") + "</span>"
+            sr = f'<span class="vh">{INV_MARK_TXT[c["st"]]}: </span>'
+            if c["exps"]:
+                pid = f"inv-p{k[0]}"
+                n = len(c["exps"])
+                bs.append(f'<button type="button" class="chip {c["st"]}" aria-expanded="false" aria-controls="{pid}" title="{n} experiment{"s" if n != 1 else ""}: show">{sr}{inner}<span class="cn" aria-hidden="true">{n}</span></button>')
+                rows = []
+                for name in c["exps"]:
+                    e = X.get(name)
+                    if not e:
+                        rows.append(f'<li><span class="muted">{E(name)}: no such experiment</span></li>')
+                        continue
+                    st = "older" if e["older"] else e["state"]
+                    rows.append(f'<li>{mark(st)}<div><a href="{E(e["url"])}">{E(e["title"])}</a> <span class="muted small">{E(eu_date(e["date"], year=False))}</span>'
+                                f'<p>{E(inv_answer(name, X))}</p></div></li>')
+                ps.append(f'<div class="inv-pan" id="{pid}" hidden><p class="inv-pan-h"><b>{E(c["label"])}</b> <span class="muted">· {INV_MARK_TXT[c["st"]]}</span></p><ul>{"".join(rows)}</ul></div>')
+            else:
+                bs.append(f'<span class="chip {c["st"]}">{sr}{inner}</span>')
+        return f'<div class="chips">{"".join(bs)}</div>' + "".join(ps)
+    o = []
+    for i, r in enumerate(m["rows"]):
+        if i:
+            o.append('<div class="down" aria-hidden="true">↓</div>')
+        o.append(f'<div class="lvl" id="round-{E(r["n"])}"><p class="ask"><span>{E(r["n"])} · {E(r["ask"])}</span>' + (f' <small>{E(r["when"])}</small>' if r["when"] else "") + f'</p>{chips(r["chips"])}</div>')
+    if m["lanes"]:
+        sp = m["split"] or {}
+        o.append(f'<div class="down">↓' + (f' <span>{E(sp.get("ask", ""))}</span>' if sp.get("ask") else "") + (f' <small>{E(sp["when"])}</small>' if sp.get("when") else "") + "</div>")
+        o.append('<div class="split">' + "".join(
+            f'<div class="lane {L["kind"]}" id="lane-{i}"><h3>{E(L["name"])}' + (f' <small>{"solved" if L["kind"] == "solved" else "open"}</small>' if L["kind"] else "") + f'</h3><div class="lvl">{chips(L["chips"])}</div></div>' for i, L in enumerate(m["lanes"], 1)) + "</div>")
+    legend = ('<p class="inv-legend"><span><span class="chip-s win"><span class="mk win">✓</span></span> survived</span><span><span class="chip-s dead">struck</span> crossed out</span>'
+              '<span><span class="mk part"></span> helps in part</span><span><span class="mk open">?</span> not settled</span><span><span class="mk plan">→</span> next, or not looked at yet</span>'
+              '<span class="muted">A chip with a number opens its experiments.</span></p>')
+    return legend + f'<div class="inv-map">{"".join(o)}</div>'
+
+
+def inv_map_of(inv):
+    src = inv["sec"]("narrowing") or ""
+    b = re.search(r"^```map[ \t]*\n(.*?)^```", src, re.M | re.S)
+    return inv_map_parse(b.group(1) if b else ""), (src[:b.start()] + src[b.end():]).strip() if b else src
+
+
+INV_STATUS_CLS = {"Partly concluded": "part", "Concluded": "done", "Open": "open", "Suggested": "sug", "Closed": "closed"}
+
+
+def inv_status_of(inv):
+    """The status word an investigation page opens its short status with ("Open", "Partly concluded", "Concluded"), or None."""
+    con = inv["sec"]("short status") or ""
+    return next((w for w in INV_STATUS if re.match(rf"\s*\*\*{re.escape(w)}\.?\*\*", con)), None)
+
+
+def inv_status_word(x):
+    """The status word of an investigation in the panel: from its page file when it has one; otherwise "Suggested"
+    while it is suggested, else its state in the data ("Open" or "Closed")."""
+    inv = inv_read(x["id"])
+    return (inv and inv_status_of(inv)) or {"proposed": "Suggested", "closed": "Closed"}.get(x["state"], "Open")
+
+
+_IVW = {}
+
+
+def inv_wait_n(x, names, X):
+    """How many things wait for the owner on an investigation: the rows "Also waiting for you" of its page would hold
+    (inv_waiting), one more while it is still suggested, and one more when closing it is suggested. The panel asks on
+    every page, so the count is kept until a page, the record of experiments or lines.json changes, and at most 10 s."""
+    key = (x["id"], x["state"], bool(x.get("close_proposal")), tuple(names), exp_sig(), int(time.time() // 10))
+    if _IVW.get(x["id"], (None,))[0] == key:
+        return _IVW[x["id"]][1]
+    try:
+        n = len(inv_waiting(x, names, X, inv_read(x["id"]) or dict(revised=None)))
+    except Exception:  # noqa: BLE001  a help in the panel, never a reason for a page to fail
+        n = 0
+    n += (x["state"] == "proposed") + bool(x.get("close_proposal"))
+    _IVW[x["id"]] = (key, n)
+    return n
+
+
+def inv_map_places(lid):
+    """Where the experiments of an investigation sit on its map, in map order (the rounds, then the lanes), each
+    experiment once, at its first chip: [(folder, dict(anchor, step, chip))]. Empty when there is no page or no map."""
+    inv = inv_read(lid)
+    if not inv:
+        return []
+    m, _ = inv_map_of(inv)
+    out, seen = [], set()
+    groups = [(f"round-{r['n']}", f"{r['n']} · {r['ask']}", r["chips"]) for r in m["rows"]] + [(f"lane-{i}", L["name"], L["chips"]) for i, L in enumerate(m["lanes"], 1)]
+    for anchor, step, chips in groups:
+        for c in chips:
+            for n in c["exps"]:
+                if n not in seen:
+                    seen.add(n)
+                    out.append((n, dict(anchor=anchor, step=step, chip=c["label"])))
+    return out
+
+
+def inv_facts(names, X):
+    """The line the app writes under the status word: how many experiments, the last scored, any not scored yet."""
+    sc = [X[n]["scored"] or 0 for n in names if X[n]["scored"]]
+    older = [X[n]["date"] for n in names if X[n]["older"]]
+    cands = ([time.strftime("%Y-%m-%d", time.localtime(max(sc)))] if sc else []) + older
+    last = max(cands) if cands else ""
+    waiting = [n for n in names if X[n]["state"] in ("approval", "ready", "running", "ran", "notstarted")]
+    parts = [f"{len(names)} experiment{'s' if len(names) != 1 else ''}"]
+    if last:
+        parts.append("the last scored " + eu_date(last))
+    if waiting:
+        parts.append(f"{len(waiting)} not scored yet")
+    return " · ".join(parts)
+
+
+# ---- the end of an investigation page, since 1.12.2026 (guide/investigations.md): one section "What is missing, and
+# how to close it" with a checklist (a fenced block `checklist`) and the ways forward (a fenced block `options`). Each
+# way forward is shown as a row under the checklist item it aims at; what else waits for the owner is generated under
+# the checklist, with the ways forward that aim at no item and the stop option last. A way forward without an
+# experiment carries the owner's button "Have this planned": it puts an open item in front of the Archmage (as the flag
+# page's "Fix before the next run" does) and is kept in state/plan_requests.json, {line id: {option key: {t, title,
+# item}}}, so the row says it was asked after a restart.
+INV_CHECK_KINDS = ("done", "not yet", "accepted")
+INV_OPT_FIELDS = {"option": "title", "recommended": "recommended", "do": "do", "closes": "closes", "cost": "cost", "if it works": "works",
+                  "if not": "fails", "open": "open", "experiment": "experiment", "kind": "kind"}
+INV_FIELD_WORDS, INV_OPT_MAX, INV_END_WORDS = 30, 4, 40   # words per field of an option; options at most; words of free text in the section, outside its blocks
+PLAN_FILE = os.path.join(STATE, "plan_requests.json")
+PLAN_LOCK = threading.Lock()
+
+
+def inv_block_of(src, kind):
+    """(the body of the first fenced block marked `kind`, the text around it)."""
+    b = re.search(rf"^```{kind}[ \t]*\n(.*?)^```[ \t]*$", src or "", re.M | re.S)
+    return (b.group(1), (src[:b.start()] + src[b.end():]).strip()) if b else ("", (src or "").strip())
+
+
+def inv_check_parse(src):
+    """The checklist block: one line per item, "done: …", "not yet: …" or "accepted: …" (a limit accepted for now);
+    an item may end with "| <a short note>"."""
+    c = dict(items=[], accepted=[], problems=[])
+    for i, ln in enumerate((src or "").splitlines(), 1):
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        m = re.match(r"\s*(done|not yet|accepted)\s*:\s*(.+)", ln, re.I)
+        if not m:
+            c["problems"].append(f"checklist line {i} does not start with done:, not yet: or accepted: ({ln.strip()[:50]})")
+            continue
+        kind, (text, _, note) = m.group(1).lower(), m.group(2).partition("|")
+        if kind == "accepted":
+            c["accepted"].append(text.strip())
+        else:
+            c["items"].append(dict(done=kind == "done", text=text.strip(), note=note.strip()))
+    return c
+
+
+def inv_opt_key(title):
+    return re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")[:60] or "option"
+
+
+def inv_options_parse(src):
+    """The options block: each option starts with "option: <title>"; then "field: text" lines (do, closes, cost,
+    if it works, if not, recommended, open, experiment, kind); a line indented by two spaces continues the field above.
+    Returns (options, problems)."""
+    opts, probs, cur, last = [], [], None, None
+    for i, ln in enumerate((src or "").splitlines(), 1):
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        if ln[:1] in (" ", "\t") and cur is not None and last:
+            cur[last] = (cur[last] + " " + ln.strip()).strip()
+            continue
+        m = re.match(r"([A-Za-z ]+?)\s*:\s*(.*)", ln.strip())
+        k = INV_OPT_FIELDS.get(m.group(1).lower()) if m else None
+        if not k:
+            probs.append(f"options line {i} is not “field: text” with a known field ({ln.strip()[:50]})")
+            last = None
+            continue
+        if k == "title":
+            cur = dict(title=m.group(2).strip())
+            opts.append(cur)
+        elif cur is None:
+            probs.append(f"options line {i} comes before the first “option:”")
+            continue
+        else:
+            cur[k] = m.group(2).strip()
+        last = k
+    for o in opts:
+        o["key"], o["rec"], o["stop"] = inv_opt_key(o["title"]), "recommended" in o, (o.get("kind") or "").lower() == "stop"
+    return opts, probs
+
+
+def plan_load():
+    try:
+        d = json.load(open(PLAN_FILE, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def inv_link_md(text, rel):
+    """Markdown of one field with links (an "Open:" field) as inline HTML, its relative links made absolute."""
+    h = inv_md(text, rel).strip()
+    return re.sub(r"^<p>(.*)</p>$", r"\1", h, flags=re.S)
+
+
+def inv_item_touches(it, names, lid):
+    """Does an open item belong to this investigation: its line, a folder it names, or a folder pattern like
+    experiments/2026-11-27-* that matches one?"""
+    body = " ".join(str(it.get(k) or "") for k in ("what", "where", "next"))
+    if it.get("line") == lid or any(re.search(rf"experiments/{re.escape(n)}\b", body) for n in names):
+        return True
+    return any(n.startswith(p) for p in re.findall(r"experiments/([\w-]+?)-?\*", body) for n in names)
+
+
+def inv_ends(t):
+    return ("about " + f_when(t)) if t else "at a time not given"
+
+
+def inv_end_src(inv):
+    """The end of an investigation page: (form, checklist block, options block, the free text around them, heading).
+    form is "new" (one section "What is missing, and how to close it" holding both blocks, since 1.12.2026), "two"
+    (the two sections of the morning of 1.12.2026, still shown in the new layout), "old" ("Still open" and "What next",
+    shown as before) or None."""
+    sec = inv["sec"]
+    one = sec("how to close")
+    if one is not None:
+        ck, rest = inv_block_of(one, "checklist")
+        op, rest = inv_block_of(rest, "options")
+        return "new", ck, op, rest, INV_END_HEAD
+    miss, can = sec("missing to conclude"), sec("what you can do")
+    if miss is not None or can is not None:
+        ck, r1 = inv_block_of(miss or "", "checklist")
+        op, r2 = inv_block_of(can or "", "options")
+        return "two", ck, op, "\n\n".join(r for r in (r1, r2) if r), INV_END_HEAD
+    if any(sec(k) for k, _, _ in INV_OLD_END):
+        return "old", "", "", "", ""
+    return None, "", "", "", ""
+
+
+def inv_waiting(x, names, X, inv):
+    """"Also waiting for you": what in this investigation only the owner can move, one line each with the one place
+    where it is done. Generated, never written by hand. (The controls to confirm a suggested investigation are not
+    here: they stand at the top of the section.)"""
+    rows, used = [], set()
+
+    def row(text, href, label, go=False):
+        used.add(href.split("#")[0])
+        rows.append(f'<li class="inv-w"><span class="inv-w-t">{text}</span><span class="inv-w-a"><a class="inv-btn{" go" if go else ""}" href="{E(href)}">{E(label)}</a></span></li>')
+    for n in exp_order([n for n in names if X[n]["state"] == "approval"], X):
+        e = X[n]
+        row(f'Waits for your approval: <b>{E(e["title"])}</b>', e["url"] + ("#approve-box" if short_of(e["page"]) else ""), "Read and approve", go=True)
+    recs = experiment.load()
+    unseen = [n for n in names if isinstance(recs.get(n), dict) and (recs[n].get("launch") or {}).get("t") and not (recs[n].get("launch") or {}).get("seen")]
+    if unseen:
+        its = [it for it in chat.items(read_text(chat.PAGE)) if chat.state_of(it)[0] in ("open", "kept") and it.get("who") == "owner"
+               and re.search(r"not seen|seen by owner|without (?:the owner's )?approval|approval button|before (?:you|the owner) saw", " ".join(str(it.get(k) or "") for k in ("what", "next")), re.I) and inv_item_touches(it, unseen, x["id"])]
+        if its:
+            k = len(unseen)
+            row(f'{k} experiment{"s" if k != 1 else ""} ran before you saw {"their" if k != 1 else "its"} tests; say whether {"each" if k != 1 else "its"} score stands',
+                f"/open-items.md#{its[0]['id']}", "Look at the scores")
+    fl = {}
+    for n in names:
+        for fid in X[n]["flags"]:
+            f = cards.flag(fid)
+            if f and f.get("state") == "open" and not cards.put_off_for(f, n):
+                fl.setdefault(fid, f)
+    if len(fl) == 1:
+        fid, f = next(iter(fl.items()))
+        row(f"A flag on its experiments: {E(flag_plain(f).rstrip('.…'))}", f"/flag/{fid}", "Decide")
+    elif fl:
+        row(f"{len(fl)} flags on its experiments", "#inv-flags", "Decide")
+        used.update(f"/flag/{fid}" for fid in fl)   # the list of what needs the owner may name them again
+    run = {r["name"]: r for r in exp_running()}
+    for n in exp_order([n for n in names if X[n]["state"] == "running"], X):
+        row(f'Running, ends {E(inv_ends((run.get(n) or {}).get("ends")))}: <b>{E(X[n]["title"])}</b>', X[n]["url"], "See the run")
+    if inv["revised"]:
+        for n in exp_order([n for n in names if X[n]["scored"] and time.strftime("%Y-%m-%d", time.localtime(X[n]["scored"])) > inv["revised"]], X):
+            row(f'New result, not yet on this page: <b>{E(X[n]["title"])}</b>', X[n]["url"], "Read the result")
+    try:   # what the Lab's list "needs you" holds for these pages and is not above (a request that waits, a flag that costs runs)
+        pages = {X[n]["url"] for n in names} | {f"/flag/{fid}" for fid in fl}
+        for it in needs_view():
+            ln = str(it.get("link") or "").split("#")[0]
+            if ln in pages and ln not in used and not str(it.get("title") or "").startswith("Approval:"):
+                row(f'{E(it.get("title") or "")}: {E(it.get("what") or "")}', it["link"], "Look at it")
+    except Exception:  # noqa: BLE001  the list is a help here, never a reason for the page to fail
+        pass
+    return rows
+
+
+def inv_opt_state(name, X, inv, lid, rec=False):
+    """The action of a way forward whose proposal exists: the state of its experiment in a few words, and one link."""
+    e = X.get(name)
+    if not e:
+        return f'<span class="inv-act-st st-bad">No experiment {E(name)}</span>'
+    st, url, g = e["state"], e["url"], " go" if rec else ""
+
+    def act(cls, words, label, href=url, go=g):
+        return f'<span class="inv-act-st {cls}">{words}</span><a class="inv-btn{go}" href="{E(href)}">{E(label)}</a>'
+    if st == "approval":
+        return act("st-need", "Proposal ready", "Read and approve", url + ("#approve-box" if short_of(e["page"]) else ""), " go")
+    if st == "ready":
+        return act("", "The Judge reads it first", "Read the proposal")
+    if st == "notstarted":
+        return act("", "A proposal is being written", "Read the draft")
+    if st == "running":
+        r = next((r for r in exp_running() if r["name"] == name), {})
+        return act("st-run", f"Running, ends {E(inv_ends(r.get('ends')))}", "See the run")
+    if st == "ran":
+        return act("", "Ended, being scored", "See the run")
+    if st == "failed":
+        return act("st-bad", "The run failed", "Read why")
+    late = inv["revised"] and e["scored"] and time.strftime("%Y-%m-%d", time.localtime(e["scored"])) > inv["revised"]
+    return act("st-good", "Scored" + ("; not yet on this page" if late else ""), "Read the result")
+
+
+def inv_cost_short(cost):
+    """The cost in a few words, for the row: the part before the first semicolon, without its full stop."""
+    return (cost or "").split(";")[0].strip().rstrip(".")
+
+
+def inv_act_row(x, o, X, rel, asked, lead=""):
+    """One way forward as a compact row: its title and cost, the action on the right; a click on the row (not on the
+    action) opens the rest. The stop option gets the Lab's button that closes the investigation."""
+    lid, key = x["id"], o["key"]
+    det = []
+    if o["stop"]:
+        t = o["title"]
+        name = "Or " + (t[0].lower() + t[1:] if len(t) > 1 and t[1].islower() else t)
+        if o.get("do"):
+            det.append(("", md_inline(o["do"])))
+        stays = re.sub(r"^\s*none\s*:\s*", "", o.get("closes") or "", flags=re.I)
+        if stays:
+            stays = stays[0].upper() + stays[1:]
+            det.append(("What stays open", md_inline(stays if stays.rstrip()[-1:] in ".!?" else stays + ".")))
+        if x["state"] == "open":
+            act = (f'<span class="cform-f"><button type="button" class="la inv-btn" data-act="close" data-token="{E(approve_token(f"line:{lid}:close"))}">Stop here</button>'
+                   '<span class="form-msg muted small"></span></span>')
+            det.append(("", '<span class="muted">“Stop here” closes the investigation; it moves to the closed ones, and you can open it again on this page.</span>'))
+        elif x["state"] == "closed":
+            act = (f'<span class="inv-act-st">Closed' + (f' {E(eu_text(x["closed"]))}' if x.get("closed") else "") + '</span>'
+                   f'<span class="cform-f"><button type="button" class="la inv-btn" data-act="open" data-token="{E(approve_token(f"line:{lid}:open"))}">Open it again</button>'
+                   '<span class="form-msg muted small"></span></span>')
+        else:
+            act = '<span class="inv-act-st">Confirm the investigation first, at the top</span>'
+        cost = ""
+    else:
+        t = o["title"]
+        name = (f'<span class="inv-act-lead">{E(lead)}</span> ' + E(t[0].lower() + t[1:] if len(t) > 1 and t[1].islower() else t)) if lead else E(t)
+        cost = inv_cost_short(o.get("cost"))
+        if o.get("do"):
+            det.append(("What we would do", md_inline(o["do"])))
+        cl = o.get("closes") or ""
+        if re.match(r"\s*none\b", cl, re.I):
+            det.append(("Aims at", md_inline(re.sub(r"^\s*none\s*:\s*", "", cl, flags=re.I) or "nothing on the list")))
+        for k, lab in (("works", "If it works"), ("fails", "If not"), ("recommended", "Why recommended"), ("cost", "Cost")):
+            if o.get(k):
+                det.append((lab, md_inline(o[k])))
+        g = " go" if o["rec"] else ""
+        if o.get("experiment"):
+            act = inv_opt_state(o["experiment"].strip(), X, inv_read(lid), lid, o["rec"])
+        elif key in asked:
+            r = asked[key]
+            act = f'<span class="inv-act-st st-asked">Asked on {E(eu_when(r.get("t")))}</span>'
+            det.append(("", "A proposal will appear here; nothing runs until you approve it."
+                        + (f' <a href="/open-items.md#{E(r["item"])}">The request in the open items</a>.' if r.get("item") else "")))
+        else:
+            act = (f'<span class="cform-f"><button type="button" class="inv-btn{g}" data-plan="{E(key)}" data-token="{E(approve_token(f"plan:{lid}:{key}"))}">Have this planned</button>'
+                   '<span class="form-msg muted small"></span></span>')
+            det.append(("", '<span class="muted">“Have this planned” asks the Archmage for a proposal with its tests; nothing runs until you approve it.</span>'))
+    if o.get("open"):
+        det.append(("Open", inv_link_md(o["open"], rel)))
+    dl = "".join((f'<div><dt>{E(k)}</dt><dd>{v}</dd></div>' if k else f'<div class="wide"><dd>{v}</dd></div>') for k, v in det)
+    tag = '<span class="inv-act-tag">Recommended</span>' if o["rec"] else ""
+    return (f'<div class="inv-act{" rec" if o["rec"] else ""}{" stop" if o["stop"] else ""}" id="opt-{E(key)}"><div class="inv-act-h">'
+            f'<button type="button" class="inv-act-t" aria-expanded="false" aria-controls="optd-{E(key)}">{tag}<span class="inv-act-n">{name}</span>'
+            + (f' <span class="inv-act-c">· {E(cost)}</span>' if cost else "") + '<span class="inv-act-more" aria-hidden="true"></span></button>'
+            f'<div class="inv-act-a">{act}</div></div><dl class="inv-act-d" id="optd-{E(key)}" hidden>{dl}</dl></div>')
+
+
+def inv_end_html(x, inv, names, X, rel):
+    """The section "What is missing, and how to close it": the controls to confirm a suggested investigation on top;
+    the checklist, each item with the ways forward that aim at it; the limits accepted for now; then what else waits
+    for the owner, the ways forward that aim at no item, and the stop option last."""
+    lid = x["id"]
+    form, ck, op, rest, _ = inv_end_src(inv)
+    c = inv_check_parse(ck)
+    opts = inv_options_parse(op)[0]
+    asked = plan_load().get(lid) or {}
+    o = []
+    if x["state"] == "proposed":
+        n = sum(1 for m in names if m in X)
+        o.append('<div class="inv-sugg no-words" id="to-confirm"><p class="inv-sugg-t"><b>This is still a suggested investigation.</b> '
+                 '<span>Nothing on it can be closed before you confirm it. Declining removes it' + (f", and its {n} page{'s go' if n != 1 else ' goes'} back to “not in an investigation yet”" if n else "") + ".</span></p>"
+                 '<div class="cform-f"><button type="button" class="la inv-btn go" data-act="confirm">Confirm</button><button type="button" class="la inv-btn" data-act="decline">Decline</button>'
+                 '<span class="form-msg muted small"></span></div></div>')
+    if rest:
+        o.append(inv_md(rest, rel))
+    by_item, loose, stop = {}, [], []
+    items = {it["text"].rstrip(".").lower(): i for i, it in enumerate(c["items"])}
+    for op_ in sorted(opts, key=lambda q: not q["rec"]):
+        if op_["stop"]:
+            stop.append(op_)
+            continue
+        i = items.get((op_.get("closes") or "").rstrip(".").lower())
+        (by_item.setdefault(i, []) if i is not None else loose).append(op_)
+    if c["items"]:
+        lis = []
+        for i, it in enumerate(c["items"]):
+            acts = "".join(inv_act_row(x, q, X, rel, asked, "Firm it up:" if it["done"] else "") for q in by_item.get(i, []))
+            if not acts and not it["done"]:
+                acts = '<p class="inv-none">Nothing aims at this yet.</p>'
+            lis.append(f'<li class="{"done" if it["done"] else "todo"}"><span class="ck" aria-hidden="true">{"✓" if it["done"] else ""}</span>'
+                       f'<span class="vh">{"done" if it["done"] else "not yet"}: </span><span class="ct">{md_inline(it["text"])}'
+                       + (f' <small>{md_inline(it["note"])}</small>' if it["note"] else "") + "</span>"
+                       + f'<span class="cw" aria-hidden="true">{"done" if it["done"] else "not yet"}</span>'
+                       + (f'<div class="inv-acts">{acts}</div>' if acts else "") + "</li>")
+        n = sum(1 for it in c["items"] if it["done"])
+        o.append(f'<p class="inv-check-n">{n} of {len(c["items"])} done</p><ul class="inv-check">{"".join(lis)}</ul>')
+    else:
+        o.append('<p class="muted">No checklist written yet.</p>')
+    if c["accepted"]:
+        o.append('<p class="inv-limits"><b>Limits we accept for now:</b> ' + "; ".join(md_inline(a.rstrip(".")) for a in c["accepted"]) + ".</p>")
+    also = []
+    if x.get("close_proposal"):
+        cp = x["close_proposal"]
+        who = {"archmage": "The Archmage", "you": "You", "worker": "A Hand"}.get(cp.get("by"), "The Archmage")
+        also.append(f'<li class="inv-w"><span class="inv-w-t">{E(who)} suggests closing this investigation: {E(cp.get("reason") or "")}</span>'
+                    f'<span class="inv-w-a cform-f"><button type="button" class="la inv-btn" data-act="close" data-token="{E(approve_token(f"line:{lid}:close"))}">Close it</button>'
+                    '<button type="button" class="la inv-btn" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></span></li>')
+    also += inv_waiting(x, names, X, inv)
+    also += [f'<li class="inv-w-opt">{inv_act_row(x, q, X, rel, asked)}</li>' for q in loose]
+    also += [f'<li class="inv-w-opt">{inv_act_row(x, q, X, rel, asked)}</li>' for q in stop]
+    if also:
+        o.append(f'<div class="inv-also no-words"><h3>Also waiting for you</h3><ul>{"".join(also)}</ul></div>')
+    return f'<h2 id="missing">{INV_END_HEAD}</h2><div class="inv-end">' + "".join(o) + "</div>"
+
+
+def plan_post(handler, lid, q):
+    """The owner's "Have this planned" on an option of an investigation page: an open item for the Archmage, and the
+    request kept in state/plan_requests.json. Refused unless it is the owner's own click with the token of the page."""
+    err = owner_refusal(handler)
+    if err:
+        return dict(error=err)
+    key = str(q.get("key") or "")
+    got = APPROVE_TOKENS.pop(q.get("token"), None) if isinstance(q.get("token"), str) and q.get("token") else None
+    if not got or got[0] != f"plan:{lid}:{key}" or time.time() - got[1] > 86400:
+        return dict(error="Refused: the request does not carry the token of the page as it was shown in a browser. Load the page again and press the button.")
+    x = next((y for y in lines.load()["lines"] if y["id"] == lid), None)
+    inv = inv_read(lid) if x else None
+    if not inv:
+        return dict(error="This investigation has no page.")
+    opts, _ = inv_options_parse(inv_end_src(inv)[2])
+    o = next((o for o in opts if o["key"] == key), None)
+    if not o:
+        return dict(error="This option is no longer on the page. Load the page again.")
+    if o.get("experiment") or o["stop"]:
+        return dict(error="This option has no plan to ask for. Load the page again.")
+    with PLAN_LOCK:
+        d = plan_load()
+        if key in (d.get(lid) or {}):
+            return dict(error="This was asked already.")
+        one = lambda v: " ".join(str(v or "").split())  # noqa: E731
+        item = chat.item_add(f"**Have this planned: {one(o['title'])}.** The owner pressed “Have this planned” on the page of the investigation “{one(x['title'])}”: {one(o.get('do'))}"
+                             + (f" It aims at: {one(o.get('closes'))}." if o.get("closes") else ""),
+                             f"[the investigation's page](/line/{lid}#opt-{key}), the option “{one(o['title'])}”, from the owner's button",
+                             f"Have a proposal written as for any experiment: a page with its question, bars and setup, the Judge, then `experiment.py ready`. Then add the line "
+                             f"`experiment: <its folder>` to this option in {LABREL}/pages/investigations/{lid}.md. Nothing is launched without the owner's approval on the experiment page.",
+                             who="agent", line=lid)
+        d.setdefault(lid, {})[key] = dict(t=time.time(), title=o["title"], item=item)
+        castlib.write_atomic(PLAN_FILE, json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    return dict(ok=True, item=item)
+
+
+def inv_page(x, inv, names, X, d, meta_h, asks, record):
+    """The page of an investigation that has a page file: name, main question, short status, the story (why we look
+    into it, what is going on, how it went), the map, what is missing and how to close it; the Lab's record of it (experiments,
+    flags, discussions) in one fold; the words used."""
+    rel, sec, lid = inv["rel"], inv["sec"], x["id"]
+    record = record.replace("<h2>The main question</h2>", "<h2>The question as first suggested</h2>", 1)   # the main question is at the top
+    hue = q_hue(d)[lid]
+    o = [f'<article class="prose inv" data-line="{E(lid)}" style="--qh: var(--q{hue})">']
+    kick = f'<span class="sq" aria-hidden="true"></span>Investigation · {E(x["title"])}'
+    if x["state"] == "proposed":
+        kick += ' · <a href="#to-confirm">suggested, to confirm</a>'
+    elif x["state"] == "closed":
+        kick += " · closed"
+    o.append(f'<p class="inv-kick">{kick}</p><h1 class="inv-q">{E(inv["main_q"] or x["question"])}</h1>')
+    o.append('<div class="words-scope">')
+    con = sec("short status") or ""
+    st = inv_status_of(inv)
+    body = re.sub(r"^\s*\*\*[^*]+\*\*\s*", "", con) if st else con
+    paras = [p for p in re.split(r"\n\s*\n", body.strip()) if p.strip()]
+    when = [p for p in paras if re.match(r"\s*[*_]Concluded when\b", p)]
+    paras = [p for p in paras if p not in when]
+    cls = {"Partly concluded": "part", "Concluded": "done", "Open": "open"}.get(st, "open")
+    o.append('<h2 class="inv-lbl" id="short-status">Short status</h2>'
+             f'<div class="inv-concl {cls}"><p class="inv-st"><b>{E(st or "Status not written")}</b> <span>· {E(inv_facts(names, X))}</span></p>'
+             + inv_md("\n\n".join(paras), rel) + (f'<div class="inv-when">{inv_md(when[0], rel)}</div>' if when else "") + "</div>")
+    # the story, in the order of the file: why we look into it, what is going on, how it went (and an old "Background")
+    story_ids = {"why we": "why", "what is going on": "going-on", "how it went": "how-it-went"}
+    story = []
+    for h, b in inv["secs"]:
+        k = next((k for k in story_ids if k in h.lower()), None)
+        if k:
+            o.append(f'<h2 id="{story_ids[k]}">{E(h)}</h2><div class="inv-story">{inv_md(b, rel)}</div>')
+            story.append((story_ids[k], h))
+        elif "background" in h.lower():
+            o.append(f'<div class="inv-bg">{inv_md(b, rel)}</div>')
+    m, rest = inv_map_of(inv)
+    o.append('<h2 id="narrowing-down">Narrowing down</h2>' + (inv_md(rest, rel) if rest else "") + inv_map_html(m, X))
+    end_toc = []
+    if inv_end_src(inv)[0] in ("new", "two"):   # the end of the page since 1.12.2026: the checklist carries the ways forward
+        o.append(inv_end_html(x, inv, names, X, rel))
+        end_toc.append(("missing", INV_END_HEAD))
+    else:   # a page still written with "Still open" and "What next": shown as before
+        for key, h, hid in INV_OLD_END:
+            t = sec(key)
+            if t:
+                o.append(f'<h2 id="{hid}">{h}</h2>' + inv_md(t, rel))
+                end_toc.append((hid, h))
+        if asks:
+            o.append(f'<div id="to-confirm" class="no-words">{asks}</div>')
+    belief = (f'<p class="inv-belief">{mark("belief")} <a href="/{E(x["findings"])}">The fuller write-up of what we believe</a>'
+              f' <span class="muted small">· {E(title_of(os.path.join(PAGES, x["findings"])))}</span></p>') if x.get("findings") else ""
+    o.append(f'<details class="xs-full inv-all no-words" id="all-experiments"><summary>All experiments and flags of this investigation</summary><div class="xs-body">{meta_h}{belief}{record}'
+             f'<p class="muted small">This page is written by hand in <code>{E(LABREL)}/pages/{E(rel)}</code>' + (f", last revised {E(eu_date(inv['revised']))}" if inv["revised"] else "") + ".</p></div></details>")
+    wd = sec("words used")
+    if wd:
+        w_h, _ = words_fold(f'<h2>Words used on this page</h2>{inv_md(wd, rel)}')
+        o.append(w_h)
+    o.append("</div></article>")
+    toc = [("short-status", "Short status")] + story + [("narrowing-down", "Narrowing down")] + end_toc + [("all-experiments", "All experiments and flags")]
+    return shell(x["title"], f"/line/{lid}", "".join(o), toc)
+
+
+def inv_words(text):
+    plain = re.sub(r"\]\([^)]*\)", "]", re.sub(r"<[^>]+>", " ", text or ""))
+    return len(re.findall(r"[^\W_]\S*", plain))
+
+
+def inv_numbers(text):
+    """The numbers in running text: dates (28.11.2026, 28.11., 24.–27.11.) and link targets do not count."""
+    t = re.sub(r"\]\([^)]*\)", "]", text or "")
+    t = re.sub(r"\b\d{1,2}\.(?:[–-]\d{1,2}\.)?\d{1,2}\.(?:\d{4})?", " ", t)
+    return re.findall(r"(?<![\w.])[−-]?\d+(?:[.,]\d+)?", t)
+
+
+def inv_warnings(lid):
+    """What an investigation page lacks of its fixed form, as sentences; noticed by the page check, never counted."""
+    inv = inv_read(lid)
+    if not inv:
+        return []
+    d, X = lines.load(), exp_index()
+    x = next((y for y in d["lines"] if y["id"] == lid), None)
+    if not x:
+        return [f"no investigation {lid} in lines.json"]
+    out = []
+    heads = [h.lower() for h, _ in inv["secs"]]
+    at = [next((i for i, h in enumerate(heads) if any(a in h for a in INV_ALIAS.get(k, (k,)))), None) for k, _ in INV_ORDER]
+    miss = [n for (_, n), i in zip(INV_ORDER, at) if i is None]
+    for olds in ([h for _, h, _ in INV_OLD_END], list(INV_TWO_END)):   # a page with older last sections: one sentence for them, not "no section for" the new one
+        old_end = [h for h in olds if any(h.lower() in x for x in heads)]
+        if old_end and INV_END_HEAD in miss:
+            miss = [n for n in miss if n != INV_END_HEAD]
+            out.append("the section" + ("s " if len(old_end) > 1 else " ") + " and ".join(f"“{h}”" for h in old_end) + (" are" if len(old_end) > 1 else " is")
+                       + f" outdated: put the checklist and the ways forward together under one heading, “{INV_END_HEAD}”")
+    if miss:
+        out.append("no section for " + ", ".join(miss))
+    pos = dict(zip((k for k, _ in INV_ORDER), at))
+    found = [i for (k, _), i in zip(INV_ORDER, at) if i is not None and k != INV_MOVABLE]
+    mv, lo, hi = pos[INV_MOVABLE], pos["why we"], pos["narrowing"]
+    if found != sorted(found) or (mv is not None and ((lo is not None and mv < lo) or (hi is not None and mv > hi))):
+        out.append("the sections are not in the fixed order (" + ", ".join(n for _, n in INV_ORDER) + "; “How it went” may also stand right after “Why we are looking into this”)")
+    if pos["short status"] is not None and "short status" not in heads[pos["short status"]]:
+        out.append(f"the heading “{inv['secs'][pos['short status']][0]}” is outdated: call it “Short status”")
+    if any("background" in h for h in heads):
+        out.append("the section “Background” is outdated: its content belongs in “Why we are looking into this” and “What is going on”")
+    if inv["title"] != x["title"]:
+        out.append(f"the title “{inv['title']}” is not the investigation's name in lines.json, “{x['title']}”")
+    if inv["main_q"] and not inv["main_q"].rstrip().endswith("?"):
+        out.append("the main question does not end with a question mark")
+    con = inv["sec"]("short status") or ""
+    if not any(re.match(rf"\s*\*\*{re.escape(w)}\.?\*\*", con) for w in INV_STATUS):
+        out.append("the short status does not start with its status word in bold (Open, Partly concluded or Concluded)")
+    if not re.search(r"^\s*[*_]Concluded when\b", con, re.M):
+        out.append("the short status has no line “Concluded when …” in italics")
+    if not inv["revised"]:
+        out.append("no “Last revised <date>” under the title")
+    figs = lambda t: re.findall(r"<figure\b.*?</figure>", t or "", re.S)  # noqa: E731
+    prose = lambda t: re.sub(r"<figure\b.*?</figure>", " ", t or "", flags=re.S)  # noqa: E731   figures and captions are not counted
+    for k, n in INV_LIMITS.items():
+        t = prose(inv["sec"](k))
+        if k == "short status":
+            t = re.sub(r"^\s*\*\*[^*]+\*\*", "", "\n\n".join(p for p in re.split(r"\n\s*\n", t) if not re.match(r"\s*[*_]Concluded when\b", p)))
+        w = inv_words(t)
+        if w > n:
+            out.append(f"“{inv['secs'][pos[k]][0] if pos.get(k) is not None else next((h for h, _ in inv['secs'] if k in h.lower()), k)}” has {w} words, more than {n}")
+    for k, n in INV_FIGS.items():
+        if len(figs(inv["sec"](k))) > n:
+            out.append(f"“{inv['secs'][pos[k]][0]}” has {len(figs(inv['sec'](k)))} figures, more than {n}")
+    for h, b in inv["secs"]:
+        for f in figs(b):
+            cap = re.search(r"<figcaption>(.*?)</figcaption>", f, re.S)
+            if not cap:
+                out.append(f"a figure in “{h}” has no caption")
+            elif inv_words(cap.group(1)) > INV_CAPTION:
+                out.append(f"a caption in “{h}” has {inv_words(cap.group(1))} words, more than {INV_CAPTION}")
+    text_between = "\n\n".join(prose(inv["sec"](k)) for k in ("short status", "why we", "what is going on", "how it went", "background", "still open", "what next"))
+    text_between += "\n\n" + inv_end_src(inv)[3]   # the blocks are not counted
+    m, rest = inv_map_of(inv)
+    text_between += "\n\n" + prose(rest)
+    total = inv_words(text_between)
+    if total > INV_TOTAL:
+        out.append(f"{total} words between the folds (the map and the captions not counted), more than {INV_TOTAL}")
+    nums = inv_numbers(text_between)
+    if len(nums) > INV_NUMBERS:
+        out.append(f"{len(nums)} numbers in the running text, more than {INV_NUMBERS} (dates not counted): " + ", ".join(nums[:12]))
+    out += m["problems"]
+    if not m["rows"] and not m["lanes"]:
+        out.append("no map: the section “Narrowing down” has no fenced block marked map")
+    mine = {n for n, e in X.items() if lid in placed(e)[:2]}
+    on_map = {n for r in m["rows"] + m["lanes"] for c in r["chips"] for n in c["exps"]}
+    off = {n for n, _ in m["off"]}
+    for n in sorted(on_map | off):
+        if n not in X:
+            out.append(f"the map names {n}, which is no experiment folder")
+        elif n not in mine:
+            out.append(f"the map names {n}, which is not an experiment of this investigation")
+    for n, why in m["off"]:
+        if not why:
+            out.append(f"“not on the map” gives no reason for {n}")
+    for n in sorted(mine - on_map - off):
+        out.append(f"{n} is an experiment of this investigation and is neither on the map nor in an “off:” line with a reason")
+    if inv["revised"]:
+        late = [n for n in mine if X[n]["scored"] and time.strftime("%Y-%m-%d", time.localtime(X[n]["scored"])) > inv["revised"]]
+        for n in sorted(late):
+            out.append(f"{n} was scored after the page was last revised ({eu_date(inv['revised'])}): the page may be behind")
+    out += inv_end_warnings(inv, mine, X, con)
+    return out
+
+
+def inv_end_warnings(inv, mine, X, con):
+    """What the last section lacks: the checklist and the ways forward (form in guide/investigations.md)."""
+    out = []
+    form, ck, op, rest, head = inv_end_src(inv)
+    if form not in ("new", "two"):
+        return out
+    c = inv_check_parse(ck)
+    out += c["problems"]
+    if not c["items"]:
+        out.append(f"“{head}” has no fenced block marked checklist with done: or not yet: lines")
+    if inv_words(rest) > INV_END_WORDS:
+        out.append(f"“{head}” has {inv_words(rest)} words outside its two blocks, more than {INV_END_WORDS}")
+    st = next((w for w in INV_STATUS if re.match(rf"\s*\*\*{re.escape(w)}\.?\*\*", con or "")), None)
+    if c["items"] and all(i["done"] for i in c["items"]) and st and st != "Concluded":
+        out.append(f"every item of the checklist is done, but the status word is “{st}”, not “Concluded”")
+    if c["items"] and not all(i["done"] for i in c["items"]) and st == "Concluded":
+        out.append("the status word is “Concluded”, but the checklist has items not yet done")
+    for i in c["items"] + [dict(text=a, note="") for a in c["accepted"]]:
+        w = inv_words(i["text"] + " " + i["note"])
+        if w > INV_FIELD_WORDS:
+            out.append(f"a checklist line has {w} words, more than {INV_FIELD_WORDS}: {i['text'][:50]}")
+    opts, probs = inv_options_parse(op)
+    out += probs
+    if not opts:
+        out.append(f"“{head}” has no way forward: a fenced block marked options, each option starting with “option: <title>”")
+    elif not any(o["rec"] for o in opts):
+        out.append("no option is marked recommended (a line “recommended: <why>”)")
+    elif sum(o["rec"] for o in opts) > 1:
+        out.append("more than one option is marked recommended")
+    if len(opts) > INV_OPT_MAX:
+        out.append(f"{len(opts)} options, more than {INV_OPT_MAX}")
+    items = {i["text"].rstrip(".").lower() for i in c["items"]}
+    keys = [o["key"] for o in opts]
+    for o in opts:
+        if keys.count(o["key"]) > 1:
+            out.append(f"two options have the title “{o['title']}”")
+        for k in ("title", "recommended", "do", "closes", "cost", "works", "fails"):
+            w = inv_words(o.get(k) or "")
+            if w > INV_FIELD_WORDS:
+                out.append(f"the option “{o['title'][:40]}”: its field “{k}” has {w} words, more than {INV_FIELD_WORDS}")
+        if not o["stop"]:
+            for k in ("do", "closes", "cost", "works", "fails"):
+                if not o.get(k):
+                    out.append(f"the option “{o['title'][:40]}” has no field “{ {'works': 'if it works', 'fails': 'if not'}.get(k, k) }”")
+        cl = (o.get("closes") or "").rstrip(".").lower()
+        if cl and not cl.startswith("none") and cl not in items:
+            out.append(f"the option “{o['title'][:40]}” closes “{o['closes'][:50]}”, which is no item of the checklist (copy an item exactly, or write “none: …”)")
+        n = (o.get("experiment") or "").strip()
+        if n and n not in X:
+            out.append(f"the option “{o['title'][:40]}” names {n}, which is no experiment folder")
+        elif n and n not in mine:
+            out.append(f"the option “{o['title'][:40]}” names {n}, which is not an experiment of this investigation")
+    return out
+
+
 def line_list_page():
     d, X = lines.load(), exp_index()
-    o = ['<h1>Questions</h1><p class="lead">A question is one thing the project is trying to find out, with its experiments grouped under it. The Archmage suggests a question when an experiment fits none, '
+    o = ['<h1>Investigations</h1><p class="lead">An investigation is several experiments that lead to a conclusion: a short name, and a main question it tries to answer. The Archmage suggests an investigation when an experiment fits none, '
          "and suggests closing one when its findings page has an answer; you confirm.</p>"]
     for st, head in (("open", "Open"), ("proposed", "Suggested by the Archmage"), ("closed", "Closed")):
         xs = [x for x in d["lines"] if x["state"] == st]
@@ -4720,14 +5546,14 @@ def line_list_page():
         o.append(f"<h2>{head}</h2><ul class=\"list\">")
         for x in xs:
             n = sum(1 for e in X.values() if placed(e)[0] == x["id"])
-            o.append(f'<li><div><a href="/line/{E(x["id"])}">{E(x["title"])}</a><p>{E(x["question"])}</p></div><span>{n} page{"s" if n != 1 else ""}</span></li>')
+            o.append(f'<li><div><a href="/line/{E(x["id"])}">{E(x["title"])}</a><p>{E(main_question(x))}</p></div><span>{n} page{"s" if n != 1 else ""}</span></li>')
         o.append("</ul>")
     free = [e for e in X.values() if placed(e)[0] not in {x["id"] for x in d["lines"]}]
     if free:
-        o.append("<h2>Not in a question yet</h2><ul class=\"list\">" + "".join(f'<li><div><a href="{E(e["url"])}">{E(e["title"])}</a></div><span>{E(eu_date(e["date"]))}</span></li>' for e in [X[n] for n in exp_order([e["name"] for e in free], X)]) + "</ul>")
+        o.append("<h2 id=\"not-in-one\">Not in an investigation yet</h2><ul class=\"list\">" + "".join(f'<li><div><a href="{E(e["url"])}">{E(e["title"])}</a></div><span>{E(eu_date(e["date"]))}</span></li>' for e in [X[n] for n in exp_order([e["name"] for e in free], X)]) + "</ul>")
     if not d["lines"]:
-        o.append(f'<p class="muted">No question yet. The Archmage suggests one with <code>python3 {E(LABREL)}/tools/line.py propose "&lt;title&gt;" --question "&lt;the question&gt;"</code>.</p>')
-    return shell("Questions", "/line/", "\n".join(o))
+        o.append(f'<p class="muted">No investigation yet. The Archmage suggests one with <code>python3 {E(LABREL)}/tools/line.py propose "&lt;title&gt;" --question "&lt;the question&gt;"</code>.</p>')
+    return shell("Investigations", "/line/", "\n".join(o))
 
 
 def line_page(lid):
@@ -4742,32 +5568,33 @@ def line_page(lid):
     sec = [n for n, e in X.items() if placed(e)[1] == lid and n not in mine]
     names = mine + sec
     who = lambda by: {"archmage": "the Archmage", "you": "you", "worker": "a Hand"}.get(by, by or "the Archmage")  # noqa: E731
-    o = [f'<div class="line-page" data-line="{E(lid)}"><h1>{E(x["title"])}</h1>']
+    o = []
     meta = [pill_raw({"open": "good", "proposed": "mid", "closed": "warn"}[x["state"]], {"open": "open", "proposed": "suggested", "closed": "closed"}[x["state"]])]
     meta.append(f"{'on' if x['state'] == 'proposed' else 'suggested'} {E(eu_text(x.get('created') or ''))} by {who(x.get('proposed_by'))}" if x.get("created") else "")
     if x.get("opened"):
         meta.append(f"confirmed {E(eu_text(x['opened']))}")
     if x.get("closed"):
         meta.append(f"closed {E(eu_text(x['closed']))}")
-    o.append('<p class="line-meta">' + " · ".join(m for m in meta if m) + "</p>")
+    meta_h = '<p class="line-meta">' + " · ".join(m for m in meta if m) + "</p>"
     if x["state"] == "proposed":
         pages = [n for n in names if n in X]
-        o.append(f'<div class="line-ask"><h3>To confirm</h3><p>A new question, suggested by {who(x.get("proposed_by"))}'
-                 + (f", with {len(pages)} page{'s' if len(pages) != 1 else ''} put under it" if pages else "") + ". When you confirm it, it moves to the open questions and the Lab writes the "
-                 "<code>Line:</code> row into each of its pages. When you decline it, it disappears and its pages go back to “not in a question yet”.</p>"
+        o.append(f'<div class="line-ask"><h3>To confirm</h3><p>A new investigation, suggested by {who(x.get("proposed_by"))}'
+                 + (f", with {len(pages)} page{'s' if len(pages) != 1 else ''} put under it" if pages else "") + ". When you confirm it, it moves to the open investigations and the Lab writes the "
+                 "<code>Line:</code> row into each of its pages. When you decline it, it disappears and its pages go back to “not in an investigation yet”.</p>"
                  + (f'<p class="muted small">{E(x["why"])}</p>' if x.get("why") else "")
                  + '<div class="cform-f"><button type="button" class="la go" data-act="confirm">Confirm</button><button type="button" class="la" data-act="decline">Decline</button><span class="form-msg muted small"></span></div></div>')
     if x.get("close_proposal"):
         cp = x["close_proposal"]
-        o.append(f'<div class="line-ask"><h3>{who(cp.get("by")).capitalize()} suggests closing this question</h3><p>{E(cp.get("reason") or "")}</p>'
-                 '<div class="cform-f"><button type="button" class="la go" data-act="close">Close this question</button><button type="button" class="la" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></div></div>')
-    o.append(f'<h2>The question</h2><p class="line-q">{E(x["question"])}</p>')
+        o.append(f'<div class="line-ask"><h3>{who(cp.get("by")).capitalize()} suggests closing this investigation</h3><p>{E(cp.get("reason") or "")}</p>'
+                 f'<div class="cform-f"><button type="button" class="la go" data-act="close" data-token="{E(approve_token(f"line:{lid}:close"))}">Close this investigation</button><button type="button" class="la" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></div></div>')
+    asks, o = o, []
+    o.append(f'<h2>The main question</h2><p class="line-q">{E(x["question"])}</p>')
     o.append("<h2>What we currently believe</h2>")
     if x.get("findings"):
         o.append(f'<div class="prose line-lead">{findings_lead(x["findings"])}</div><p class="small">From <a href="/{E(x["findings"])}">{E(title_of(os.path.join(PAGES, x["findings"])))}</a>'
                  + (f", {E(x['findings_note'])}" if x.get("findings_note") else "") + ".</p>")
     else:
-        o.append('<p class="muted">No findings page holds the answer to this question yet; what is known stands on the experiment pages below.</p>')
+        o.append('<p class="muted">No findings page holds the answer to this investigation yet; what is known stands on the experiment pages below.</p>')
     o.append("<h2>Experiments</h2>")
     if names:
         opens = [y for y in d["lines"] if y["state"] == "open"]
@@ -4776,14 +5603,14 @@ def line_page(lid):
             e = X[n]
             st = "older" if e["older"] else e["state"]
             aud = {"ok": AUDIT_MARK["ok"] + " audited", "none": AUDIT_MARK["none"], "bad": AUDIT_MARK["bad"], None: '<span class="muted">–</span>'}[e["audit"]]
-            role = "second question" if n in sec else ""
+            role = "second investigation" if n in sec else ""
             prop_here = x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and not e["also"]))
             act = ""
             if prop_here:
-                act = ('<div class="la-row"><span class="pill mid">suggested for this question</span> <button type="button" class="la small go" data-act="confirm-page" data-page="' + E(n) + '">Confirm</button>'
+                act = ('<div class="la-row"><span class="pill mid">suggested for this investigation</span> <button type="button" class="la small go" data-act="confirm-page" data-page="' + E(n) + '">Confirm</button>'
                        f'<button type="button" class="la small" data-act="decline-page" data-page="{E(n)}">Decline</button></div>')
             elif x["state"] == "open" and n in sec and e["also"] == lid:
-                act = f'<button type="button" class="la small" data-act="unassign" data-page="{E(n)}">Remove as second question</button>'
+                act = f'<button type="button" class="la small" data-act="unassign" data-page="{E(n)}">Remove as second investigation</button>'
             role_h = f' <span class="muted small">({role})</span>' if role else ""
             rep_h = f'<div class="muted small">repeats {E(e["repeats"])}</div>' if depth else ""
             # one line each; the question and the whole outcome are on the linked page
@@ -4792,7 +5619,7 @@ def line_page(lid):
         o.append('<table class="line-t"><tr><th>Experiment</th><th>How it ended</th><th>State</th><th>Audit</th></tr>' + "".join(rows) + "</table>"
                  '<p class="muted small">The question and the whole outcome of each are on its page.</p>')
     else:
-        o.append('<p class="muted">No experiment page is under this question yet.</p>')
+        o.append('<p class="muted">No experiment page is under this investigation yet.</p>')
     # what is open: in flight, open flags, open items
     inflight = [X[n] for n in names if X[n]["state"] in ("approval", "ready", "running", "ran") or X[n]["audit"] == "none"]
     flags = {}   # each distinct flag once: id -> (flag, [(experiment, the put-off record for it or None)])
@@ -4806,7 +5633,7 @@ def line_page(lid):
     items = open_items_for(names, lid)
     o.append("<h2>What is open</h2>")
     if not (inflight or flags or items):
-        o.append('<p class="muted">Nothing: no experiment of this question is in flight, no flag on them is open, and the open items name none of its pages.</p>')
+        o.append('<p class="muted">Nothing: no experiment of this investigation is in flight, no flag on them is open, and the open items name none of its pages.</p>')
     if inflight:
         o.append("<ul>" + "".join(f'<li>{mark("older" if e["older"] else e["state"])} <a href="{E(e["url"])}">{E(e["title"])}</a>: {E(STATE_WORDS["older" if e["older"] else e["state"]])}'
                                   + (" (scored, not yet audited)" if e["audit"] == "none" and e["state"] != "scored" else "") + "</li>" for e in inflight) + "</ul>")
@@ -4818,12 +5645,12 @@ def line_page(lid):
         exps = "".join(f'<li><a href="{E(X[n]["url"])}">{E(clip(X[n]["title"], 120))}</a>'
                        + (f' {pill_raw("warn", "not now")} <span class="muted">{E(po.get("reason") or "")}</span>' if po else "") + "</li>" for n, po in on)
         return (f'<details class="one"><summary><span class="mono">{E(f["id"])}</span> {E(one_line(f.get("what") or "", 120))} <span class="muted">· {cnt}</span></summary>'
-                f'<div class="one-b"><p>{E(f.get("what") or "")}</p><p class="small">State: {E(f.get("state") or "open")}. '
+                f'<div class="one-b"><p>{E(f.get("what") or "")}</p><p class="small">State: {E(f.get("state") or "open")}. <a href="/flag/{E(f["id"])}">Decide on its page</a>. '
                 f'On <a href="{E(cards.page_url(f["family"]))}">the card of {E(f["family"])}</a>.</p><ul class="small">{exps}</ul></div></details>')
     live_f = [(f, on) for f, on in flags.values() if any(not po for _, po in on)]
     off_f = [(f, on) for f, on in flags.values() if all(po for _, po in on)]
     if live_f:
-        o.append(f'<p class="small">Open flags on its experiments ({len(live_f)}):</p>' + "".join(flag_row(f, on) for f, on in live_f))
+        o.append(f'<p class="small" id="inv-flags">Open flags on its experiments ({len(live_f)}); each is decided on its own page:</p>' + "".join(flag_row(f, on) for f, on in live_f))
     if items:
         o.append('<p class="small">From <a href="/open-items.md">the open items</a>:</p>'
                  + "".join(f'<details class="one"><summary>{E(clip(t, 120))}</summary><div class="one-b"><p>{E(t)}</p><p>{E(s)}</p></div></details>' for t, s in items))
@@ -4847,7 +5674,7 @@ def line_page(lid):
     if du:
         o.append('<ul class="list said">' + "".join(f'<li><div><a href="{E(u)}">{E(t)}</a>{fold_text(r)}</div><span>{E(f_when(w)) if w else ""}</span></li>' for u, t, r, w in du) + "</ul>")
     else:
-        o.append('<p class="muted">No report of hers names a page of this question.</p>')
+        o.append('<p class="muted">No report of hers names a page of this investigation.</p>')
     pr = proposals_for(names)
     if pr:
         # each proposal by its question on one line; the whole question and its bar open on a click
@@ -4856,25 +5683,36 @@ def line_page(lid):
             f'<div class="one-b"><p>{E(i["question"])}</p><p class="small">Bar: {E(i["bar"])} · about {i["minutes"]:g} min</p></div></details>' for i in pr) + '<p class="muted small">All proposals are on <a href="/proposals">Proposals</a>. A proposal becomes an experiment only through a page, the Judge and your approval.</p>')
     # what the owner can change here
     if x["state"] != "proposed":
-        o.append('<h2>Change this question</h2><form class="cform line-ren"><label class="small muted">Title</label><input type="text" name="title" value="' + E(x["title"]) + '">'
-                 '<label class="small muted">The question</label><textarea name="question" rows="2">' + E(x["question"]) + '</textarea>'
-                 '<div class="cform-f"><button type="submit">Save</button>' + (f'<button type="button" class="la" data-act="close">Close this question</button>' if x["state"] == "open" and not x.get("close_proposal") else "")
-                 + ('<button type="button" class="la" data-act="open">Open it again</button>' if x["state"] == "closed" else "") + '<span class="form-msg muted small"></span></div></form>')
+        o.append('<h2>Change this investigation</h2><form class="cform line-ren"><label class="small muted">Title</label><input type="text" name="title" value="' + E(x["title"]) + '">'
+                 '<label class="small muted">Its question</label><textarea name="question" rows="2">' + E(x["question"]) + '</textarea>'
+                 '<div class="cform-f"><button type="submit">Save</button>' + (f'<button type="button" class="la" data-act="close" data-token="{E(approve_token(f"line:{lid}:close"))}">Close this investigation</button>' if x["state"] == "open" and not x.get("close_proposal") else "")
+                 + (f'<button type="button" class="la" data-act="open" data-token="{E(approve_token(f"line:{lid}:open"))}">Open it again</button>' if x["state"] == "closed" else "") + '<span class="form-msg muted small"></span></div></form>')
         own = [n for n in mine if X[n]["line"] == lid]
         others = [y for y in d["lines"] if y["state"] == "open" and y["id"] != lid]
         if x["state"] == "open" and own and others:
-            o.append('<form class="cform line-mv"><label class="small muted">Move a page of this question to another question</label><div class="cform-f">'
+            o.append('<form class="cform line-mv"><label class="small muted">Move a page of this investigation to another investigation</label><div class="cform-f">'
                      '<select name="page">' + "".join(f'<option value="{E(n)}">{E(X[n]["title"])}</option>' for n in exp_order(own, X)) + "</select>"
                      '<select name="to">' + "".join(f'<option value="{E(y["id"])}">{E(y["title"])}</option>' for y in others) + '</select>'
-                     '<label class="small"><input type="checkbox" name="also"> as its second question</label><button type="submit">Move</button><span class="form-msg muted small"></span></div></form>')
-    o.append("</div>")
-    return shell(x["title"], f"/line/{lid}", "".join(o))
+                     '<label class="small"><input type="checkbox" name="also"> as its second investigation</label><button type="submit">Move</button><span class="form-msg muted small"></span></div></form>')
+    inv = inv_read(lid)
+    if inv:
+        return inv_page(x, inv, names, X, d, meta_h, "".join(asks), "".join(o))
+    return shell(x["title"], f"/line/{lid}", f'<div class="line-page" data-line="{E(lid)}"><h1>{E(x["title"])}</h1>' + meta_h + "".join(asks) + "".join(o) + "</div>")
 
 
-def line_post(lid, act, q):
+def line_post(handler, lid, act, q):
     """What the owner decides on a line's page. Each returns a dict; {"error": ...} when refused. Nothing but the
-    line, the page folder and the new title or question comes from the request."""
+    line, the page folder and the new title or question comes from the request. Closing and opening again are the
+    owner's own click only, as "Have this planned" is: the checks of owner_refusal and a one-time token that the
+    server writes into the page it serves to a browser, bound to this line and this act."""
     page = str(q.get("page") or "")
+    if act in ("close", "open"):
+        err = owner_refusal(handler)
+        if err:
+            return dict(error=err)
+        got = APPROVE_TOKENS.pop(q.get("token"), None) if isinstance(q.get("token"), str) and q.get("token") else None
+        if not got or got[0] != f"line:{lid}:{act}" or time.time() - got[1] > 86400:
+            return dict(error="Refused: the request does not carry the token of the page as it was shown in a browser. Load the page again and press the button.")
     if page and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", page):
         return dict(error="No such experiment page.")
     try:
@@ -5105,7 +5943,7 @@ def open_items_page():
         if not rows:
             continue
         x = L.get(lid)
-        o.append(f'<section class="oi-line"><h2>' + (f'<a href="/line/{E(lid)}">{E(x["title"])}</a>' + (" <small>(suggested question)</small>" if x["state"] == "proposed" else "") if x else "Not part of a question") + "</h2>")
+        o.append(f'<section class="oi-line"><h2>' + (f'<a href="/line/{E(lid)}">{E(x["title"])}</a>' + (" <small>(suggested investigation)</small>" if x["state"] == "proposed" else "") if x else "Not part of an investigation") + "</h2>")
         for who in ("owner", "agent"):
             mine = sorted([it for it in rows if (it.get("who") == who) or (who == "agent" and it.get("who") != "owner")], key=key)
             if mine:
@@ -6062,7 +6900,7 @@ def tour_specs():
         pages.insert(1, ("/" + X[n]["page"], "an experiment page"))
     ls = lines.load()["lines"]
     if ls:
-        pages.append((f"/line/{ls[0]['id']}", "the page of a question"))
+        pages.append((f"/line/{ls[0]['id']}", "the page of an investigation"))
     specs = [dict(kind="page", ref=u, what=w, max_h=2200) for u, w in pages]
     drawers = ["archmage", "owl", "news", "work", "needs"] + ["adv:" + cid for cid in castlib.advisors()] + [m["name"] for m in machines_client()[:1]]
     for dr in drawers:
@@ -6545,7 +7383,7 @@ def settings_page():
     oi = ([("/open-items.md", "Open items", "what is still to be done")] if ex("open-items.md") else []) + [("/open-items/old", "Old items", "the owner's three choices"), ("/proposals", "Proposals", "runs proposed by the Duelist and others")]
     o.append('<section><h2 id="open">Open items</h2>' + items(oi) + "</section>")
     other = [("/experiments/index.md", "All experiments", ""), ("/findings/index.md", "Findings, front page", ""), ("/log/index.md", "The diary, front page", ""),
-             ("/line/", "All questions", ""), ("/notation/log", "Notation changes", "the log of the notation page"), ("/commit", "Commit", "proposed commits"), ("/machines", "Machines", "")]
+             ("/line/", "All investigations", ""), ("/notation/log", "Notation changes", "the log of the notation page"), ("/commit", "Commit", "proposed commits"), ("/machines", "Machines", "")]
     o.append('<section><h2 id="other">Other pages of the Lab</h2>' + items([x for x in other if not x[0].endswith(".md") or ex(x[0].lstrip("/"))]) + "</section></div>")
     return shell("Lab settings and manual", "/settings", '<div class="set-page">' + "".join(o) + "</div>")
 
@@ -6698,6 +7536,14 @@ class H(BaseHTTPRequestHandler):
         ckp = re.fullmatch(r"/api/check/(text|look)/([a-z0-9]+)/([a-z]+)", path)
         ncp = re.fullmatch(r"/api/notation/([a-z0-9-]{6,40})/([a-z]+)", path)
         flp = re.fullmatch(r"/api/flag/([a-z0-9][a-z0-9_-]*-\d+)/(fix|putoff)", path)
+        plp = re.fullmatch(r"/api/line/([a-z0-9-]+)/plan", path)
+        if plp:   # the owner's "Have this planned" on an option of an investigation page
+            try:
+                q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                r = plan_post(self, plp.group(1), q if isinstance(q, dict) else {})
+            except Exception as e:  # noqa: BLE001
+                r = dict(error=repr(e)[:300])
+            return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
         if flp:   # the owner's two buttons on the page of a flag
             try:
                 q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -6763,7 +7609,8 @@ class H(BaseHTTPRequestHandler):
                         pass
                 return self.send(json.dumps(dict(error=err) if err else dict(ok=True)), "application/json")
             if lp:   # the owner decides on a line of inquiry, on its page
-                return self.send(json.dumps(line_post(lp.group(1), lp.group(2), q if isinstance(q, dict) else {})), "application/json")
+                r = line_post(self, lp.group(1), lp.group(2), q if isinstance(q, dict) else {})
+                return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
             if m:
                 return self.send(json.dumps(cast_post(m.group(1), m.group(2), q if isinstance(q, dict) else {})), "application/json")
             if v:
@@ -6856,12 +7703,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send(proposals_page())
             if path.rstrip("/") == "/settings":
                 return self.send(settings_page())
+            im = re.fullmatch(r"/investigations/([a-z0-9-]+)(?:\.md)?/?", path)
+            if im and inv_rel(im.group(1)) and any(x["id"] == im.group(1) for x in lines.load()["lines"]):
+                self.send_response(302); self.send_header("Location", f"/line/{im.group(1)}"); self.send_header("Content-Length", "0"); self.end_headers(); return
             if path.rstrip("/") == "/line":
                 return self.send(line_list_page())
             lm = re.fullmatch(r"/line/([a-z0-9-]+)/?", path)
             if lm:
                 page = line_page(lm.group(1))
-                return self.send(page) if page else self.send(shell("Not found", "/line/", '<h1>Not found</h1><p>No such question. <a href="/line/">The questions</a>.</p>'), code=404)
+                return self.send(page) if page else self.send(shell("Not found", "/line/", '<h1>Not found</h1><p>No such investigation. <a href="/line/">The investigations</a>.</p>'), code=404)
             cm = re.fullmatch(r"/chat/([a-z]+)(?:/([a-z0-9]+))?/?", path)
             if cm:
                 cid, tid = cm.group(1), cm.group(2)
@@ -7010,9 +7860,9 @@ def check():
         for n, e in exp_index().items():
             for k in ("line_row", "also_row"):
                 if e[k] and not e[k.split("_")[0]]:
-                    print(f"NOTE experiments/{n}: the {'Line' if k == 'line_row' else 'Also'} row names no question of lines.json: {e[k]}")
+                    print(f"NOTE experiments/{n}: the {'Line' if k == 'line_row' else 'Also'} row names no investigation (line) of lines.json: {e[k]}")
     except Exception as e:  # noqa: BLE001
-        print(f"FAIL the pages of the questions: {e!r}"); bad += 1
+        print(f"FAIL the pages of the investigations: {e!r}"); bad += 1
     try:   # the Chatelaine's pages render too; an item not in the fixed form is noticed, not counted
         open_items_page(); briefing_page()
         for p in chat.problems() if "```item" in read_text(chat.PAGE) else []:
@@ -7040,6 +7890,16 @@ def check():
             print(f"FAIL {rel} shown with its full record: {e!r}"); bad += 1
         for w in short_warnings(rel):
             print(f"WARN {rel}: {w}"); warned += 1
+    for x in lines.load()["lines"]:   # an investigation's own page: its fixed form is noticed, not counted
+        try:
+            for w in inv_warnings(x["id"]):
+                print(f"WARN {INV_DIR}/{x['id']}.md: {w}"); warned += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"FAIL {INV_DIR}/{x['id']}.md: {e!r}"); bad += 1
+    for rel in sorted(all_pages()):   # an investigation page that names no investigation of lines.json
+        r = rel.replace(os.sep, "/")
+        if r.startswith(INV_DIR + "/") and r.count("/") == 1 and r.endswith(".md") and r[len(INV_DIR) + 1:-3] not in {x["id"] for x in lines.load()["lines"]} and not r.endswith("/index.md"):
+            print(f"WARN {r}: no investigation of lines.json has the id {r[len(INV_DIR) + 1:-3]}, so the page is shown only at its own address"); warned += 1
     for rel in sorted(all_pages()):   # an experiment's full record: what a placing step left behind is noticed, not counted
         r = rel.replace(os.sep, "/")
         if r.startswith("experiments/") and r.endswith("/index.md"):

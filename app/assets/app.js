@@ -701,12 +701,48 @@ if (LP) {
   const tell = (el, d) => { const m = (el.closest(".line-ask, form, td, .cform-f") || LP).querySelector(".form-msg"); if (d.error) { if (m) { m.textContent = d.error; m.classList.add("bad"); } else alert(d.error); return false; } return true; };
   LP.addEventListener("click", async e => {
     const b = e.target.closest("button.la"); if (!b) return; b.disabled = true;
-    const d = await post(b.dataset.act, b.dataset.page ? {page: b.dataset.page} : {});
+    const body = {}; if (b.dataset.page) body.page = b.dataset.page; if (b.dataset.token) body.token = b.dataset.token;   // closing and opening again carry the page's one-time token
+    const d = await post(b.dataset.act, body);
     if (tell(b, d)) location.href = b.dataset.act === "decline" ? "/" : location.pathname; else b.disabled = false;
   });
   LP.addEventListener("submit", async e => { if (!e.target.matches(".line-mv")) return; e.preventDefault(); const f = e.target, d = await post("move", {page: f.elements.page.value, to: f.elements.to.value, also: f.elements.also.checked}); if (tell(f, d)) location.reload(); });
   LP.addEventListener("submit", async e => { if (!e.target.matches(".line-ren")) return; e.preventDefault(); const f = e.target, d = await post("rename", {title: f.elements.title.value, question: f.elements.question.value}); if (tell(f, d)) location.reload(); });
 }
+// ---- the map of an investigation (server.py, inv_map_html): a chip opens the list of its experiments under its row; one open per row
+document.addEventListener("click", e => {
+  const c = e.target.closest(".inv-map button.chip[aria-controls]"); if (!c) return;
+  const box = c.closest(".lvl"), open = c.getAttribute("aria-expanded") === "true";
+  box.querySelectorAll("button.chip[aria-controls]").forEach(b => { b.setAttribute("aria-expanded", "false"); const p = document.getElementById(b.getAttribute("aria-controls")); if (p) p.hidden = true; });
+  if (!open) { c.setAttribute("aria-expanded", "true"); const p = document.getElementById(c.getAttribute("aria-controls")); if (p) { p.hidden = false; if (p.getBoundingClientRect().bottom > innerHeight) p.scrollIntoView({block: "nearest"}); } }
+});
+// ---- the ways forward of an investigation (server.py, inv_act_row): a row opens on a click or a tap anywhere but its
+// action, one at a time; "Have this planned" asks the Archmage for a proposal (owner only, with the token the page was
+// served with); closing ("Stop here", "Close it") asks once more first
+const invRow = (row, open) => {
+  const t = row.querySelector(".inv-act-t"), d = document.getElementById(t.getAttribute("aria-controls"));
+  t.setAttribute("aria-expanded", open ? "true" : "false"); row.classList.toggle("open", open); if (d) d.hidden = !open;
+};
+document.addEventListener("click", e => {
+  const row = e.target.closest(".inv-act"); if (!row || e.target.closest(".inv-act-a, .inv-act-d")) return;
+  if (!e.target.closest(".inv-act-h")) return;
+  const open = row.querySelector(".inv-act-t").getAttribute("aria-expanded") !== "true";
+  document.querySelectorAll(".inv-act.open").forEach(r => { if (r !== row) invRow(r, false); });
+  invRow(row, open);
+});
+if (/^#opt-/.test(location.hash)) { const r = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (r && r.classList.contains("inv-act")) invRow(r, true); }
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".inv-act button[data-plan]"); if (!b) return;
+  const m = b.parentNode.querySelector(".form-msg"), lid = b.closest("[data-line]").dataset.line;
+  b.disabled = true; if (m) { m.textContent = "…"; m.classList.remove("bad"); }
+  let d; try { d = await (await fetch(`/api/line/${lid}/plan`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key: b.dataset.plan, token: b.dataset.token})})).json(); }
+  catch (err) { d = {error: "The Lab's server did not answer."}; }
+  if (d.error) { if (m) { m.textContent = d.error; m.classList.add("bad"); } else alert(d.error); return; }
+  location.reload();
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest(".inv-end button.la[data-act=close]"); if (!b) return;
+  if (!confirm("Close this investigation? It moves to the closed ones, and you can open it again on this page.")) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 // ---- the open items: ask the Chatelaine to look now; on the page of old items, the owner's three choices
 async function oiPost(body) { try { return await (await fetch("/api/open-items", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json(); } catch (e) { return {error: "The Lab's server did not answer."}; } }
 if ($("oi-look")) $("oi-look").addEventListener("click", async e => { const b = e.currentTarget, m = b.parentNode.querySelector(".form-msg"); b.disabled = true; const d = await oiPost({act: "look"}); m.textContent = d.error || d.note || ""; m.classList.toggle("bad", !!d.error); if (d.error) b.disabled = false; });
@@ -940,7 +976,7 @@ addEventListener("load", () => {
   const scopes = art.querySelectorAll(".words-scope").length ? [...art.querySelectorAll(".words-scope")] : [art];
   const words = [], boxes = [];
   const part = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  const SKIP = "h1,h2,h3,h4,h5,h6,a,code,pre,kbd,figure,figcaption,svg,script,style,button,input,select,textarea,label,summary,nav,header,aside,details.words,.katex,.term,.exp-head";
+  const SKIP = "h1,h2,h3,h4,h5,h6,a,code,pre,kbd,figure,figcaption,svg,script,style,button,input,select,textarea,label,summary,nav,header,aside,details.words,.katex,.term,.exp-head,.no-words,.inv-map";
   for (const scope of scopes) {
     const box = scope.querySelector("details.words");
     if (!box) continue;

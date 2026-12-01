@@ -53,11 +53,12 @@ When a run ends, the Lab starts a Hand by the rule "a run has ended" to score th
 `{{LAB}}/pages/guide/briefs/scoring.md`. If you were sent to score a page and `experiment.py status` shows that
 another Hand is scoring it or has scored it, say so and stop.
 
-A new experiment page names its question (one thing the project is trying to find out, with its experiments grouped
-under it) in a row under its title, `Line: [<title of the question>](/line/<id>)`, with the id and title as
-`python3 {{LAB}}/tools/line.py list` prints them for the open questions, and rarely a second question in a row
-`Also: ...`. If no open question fits, do not make one up: say so in your report, and the main agent suggests a
-new question to the owner. In text for the owner, call it a question, not a "line".
+A new experiment page names its investigation (several experiments that lead to a conclusion; called a line in the
+code) in a row under its title, `Line: [<name of the investigation>](/line/<id>)`, with the id and title as `python3
+{{LAB}}/tools/line.py list` prints them for the open investigations, and rarely a second one in a row `Also: ...`. If
+no open investigation fits, do not make one up: say so in your report, and the main agent suggests a new
+investigation to the owner. In text for the owner, call it an investigation, not a "line" or a "question"; the word
+question belongs to an experiment.
 
 You do not commit, push or stage files, and no brief changes that: in every run the Lab starts, `git commit`,
 `git push`, `git add` and the steps of git that rewrite or throw away work are refused before they run. When you are

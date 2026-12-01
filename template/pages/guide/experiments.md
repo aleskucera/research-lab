@@ -93,12 +93,12 @@ Each experiment has a folder `experiments/<date>-<short-name>/` with:
   allowed.
 - A page that repeats an earlier experiment has the line `Repeats: <folder name of the earlier page>` under its
   title. A page is a record and is not rewritten, so a repeat is always a new page.
-- Every page names its question (one thing the project is trying to find out, with its experiments grouped under
-  it) in a row under its title (and under `Repeats:`): `Line: [<title of the question>](/line/<id>)`, as
-  `python3 {{LAB}}/tools/line.py list` prints the open questions; rarely a second question in a row `Also: ...`. The
-  row keeps the name `Line:`, since it is not the page's own section "Question". When no open question fits, the
-  Archmage suggests a new one and the owner confirms it; the Lab then writes the row. The questions and their pages are
-  in the left panel and on `/line/<id>`.
+- Every page names its investigation (several experiments that lead to a conclusion, with a short name and a main
+  question; see [investigations](investigations.md)) in a row under its title (and under `Repeats:`):
+  `Line: [<name of the investigation>](/line/<id>)`, as `python3 {{LAB}}/tools/line.py list` prints the open ones; rarely
+  a second one in a row `Also: ...`. The row keeps the name `Line:`, the old word in the code. When no open
+  investigation fits, the Archmage suggests a new one and the owner confirms it; the Lab then writes the row. The
+  investigations and their pages are in the left panel and on `/line/<id>`.
 - `fig.py`: makes the figures. `data/`: the numbers they use. `fig/`: the figures.
 - **The short page**, `short.md` beside the full record `index.md`, is the owner's page (a trial shape of 30.11.2026
   that the owner is still judging). It is written twice by the Writer: first as a proposal at planning, then rewritten

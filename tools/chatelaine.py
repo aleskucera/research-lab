@@ -366,7 +366,7 @@ def facts_md(f):
     o = [f"# Facts of {eu_date(f['day'])}", "", "Gathered by the Chatelaine from the records of the Lab. Times are local; dates are written 28.11.2026.", ""]
     def sec(title, rows):
         o.append(f"## {title}"); o.extend(rows or ["- none"]); o.append("")
-    lt = lambda e: f" (question: {e['line_title']})" if e.get("line_title") else " (no question)"  # noqa: E731
+    lt = lambda e: f" (investigation: {e['line_title']})" if e.get("line_title") else " (no investigation)"  # noqa: E731
     sec("Experiments launched", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}" + (f" on {e['where']}" if e.get("where") else "") + (f"; launched without approval: {e['forced']}" if e.get("forced") else "") for e in f["experiments_launched"]])
     sec("Runs that ended", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}: after {e['minutes']} min" + (f" (expected {e['expected']:g} min)" if e.get("expected") else "") + (f", start command ended with code {e['exit']}" if e.get("exit") not in (None, 0) else "") for e in f["runs_ended"]])
     sec("Experiments scored", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}" + "".join(f"\n  - {b}" for b in e["bars"]) for e in f["experiments_scored"]])
@@ -374,9 +374,9 @@ def facts_md(f):
     sec("Rulings of reviewers", [f"- {fmt(r['t'])} {r['who']} on {r['page'] or 'no page'}: " + (r["ruling"] or r["status"]) + (f". {r['reason']}" if r.get("reason") else "") for r in f["rulings"]])
     sec("Commits", [f"- {c}" for c in f["commits"]])
     sec("Pages added", [f"- {p}" for p in f["pages_added"]])
-    sec("Questions confirmed or closed", [f"- confirmed: {x['title']}" for x in f["lines_confirmed"]] + [f"- closed: {x['title']}" for x in f["lines_closed"]])
+    sec("Investigations confirmed or closed", [f"- confirmed: {x['title']}" for x in f["lines_confirmed"]] + [f"- closed: {x['title']}" for x in f["lines_closed"]])
     sec("Conversations (titles only)", [f"- with {c['advisor']}: {c['title']} (asked by {c['asked_by']})" for c in f["advisor_threads"]] + ([f"- {f['archmage_messages']} messages to the Archmage"] if f["archmage_messages"] else []))
-    sec("Questions open or suggested", [f"- {x['title']} ({ {'proposed': 'suggested'}.get(x['state'], x['state'])}): {x['question']}" for x in f["lines"]])
+    sec("Investigations open or suggested", [f"- {x['title']} ({ {'proposed': 'suggested'}.get(x['state'], x['state'])}): {x['question']}" for x in f["lines"]])
     return "\n".join(o)
 
 
@@ -404,8 +404,8 @@ def write_log(day, writer_cmd=None):
     old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
     long_day = eu_date(day)
     part = old is not None and not old.lstrip().startswith("<!-- written by the Lab")
-    task = (f"Write the log page of {long_day} from the facts file, organized by question: one section per question that has anything that day (a heading `### <title of the question>`), "
-            "then a section `### Not in a question` when needed, then `### The Lab` for commits, pages and conversations. Each section is a short list of what happened, conclusion first, "
+    task = (f"Write the log page of {long_day} from the facts file, organized by investigation (called a line or question in the facts): one section per investigation that has anything that day (a heading `### <title of the investigation>`), "
+            "then a section `### Not in an investigation` when needed, then `### The Lab` for commits, pages and conversations. Each section is a short list of what happened, conclusion first, "
             "with the links the facts give. Only what the facts say; numbers exactly as written there; no file paths beyond those in the facts. "
             "Write dates as 28.11.2026, or 28.11. where the year is clear (day.month, no leading zeros), never 28 November or 2026-11-28 in prose. "
             + ("Do not write a title: the text goes under a heading of the existing page." if part else f"Start with the title `# {long_day}`."))
@@ -432,11 +432,11 @@ BRIEFING_TASK = """Write this morning's briefing for the owner of the project, i
 nothing else. The form, exactly:
 
 1. One sentence that says what matters most this morning.
-2. For each question in the facts that has anything to say (open questions first, then suggested ones, marked
-   "(suggested)"; in the facts a question is called a "line", and its state "open" means confirmed, "proposed" suggested), a heading `### <title of the question>` and one short paragraph: what ended or was scored since the last
+2. For each investigation in the facts that has anything to say (open ones first, then suggested ones, marked
+   "(suggested)"; in the facts an investigation is called a "line" or a question, and its state "open" means confirmed, "proposed" suggested), a heading `### <title of the investigation>` and one short paragraph: what ended or was scored since the last
    briefing (with the scored bars as the facts give them: holds, fails or not decidable, with the number), what runs
    and when it ends, what is open. Link the experiment pages with the links in the facts.
-3. Things that belong to no question go under `### Not in a question`, in the same way.
+3. Things that belong to no investigation go under `### Not in an investigation`, in the same way.
 4. `### Needs you`: a list of what waits for the owner, each with its link.
 5. `### Can wait`: a short list of the rest, including open items older than seven days, which are put to the owner
    on the page [Old open items](/open-items/old).
@@ -471,7 +471,7 @@ def briefing_plain(f, why):
         rows = groups.get(lid)
         if not rows:
             continue
-        o.append(f"### {L[lid]['title']}" + (" (suggested)" if L[lid]["state"] == "proposed" else "") if lid else "### Not in a question")
+        o.append(f"### {L[lid]['title']}" + (" (suggested)" if L[lid]["state"] == "proposed" else "") if lid else "### Not in an investigation")
         for k, e in rows:
             if k == "scored":
                 o.append(f"- Scored: [{e['title']}]({e['url']})" + "".join(f"\n  - {b}" for b in e["bars"]))

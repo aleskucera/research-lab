@@ -52,7 +52,7 @@ put to the owner on the page `/open-items/old`.
   The fields `raised` and `kept until` keep this form, which the Lab reads; dates elsewhere, outside the item
   blocks, are written 28.11.2026.
 - `who`: `owner` when it needs the owner's decision, `agent` when an agent can simply do it.
-- `line`: the id of the question it belongs to (`python3 {{LAB}}/tools/line.py list`), or empty.
+- `line`: the id of the investigation (line) it belongs to (`python3 {{LAB}}/tools/line.py list`), or empty.
 - `state`: `open`, or `done` when the records show it is done (say where, in `next`). Never write `dropped` or
   `kept until <date>`: those are the owner's choices, and the Lab writes them.
 - A value may go on over more lines that start with two spaces.

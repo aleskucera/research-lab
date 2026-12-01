@@ -1,5 +1,6 @@
-"""Questions: a question is one thing the project is trying to find out, with its experiments grouped under it.
-(In the code and in lines.json a question is still called a "line".) Used from the project root:
+"""Investigations (lines): an investigation is several experiments that lead to a conclusion, with a short name and a
+main question. Until 1.12.2026 it was called a "question"; in the code, in lines.json and in this tool's commands it
+is still a "line", and "question" in the commands below means the investigation. Used from the project root:
 
     python3 <Lab folder>/tools/line.py list
     python3 <Lab folder>/tools/line.py propose "<title>" --question "<the question in one or two sentences>" [--findings <findings page>] [--why "<why a new question>"]
@@ -20,6 +21,10 @@ The questions are kept in <Lab folder>/lines.json, which belongs in git: each wi
 full, a state (proposed, open or closed; shown as suggested, open or closed), the findings page that holds its
 current answer, and dates; and the suggested assignments of pages that are not yet confirmed. Once confirmed, an
 assignment lives in the page's own `Line:` row, and the row is what counts.
+
+An investigation may also have a page written by hand, <Lab folder>/pages/investigations/<id>.md, with its main
+question, the conclusion so far and a map of how it narrowed down (form in guide/investigations.md); /line/<id>
+then shows that page, with the Lab's record of the investigation folded under it.
 
 The same file is the library the app (app/server.py) uses.
 """
@@ -404,7 +409,7 @@ def pending():
 
 # ------------------------------------------------------------------ the command line
 def main():
-    ap = argparse.ArgumentParser(description="Suggest questions (each one thing the project is trying to find out), put pages under them, suggest closing one; list them. See the top of this file.")
+    ap = argparse.ArgumentParser(description="Suggest investigations (lines: several experiments toward one conclusion), put pages under them, suggest closing one; list them. See the top of this file.")
     ap.add_argument("verb", choices=["list", "propose", "assign", "close-proposal"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--question", default=None)
@@ -419,7 +424,7 @@ def main():
         if a.verb == "list":
             d = load()
             if not d["lines"]:
-                print("No questions yet. Suggest one:  " + tool + ' propose "<title>" --question "<the question>"')
+                print("No investigations (lines) yet. Suggest one:  " + tool + ' propose "<title>" --question "<the question>"')
             for x in sorted(d["lines"], key=lambda x: (STATES.index(x["state"]), x["title"])):
                 names = [n for n in experiments() if x["id"] in (page_lines(d, n)["line"], page_lines(d, n)["also"])]
                 prop = [n for n, p in d["proposed"].items() if x["id"] in (p.get("line"), p.get("also"))]
@@ -428,13 +433,13 @@ def main():
                       + (f"\n    pages: {', '.join(names)}" if names else "") + (f"\n    suggested pages: {', '.join(prop)}" if prop else ""))
             free = [n for n in experiments() if not page_lines(d, n)["line"] and n not in d["proposed"]]
             if free:
-                print("Not in a question yet: " + ", ".join(free))
+                print("Not in an investigation (line) yet: " + ", ".join(free))
             return
         if a.verb == "propose":
             if not a.args:
                 ap.error("give the title of the question")
             x = propose(" ".join(a.args), a.question, by=by, findings=a.findings, why=a.why)
-            print(f"Suggested the question “{x['title']}” ({x['id']}). The owner confirms or declines it on its page /line/{x['id']}; until then it is shown as a suggestion. "
+            print(f"Suggested the investigation (line) “{x['title']}” ({x['id']}). The owner confirms or declines it on its page /line/{x['id']}; until then it is shown as a suggestion. "
                   f"Put pages into it with:  {tool} assign <experiment folder> {x['id']}")
             return
         if a.verb == "assign":
@@ -442,14 +447,14 @@ def main():
                 ap.error("assign <experiment folder> <question id> [--also <question id>]")
             name = a.args[0].strip("/").split("/")[-2] if a.args[0].endswith("index.md") else a.args[0].strip("/").split("/")[-1]
             ln, al = assign(name, " ".join(a.args[1:]), a.also, by=by, why=a.why)
-            print(f"Suggested {name} for the question “{ln['title']}”" + (f", and for “{al['title']}” as its second question" if al else "") + ". The owner confirms it on the question's page; "
+            print(f"Suggested {name} for the investigation (line) “{ln['title']}”" + (f", and for “{al['title']}” as its second investigation" if al else "") + ". The owner confirms it on the investigation's page; "
                   "the Lab then writes the `Line:` row into the experiment page.")
             return
         if a.verb == "close-proposal":
             if len(a.args) < 2:
                 ap.error('close-proposal <question id> "<reason>"')
             x = close_proposal(a.args[0], " ".join(a.args[1:]), by=by)
-            print(f"Suggested closing the question “{x['title']}”. The owner closes it or keeps it open on its page /line/{x['id']}.")
+            print(f"Suggested closing the investigation (line) “{x['title']}”. The owner closes it or keeps it open on its page /line/{x['id']}.")
     except ValueError as e:
         sys.exit(str(e))
 
