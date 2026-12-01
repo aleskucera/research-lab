@@ -5575,6 +5575,8 @@ def line_page(lid):
         meta.append(f"confirmed {E(eu_text(x['opened']))}")
     if x.get("closed"):
         meta.append(f"closed {E(eu_text(x['closed']))}")
+    for m in x.get("merged_from") or []:
+        meta.append(f"“{E(m.get('title') or m.get('id') or '')}” merged into it {E(eu_text(m.get('merged') or ''))}")
     meta_h = '<p class="line-meta">' + " · ".join(m for m in meta if m) + "</p>"
     if x["state"] == "proposed":
         pages = [n for n in names if n in X]
@@ -7706,6 +7708,11 @@ class H(BaseHTTPRequestHandler):
             im = re.fullmatch(r"/investigations/([a-z0-9-]+)(?:\.md)?/?", path)
             if im and inv_rel(im.group(1)) and any(x["id"] == im.group(1) for x in lines.load()["lines"]):
                 self.send_response(302); self.send_header("Location", f"/line/{im.group(1)}"); self.send_header("Content-Length", "0"); self.end_headers(); return
+            fm = re.fullmatch(r"/(?:line|investigations)/([a-z0-9-]+)(?:\.md)?/?", path)   # the id of an investigation merged into another
+            if fm and not any(x["id"] == fm.group(1) for x in lines.load()["lines"]) and not (path.startswith("/investigations/") and inv_rel(fm.group(1))):
+                into = lines.merged_into(lines.load(), fm.group(1))
+                if into:
+                    self.send_response(302); self.send_header("Location", f"/line/{into['id']}"); self.send_header("Content-Length", "0"); self.end_headers(); return
             if path.rstrip("/") == "/line":
                 return self.send(line_list_page())
             lm = re.fullmatch(r"/line/([a-z0-9-]+)/?", path)

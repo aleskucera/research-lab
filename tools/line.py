@@ -6,6 +6,12 @@ is still a "line", and "question" in the commands below means the investigation.
     python3 <Lab folder>/tools/line.py propose "<title>" --question "<the question in one or two sentences>" [--findings <findings page>] [--why "<why a new question>"]
     python3 <Lab folder>/tools/line.py assign <experiment folder> <question id> [--also <question id>] [--why "<why it belongs there>"]
     python3 <Lab folder>/tools/line.py close-proposal <question id> "<reason>"
+    python3 <Lab folder>/tools/line.py merge <id to keep> <id to fold into it> [--title "<name>"] [--question "<main question>"] [--findings-note "<items>"] --why "<why>"
+
+`merge` folds one suggested investigation into another suggested one: its pages (suggested as main or as second
+investigation) move to the one kept, its id is kept as a former id (so /line/<old id> leads to the merged page), and
+the merge is recorded on the investigation kept (`merged_from`). Both must still be suggested; the result stays
+suggested. Confirmed investigations are merged by the owner in the Lab, not by this tool.
 
 A question is named by its id or its title. Everything this tool records is a suggestion for the owner of the
 project: a new question, a page put under a question, a question to close. The owner confirms or declines each on the
@@ -94,6 +100,12 @@ def find(d, ref):
     return next((x for x in d["lines"] if x["id"] == ref), None) or next((x for x in d["lines"] if x["title"].lower() == low), None)
 
 
+def merged_into(d, ref):
+    """The line that an id merged away now lives in (its `former_ids`), or None."""
+    ref = str(ref or "").strip()
+    return next((x for x in d["lines"] if ref in (x.get("former_ids") or [])), None)
+
+
 # ------------------------------------------------------------------ the rows of an experiment page
 def page_path(name):
     return os.path.join(PAGES, "experiments", name, "index.md")
@@ -180,7 +192,7 @@ def propose(title, question, by="archmage", findings=None, why=None, line_id=Non
             raise ValueError(f"A question called “{title}” exists already: {find(d, title)['id']}.")
         lid = line_id or slug(title)
         base, k = lid, 2
-        while any(x["id"] == lid for x in d["lines"]):
+        while any(x["id"] == lid for x in d["lines"]) or merged_into(d, lid):
             lid, k = f"{base}-{k}", k + 1
         x = dict(id=lid, title=title, question=question, state="proposed", findings=findings or None, findings_note=None,
                  created=today(), opened=None, closed=None, proposed_by=by, proposed_t=time.time(), why=why or None, close_proposal=None)
@@ -223,6 +235,70 @@ def close_proposal(line, reason, by="archmage"):
             raise ValueError(f"The question “{x['title']}” is {WORD[x['state']]}; only an open question can be suggested for closing.")
         x["close_proposal"] = dict(by=by, reason=reason, t=time.time())
         return x
+    return change(put)
+
+
+def merge(keep, gone, by="archmage", why=None, title=None, question=None, findings_note=None):
+    """Fold the suggested line `gone` into the suggested line `keep`. The suggested pages of `gone` (main or second)
+    move to `keep`, a page that would then name `keep` twice keeps it once as its main line. `gone` leaves the list of
+    lines; its record, the date and the reason are kept on `keep` under `merged_from`, and its id under `former_ids`.
+    A new name, main question or findings note for `keep` may be given. Refused unless both are still suggested."""
+    why = " ".join(str(why or "").split())[:400]
+    if not why:
+        raise ValueError("Give the reason for the merge in one sentence (--why).")
+
+    def put(d):
+        a, b = find(d, keep), find(d, gone)
+        if not a:
+            raise ValueError(f"No investigation {keep!r}.")
+        if not b:
+            raise ValueError(f"No investigation {gone!r}.")
+        if a["id"] == b["id"]:
+            raise ValueError("The two investigations are the same.")
+        for x in (a, b):
+            if x["state"] != "proposed":
+                raise ValueError(f"The investigation “{x['title']}” is {WORD[x['state']]}, not only suggested. Merging investigations the owner has "
+                                 "confirmed is the owner's decision: the owner does it in the Lab, on their pages (move the pages, then close one).")
+        if title:
+            t = " ".join(str(title).split())[:120]
+            other = find(d, t)
+            if other and other["id"] not in (a["id"], b["id"]):
+                raise ValueError(f"Another investigation is called “{t}”: {other['id']}.")
+        moved = []
+        for name, p in d["proposed"].items():
+            hit = False
+            for k in ("line", "also"):
+                if p.get(k) == b["id"]:
+                    p[k], hit = a["id"], True
+            if p.get("also") and p.get("also") == p.get("line"):
+                p["also"] = None
+            if not p.get("line") and p.get("also"):
+                p["line"], p["also"] = p["also"], None
+            if hit:
+                moved.append(name)
+        rows = []   # pages whose own `Line:` or `Also:` row names `gone` (a Hand writes the row for a suggested line too)
+        for name in experiments():
+            cur = page_lines(d, name)
+            if b["id"] in (cur["line"], cur["also"]):
+                rows.append((name, cur))
+        rec = {k: b.get(k) for k in ("id", "title", "question", "findings", "findings_note", "created", "proposed_by", "why")}
+        rec.update(merged=today(), merged_t=time.time(), merged_by=by, merge_why=why, title_before=a["title"], question_before=a["question"])
+        a.setdefault("merged_from", []).append(rec)
+        a["former_ids"] = sorted(set(a.get("former_ids") or []) | set(b.get("former_ids") or []) | {b["id"]})
+        if title:
+            a["title"] = " ".join(str(title).split())[:120]
+        if question and " ".join(str(question).split()):
+            a["question"] = " ".join(str(question).split())[:600]
+        if findings_note is not None:
+            a["findings_note"] = " ".join(str(findings_note).split())[:200] or None
+        d["lines"].remove(b)
+        for name, cur in rows:
+            line = a["id"] if cur["line"] == b["id"] else cur["line"]
+            also = a["id"] if cur["also"] == b["id"] else cur["also"]
+            also = None if also == line else also
+            write_rows(name, find(d, line) if line else None, find(d, also) if also else None)
+            moved.append(name)
+        return a, rec, sorted(set(moved))
     return change(put)
 
 
@@ -410,12 +486,14 @@ def pending():
 # ------------------------------------------------------------------ the command line
 def main():
     ap = argparse.ArgumentParser(description="Suggest investigations (lines: several experiments toward one conclusion), put pages under them, suggest closing one; list them. See the top of this file.")
-    ap.add_argument("verb", choices=["list", "propose", "assign", "close-proposal"])
+    ap.add_argument("verb", choices=["list", "propose", "assign", "close-proposal", "merge"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--question", default=None)
     ap.add_argument("--findings", default=None, help="propose: the findings page that holds the question's current answer, under pages/")
     ap.add_argument("--also", default=None, help="assign: a second question, rarely")
-    ap.add_argument("--why", default=None, help="propose, assign: one sentence for the owner")
+    ap.add_argument("--why", default=None, help="propose, assign, merge: one sentence for the owner")
+    ap.add_argument("--title", default=None, help="merge: a new name for the investigation kept")
+    ap.add_argument("--findings-note", default=None, help="merge: which items of the findings page it holds")
     ap.add_argument("--by", default=None, help="who suggests it; by default the Archmage")
     a = ap.parse_intermixed_args()
     by = a.by if a.by in ("archmage", "you", "worker") else "archmage"
@@ -455,6 +533,13 @@ def main():
                 ap.error('close-proposal <question id> "<reason>"')
             x = close_proposal(a.args[0], " ".join(a.args[1:]), by=by)
             print(f"Suggested closing the investigation (line) “{x['title']}”. The owner closes it or keeps it open on its page /line/{x['id']}.")
+            return
+        if a.verb == "merge":
+            if len(a.args) != 2:
+                ap.error('merge <id to keep> <id to fold into it> [--title "<name>"] [--question "<main question>"] [--findings-note "<items>"] --why "<why>"')
+            x, rec, moved = merge(a.args[0], a.args[1], by=by, why=a.why, title=a.title, question=a.question, findings_note=a.findings_note)
+            print(f"Merged the suggested investigation “{rec['title']}” ({rec['id']}) into “{x['title']}” ({x['id']}); it stays suggested, and the owner confirms or declines it on /line/{x['id']}. "
+                  f"/line/{rec['id']} now leads there. Pages moved: {', '.join(moved) or 'none'}.")
     except ValueError as e:
         sys.exit(str(e))
 
