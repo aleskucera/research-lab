@@ -74,7 +74,7 @@ would confirm it.
 
 Record each flag in the card of the family, whether you return or flag:
 
-    python3 {{LAB}}/tools/experiment.py flag add --family <family> --by speed --what "<what is slow>" --seen "<the experiment and the place where you saw it>" --recognize "<how to recognize it elsewhere>" --saving <minutes saved per run> [--share <part of a run it saves, 0 to 1>] [--file <path from the top of the project> [--function <name>]]
+    python3 {{LAB}}/tools/experiment.py flag add --family <family> --by speed --what "<what is slow>" --seen "<the experiment and the place where you saw it>" --recognize "<how to recognize it elsewhere>" --saving <minutes saved per run> [--fix <minutes the fix would take, if you can estimate it>] [--plain "<what it is, in one plain sentence for the owner>"] [--share <part of a run it saves, 0 to 1>] [--file <path from the top of the project> [--function <name>]]
 
 `--recognize` is one sentence, written for a fast model that will read another script and decide whether the same
 problem is in it: say what the code looks like, not what it is called here. `--file` and `--function` name the
@@ -102,4 +102,4 @@ its text are added by the Lab; do not write them by hand.
 
 Close with the page and the report:
 
-    python3 {{LAB}}/tools/work.py done "Speed review" --who speed --page experiments/<folder> --link /experiments/<folder>/time.md --ruling <fine|flag|return> --reason "<one or two sentences, with the arithmetic>" [--saves <minutes>] --say "<message>"
+    python3 {{LAB}}/tools/work.py done "Speed review" --who speed --page experiments/<folder> --link /experiments/<folder>/time.md --ruling <fine|flag|return> --reason "<one or two sentences, with the arithmetic>" [--saves <minutes>] --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> [--flag <id of the flag on the card that the note is about>] --say "<message>"

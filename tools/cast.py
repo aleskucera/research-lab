@@ -28,6 +28,7 @@ FIELDS = ("run", "who", "name", "asked", "started", "ended", "seconds", "status"
           "cost_usd", "verdict", "verdict_note", "blocked",   # blocked: how many of his own steps the Lab refused (the Archmage only)
           "sent_by", "because", "page",                      # who started the run, why in words, and the page it concerns (a path under pages/)
           "ruling", "reason",                                # how a review ended (see RULINGS in experiment.py), with one sentence of reason
+          "owner_note",                                      # the note for the owner: verdict, effect, todo, level (see ownernote.py)
           "asked_by", "thread")                              # an advisor's run: who asked (you, archmage, worker, a reviewer's id, terminal) and in which thread
 EFFORTS = ("low", "medium", "high")
 ADVISORS = {"librarian": "citations", "arithmancer": "proof", "duelist": "skeptic"}   # the name an advisor is asked by: its id in cast.json

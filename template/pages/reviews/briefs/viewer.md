@@ -63,7 +63,7 @@ including its lines learned from reviews, and name the rule broken where there i
 
 ## Your ruling
 
-Close with `work.py done` as the request says, with `--link /look/<check>`. `fine`: nothing to report. `flag`:
+Close with `work.py done` as the request says, with `--link /look/<check>` and the note for the owner of the common rules (`--verdict`, `--effect`, `--todo`, `--level`). `fine`: nothing to report. `flag`:
 findings, and the page can be read meanwhile. `return`: a page or figure that cannot be used as it is.
 
 ## What not to flag

@@ -20,6 +20,7 @@ import sys
 import time
 
 import cast
+from dates import eu_date
 from project import STATE
 
 FILE = os.path.join(STATE, "discuss.json")
@@ -74,7 +75,7 @@ if __name__ == "__main__":
     elif a.verb == "list":
         items = [i for i in load() if (a.all or i.get("status") == "open") and (not a.advisor or i.get("advisor") == cast.ADVISORS[a.advisor])]
         for i in items:
-            print(f"{i['id']}  {names.get(i.get('advisor'), '?'):12s}{i.get('status'):6s}{time.strftime('%Y-%m-%d', time.localtime(i.get('added') or 0))}  {i.get('title')}")
+            print(f"{i['id']}  {names.get(i.get('advisor'), '?'):12s}{i.get('status'):6s}{eu_date(i.get('added') or 0):11s}  {i.get('title')}")
         print(f"{len(items)} item{'s' if len(items) != 1 else ''}" + ("" if a.all else " open"))
     else:
         def close(items):

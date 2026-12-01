@@ -19,7 +19,8 @@ render and broken links.
 **Who does what.** The main agent plans, decides and checks; it does not do the work itself. Work beyond a quick
 look goes to a Hand (subagent type `hand`), several at once when the pieces are independent. Prose that the owner or
 a reader of a paper will read is written by the Writer (`python {{LAB}}/tools/write.py`, following
-`{{LAB}}/pages/guide/writer.md`); whoever places the text checks every number against the source. The reviewers are
+`{{LAB}}/pages/guide/writer.md`); the project's cast file states which model it uses. Whoever places the text checks
+every number against the source. The reviewers are
 the subagent types `review-*`. Two advisors can be asked by anyone at any time:
 `python {{LAB}}/tools/ask.py librarian "<question>"` (what is known, what a cited work says, whether an idea is new) and
 `python {{LAB}}/tools/ask.py arithmancer "<question>"` (a derivation, a symbol). The cast is described in `{{LAB}}/pages/guide/cast.md`.

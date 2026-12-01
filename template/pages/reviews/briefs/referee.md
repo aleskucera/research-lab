@@ -32,9 +32,9 @@ The request says "before launch" and names the page. You rule on its **Bars** an
 Rule "may launch" or "not yet", with what is missing. Before a launch you write no report page: the ruling and its
 reason are the record, and the reason may be a few sentences when several things are missing. Close with
 
-    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "<what you checked, or what is missing>" --say "<message>"
+    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "<what you checked, or what is missing>" --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> --say "<message>"
 
-or with `--ruling "not yet"`. The Lab lets the experiment start only on the ruling "may launch", and only while the
+or with `--ruling "not yet"`. The note for the owner (see the common rules) says, before a launch, whether anything could make the result hard to trust (scripts with unsaved edits, a bar that cannot be decided): level `fine` when nothing, `result` when such a point exists. The one real concern goes in the effect sentence, not a list of what the page contains. The Lab lets the experiment start only on the ruling "may launch", and only while the
 Bars and Setup sections stay as you read them. You do not judge the start command, the flags or the owner's
 approval: the Lab checks those itself.
 
@@ -58,7 +58,7 @@ approved, how it was scored, its number), then the run time against the predicti
 kept, `flag` for a lapse that does not change what the page concludes, `return` when a bar was reworded or not
 scored, or a failure is not reported. Close with
 
-    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --link /experiments/<folder>/protocol.md --ruling <fine|flag|return> --reason "<one sentence>" --say "<message>"
+    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --link /experiments/<folder>/protocol.md --ruling <fine|flag|return> --reason "<one sentence>" --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> --say "<message>"
 
 ## When no page is named
 

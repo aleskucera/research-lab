@@ -56,7 +56,7 @@ one report.
 ## Your ruling
 
 When a rule started you, write the report page as the rules for every reviewer describe, one section per
-conclusion, and close with `work.py done` as the request says. `fine`: every claim stands. `flag`: a claim stands
+conclusion, and close with `work.py done` as the request says, with the note for the owner of the common rules (`--verdict`, `--effect`, `--todo`, `--level`). `fine`: every claim stands. `flag`: a claim stands
 with a named limit, or a rival is untested. `return`: a claim is not yet supported and should not go onto the page or
 into the report as it is. In a chat you write no page: answer in the thread, conclusion first.
 

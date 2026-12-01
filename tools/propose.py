@@ -4,7 +4,7 @@
     python <Lab folder>/tools/propose.py list
 
 A proposal is only a proposal. It is kept in <Lab folder>/state/proposals.json, shown on the page /proposals
-(linked from the reference block of the left panel and from the line of inquiry of the page it concerns), and
+(linked from the reference block of the left panel and from the page of the question that the page it concerns belongs to), and
 passed to the Archmage as a quiet item through the Herald. It becomes an experiment only through the usual way: a
 page with Bars and Setup, the Judge, and the owner's approval.
 
@@ -21,6 +21,7 @@ import time
 
 import cast
 import experiment
+from dates import eu_when
 from project import STATE
 
 FILE = os.path.join(STATE, "proposals.json")
@@ -69,7 +70,7 @@ def show(_a):
     if not items:
         print("No proposals."); return
     for i in items[::-1]:
-        print(f"{i['id']}  {time.strftime('%d %b %H:%M', time.localtime(i['t']))}  {i['state']:9s}  {i['minutes']:g} min  {i['question']}\n    bar: {i['bar']}\n    script: {i['script']}  page: {i['page']}  by: {i['by']}")
+        print(f"{i['id']}  {eu_when(i['t'], year=False)}  {i['state']:9s}  {i['minutes']:g} min  {i['question']}\n    bar: {i['bar']}\n    script: {i['script']}  page: {i['page']}  by: {i['by']}")
 
 
 if __name__ == "__main__":

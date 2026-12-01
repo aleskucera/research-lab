@@ -1,9 +1,11 @@
 """The state of an experiment: whether it may start, when it was launched, when it ended, when it was scored.
 Used from the project root:
 
-    python <Lab folder>/tools/experiment.py ready    <page folder> [--where <machine>] [--minutes <expected length>] [--until-exit] -- <the command that starts the run>
+    python <Lab folder>/tools/experiment.py ready    <page folder> [--where <machine>] [--minutes <expected length>] [--until-exit] [--attempts] -- <the command that starts the run>
     python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>] [-- <the command you start>]
-    python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [-- <the command that starts the run>]
+    python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [--attempts] [-- <the command that starts the run>]
+    python <Lab folder>/tools/experiment.py attempts <page folder>            further attempts may follow (a repair): the end of a run queues no scoring
+    python <Lab folder>/tools/experiment.py complete <page folder>            the last attempt has run (or runs now): the page is scored after it
     python <Lab folder>/tools/experiment.py end      <page folder>
     python <Lab folder>/tools/experiment.py score    <page folder> [--surprise "<bar>: expected holds, failed" ...]
     python <Lab folder>/tools/experiment.py status   <page folder>
@@ -11,7 +13,7 @@ Used from the project root:
     python <Lab folder>/tools/experiment.py estimate <page folder> --minutes <minutes from now until the run ends> [--by speed]
     python <Lab folder>/tools/experiment.py family   <page folder> <family>   which card the run belongs to
     python <Lab folder>/tools/experiment.py needs    <family> [--machine M] [--gpus N] [--cores N] [--mem-gb N] [--minutes N] [--note "..."]
-    python <Lab folder>/tools/experiment.py flag add --family <family> --by <speed|resources> --what "..." --seen "..." --recognize "..." --saving <minutes per run> [--share <part of the run, 0 to 1>] [--file <path> [--function <name>]]
+    python <Lab folder>/tools/experiment.py flag add --family <family> --by <speed|resources> --what "..." --seen "..." --recognize "..." --saving <minutes per run> [--fix <minutes the fix would take>] [--plain "<what it is, in one plain sentence for the owner>"] [--share <part of the run, 0 to 1>] [--file <path> [--function <name>]]
     python <Lab folder>/tools/experiment.py flag <id> fixed  "<what was changed>"
     python <Lab folder>/tools/experiment.py flag <id> notnow "<reason>" [--page <page folder>]
     python <Lab folder>/tools/experiment.py flag edit <id> [--what "..."] [--seen "..."] [--recognize "..."] [--saving <minutes>] [--share <0 to 1>] [--file <path> [--function <name>]] [--by <who>]
@@ -42,6 +44,10 @@ end recorded at exit under --until-exit). Only the owner's click on the page app
 other route. When a run ends (`end`, or the exit of the stored command under --until-exit), the rule "a run has
 ended" queues a Hand that scores the page (pages/guide/briefs/scoring.md). `relaunch` records a new run of the same page under the same approval
 and ruling when its Bars and Setup are unchanged; a run that is still recorded as running is recorded as stopped.
+A repair that may need several attempts is declared with `--attempts` (or `attempts <page folder>` before its run
+ends): the end of an attempt then queues no scoring but an item for the Archmage, and the page is scored once, after
+`complete` names the last attempt, against the bars approved before the first. `score` refuses while further attempts
+are declared, and while a run the Lab started is still running. Every attempt stays in the record.
 
 A launch queues the Clockwright at once and the Vaultwarden a few minutes later; `score` queues the Judge and the
 Tracker. No reviewer and no rule stops a job.
@@ -76,6 +82,7 @@ import time
 import cards
 import cast
 import rules
+from dates import eu_date, eu_when
 from project import LABREL, PAGES, ROOT, STATE
 
 FILE = os.path.join(STATE, "experiments.json")
@@ -276,11 +283,11 @@ def last_seen(name, d):
 
 
 def day(t):
-    return time.strftime("%-d %B %Y", time.localtime(t)) if t else "–"
+    return eu_date(t) if t else "–"
 
 
 def when(t):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "–"
+    return eu_when(t) if t else "–"
 
 
 def command_words(argv):
@@ -368,7 +375,9 @@ def status(name):
                 needs_approval=bool(now["bars_hash"]) and not seen and not older and (not launch or pending),
                 ready=rd, pending=pending, command=cmd, cmd_changed=cmd_changed, flags=flags, reading=reading, request=(rd or {}).get("request") or [],
                 family=rec.get("family") or (rd or {}).get("family"), estimate=rec.get("estimate"), returned=returned, stopped=rec.get("stopped"),
-                bars_changed=bool(launch and launch.get("bars_hash") and now["bars_hash"] != launch["bars_hash"]), approved=ap, approved_on=ap_page)
+                bars_changed=bool(launch and launch.get("bars_hash") and now["bars_hash"] != launch["bars_hash"]), approved=ap, approved_on=ap_page,
+                attempts=rec.get("attempts"), attempt=len([h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")]) + 1 if launch else 0,
+                earlier=[h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")])
 
 
 def differs_words(st):
@@ -380,6 +389,80 @@ def differs_words(st):
         return "the start command changed since you approved it: " + "; ".join(st["differs"])
     lead = (f"repeats {ls['of']} with changes" if ls["of"] != st["name"] else f"changed since you approved it on {day(ls['t'])}")
     return f"{lead}: " + "; ".join(st["differs"])
+
+
+def to_fix(st):
+    """The flags the owner asked to be fixed before the next run, that bear on this page's next launch: those of its
+    family's card and those found in its script. None once the page has been launched (and is not waiting again)."""
+    if st.get("launch") and not st.get("pending"):
+        return []
+    fam = st.get("family")
+    out = {f["id"]: f for f in (cards.load(fam)["flags"] if fam else []) if f.get("state") == "to fix"}
+    out.update({f["id"]: f for f in st.get("flags") or [] if f.get("state") == "to fix"})
+    return list(out.values())
+
+
+# ------------------------------------------------------------------ how often a flag cost a run, and when it is raised
+RAISE_RUNS = 2   # with no estimate of the fix's cost: the run that names it for the second time raises it
+
+
+def _flag_rx(fid):
+    return re.compile(r"(?<![\w-])" + re.escape(fid) + r"(?![\w-])")
+
+
+def flag_histories():
+    """For every flag of every card: the experiment runs that cost it, as far as the records say so with certainty.
+    A run counts when the experiment was launched after the flag was recorded and its time or resources review names
+    the flag (by its id in the reason, the result, the note for the owner or the report it links to). A run whose
+    review names it although the flag was put off for that page is not counted and makes the count uncertain.
+    Returns {id: dict(runs=[(page, launch time)], unsure=[page], per, lost, fix, since, ...)}."""
+    import ownernote
+    X = load()
+    revs = {}
+    for who in ("speed", "resources"):
+        for r in cast.log_read(who):
+            n = name_of(r.get("page") or "")
+            if n and r.get("ended"):
+                txt = " ".join(str(r.get(k) or "") for k in ("reason", "result"))
+                link = str(r.get("link") or "")
+                if link.startswith("/") and link.endswith(".md"):
+                    txt += "\n" + (page_text(link.lstrip("/")) or "")
+                on = ownernote.of(r, STATE) or {}
+                fl = on.get("flag")
+                revs.setdefault(n, []).append((txt, set([fl] if isinstance(fl, str) else fl or [])))
+    out = {}
+    for f in cards.all_flags():
+        rx, since = _flag_rx(f["id"]), f.get("t") or 0
+        runs, unsure = [], []
+        for n, rv in revs.items():
+            rec = X.get(n) or {}
+            launches = [r["launch"]["t"] for r in (rec.get("history") or []) + [rec] if isinstance(r, dict) and r.get("launch")]
+            after = [t for t in launches if t > since]
+            if not after or not any(f["id"] in fl or rx.search(txt) for txt, fl in rv):
+                continue
+            if cards.put_off_for(f, n):
+                unsure.append(n)
+            else:
+                runs.append((n, min(after)))
+        runs.sort(key=lambda x: x[1])
+        per = float(f.get("saving_min") or 0)
+        fix = cast_num(f.get("fix_min"))
+        dec = cards.last_decision(f, "put off")
+        after_dec = [x for x in runs if not dec or x[1] > dec["t"]]
+        lost_after = per * len(after_dec)
+        due = (f.get("state") == "open" and not unsure and bool(after_dec)
+               and (lost_after >= fix if fix else len(after_dec) >= RAISE_RUNS))
+        out[f["id"]] = dict(id=f["id"], family=f["family"], state=f.get("state"), since=since, runs=runs, unsure=sorted(unsure), per=per,
+                            lost=None if unsure else per * len(runs), fix=fix, due=due, runs_since_decision=len(after_dec), lost_since_decision=lost_after,
+                            fixed_t=f.get("t_fixed"), decision=cards.last_decision(f))
+    return out
+
+
+def cast_num(v):
+    try:
+        return float(v) if v not in (None, "") and float(v) > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def missing(st):
@@ -401,6 +484,9 @@ def missing(st):
     need = st["bars"] and not st["seen"]
     if need:
         out.append("the owner has not approved the bars and the setup as they are now (" + differs_words(st) + ")")
+    for f in to_fix(st):
+        out.append(f"the owner asked for flag {f['id']} ({cut(f.get('plain') or f.get('what') or '', 120)}) to be fixed before the next run of these scripts; "
+                   f"fix it and mark it fixed:  python3 {LABREL}/tools/experiment.py flag {f['id']} fixed \"<what was changed>\"")
     if st.get("pending"):
         for f in st["flags"]:
             if f["blocks"]:
@@ -452,6 +538,7 @@ def items_done(name, note):
     """Close everything that waited for a launch of this page."""
     item_clear(name, note)
     item_close(item_name(name, "Request"), note)
+    item_close(item_name(name, "Attempt"), note)
     for f in cards.all_flags():
         item_close(item_name(name, f"Flag {f['id']}"), note)
 
@@ -506,7 +593,9 @@ def scoring_ask(name, code=None, ended=None):
             f"Read {brief} first and follow it exactly for this one page." + (" The run ended with an error: do what the brief says for that case, which is to report what the log says and not to score." if bad else "")
             + f" Announce yourself with `python3 {LABREL}/tools/work.py start \"Scoring {name}\" --who worker --task experiment --page experiments/{name} --note \"...\"` and close the same entry with "
             f"`work.py done` (or `fail`) with the same name and page. Output of the start command, when the Lab ran it: {os.path.relpath(run_log(name), ROOT)}. "
-            f"`python3 {LABREL}/tools/experiment.py status {name}` and `approved {name}` print the state and the bars as approved.")
+            f"`python3 {LABREL}/tools/experiment.py status {name}` and `approved {name}` print the state and the bars as approved."
+            + (f" The page had {attempt_n(load().get(name) or {})} runs (attempts) under the same bars: score the last one, and keep each earlier one and its outcome visible on the page (`status` lists them)."
+               if attempt_n(load().get(name) or {}) > 1 else ""))
 
 
 def queue_scoring(name, code=None):
@@ -514,6 +603,9 @@ def queue_scoring(name, code=None):
     Once per run: the record keeps that it was queued."""
     rec = load().get(name) or {}
     if not rec.get("launch") or rec.get("scored") or (rec.get("launch") or {}).get("scoring_queued"):
+        return None
+    if (rec.get("attempts") or {}).get("open"):   # a repair that may need another attempt: nobody scores until the launcher says the last one ran
+        attempt_wait(name, rec, code)
         return None
 
     def put(d):
@@ -525,6 +617,35 @@ def queue_scoring(name, code=None):
     if not change(put):
         return None
     return rules.put("worker", RULE_ENDED, f"experiments/{name}/index.md", scoring_ask(name, code, rec.get("ended")), limit_s=SCORING_LIMIT_S, model="opus")
+
+
+# ------------------------------------------------------------------ attempts: a repair that may need more than one run under the same bars
+# `ready --attempts` (or `attempts <folder>` before the run ends) says that further attempts may follow. While that
+# holds, the end of a run queues no scoring: an item asks the Archmage to start the next attempt (`relaunch`, or `ready`
+# when the page changed) or to say the last one has run (`complete`), and only then is the page scored, against the
+# bars approved before the first attempt. Every attempt stays in the record (`history`), with its launch and its end.
+def attempt_n(rec):
+    """The number of the current run among the attempts of the page (1 for the first)."""
+    return len([h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")]) + 1
+
+
+def attempt_wait(name, rec, code=None):
+    """A run of a page that may need more attempts has ended: say so in an item, and queue nothing."""
+    k = attempt_n(rec)
+    item_wait(item_name(name, "Attempt"), "main", f"experiments/{name}/index.md", "an attempt of a repair ended",
+              f"For the Archmage: attempt {k} of {name} ended" + (f" with code {code}" if code not in (0, None) else "") + ". Further attempts were declared possible, so the page is not "
+              f"scored yet. If another attempt follows, start it with `python3 {LABREL}/tools/experiment.py relaunch {name} -- <command>` (or `ready` if the page changed); "
+              f"if this was the last, run `python3 {LABREL}/tools/experiment.py complete {name}`, which queues the scoring of the page.")
+
+
+def attempts_open(name):
+    def put(d):
+        r = d.setdefault(name, {})
+        if r.get("scored"):
+            return False
+        r["attempts"] = dict(open=True, t=time.time(), closed=None)
+        return True
+    return change(put)
 
 
 # ------------------------------------------------------------------ ready: the page is declared ready, with the command that starts the run
@@ -827,6 +948,15 @@ def say(st):
         miss = missing(st)[0]
         out.append("  launched:      no" + ("; it may be launched" if not miss else ""))
         out += [f"    missing: {m}" for m in miss]
+    for i, h in enumerate(st["earlier"], 1):
+        hl = h["launch"]
+        out.append(f"  attempt {i}:     launched {when(hl['t'])}" + (f" on {hl['where']}" if hl.get("where") else "") + f", ended {when(h.get('ended'))}"
+                   + (f", start command ended with code {hl['exit']}" if hl.get("exit") not in (0, None) else "") + (f"; {h['stopped']}" if h.get("stopped") else "")
+                   + ("; scored" if h.get("scored") else "; not scored") + (f"; the current run is attempt {st['attempt']}" if i == len(st["earlier"]) else ""))
+    at = st["attempts"]
+    if at:
+        out.append("  attempts:      " + (f"further attempts declared possible since {when(at['t'])}; the end of a run queues no scoring. After the last:  python3 {LABREL}/tools/experiment.py complete {st['name']}"
+                                          if at.get("open") else f"the last attempt was named at {when(at.get('closed'))}"))
     e = st["estimate"]
     if e:
         out.append(f"  estimate:      ends about {when(e['ends'])} (given at {when(e['t'])}" + (f" by {e['by']}" if e.get("by") else "") + ")")
@@ -851,25 +981,55 @@ def refusal(name, st, miss, need_owner, running, rec, verb="launch"):
             + "Then run this command again. If the owner said to start without these, give their reason:  --force \"<reason>\"  (it is recorded and shown on the page).")
 
 
+def attempts_verb(verb, name, rec, running, tool):
+    """`attempts`: further attempts may follow (before the run ends). `complete`: the last attempt has run (or runs now); score it."""
+    at, k = rec.get("attempts") or {}, attempt_n(rec)
+    if verb == "attempts":
+        if rec.get("scored"):
+            sys.exit(f"{name} is already scored; an attempt after the scoring is a new experiment page.")
+        if at.get("open"):
+            print(f"Further attempts of {name} are already declared possible (since {when(at['t'])}). When the last has run:  {tool} complete {name}"); return
+        if (rec.get("launch") or {}).get("scoring_queued"):
+            print(f"Note: the scoring of attempt {k} was already queued at {when(rec['launch']['scoring_queued'])}; tell the Archmage, so that the Hand that scores it is stopped.")
+        attempts_open(name)
+        print(f"Declared: {name} may need further attempts under the same bars. The end of a run now queues no scoring; start the next attempt with `{tool} relaunch {name} -- <command>` "
+              f"(or `ready` if the page changed), and after the last one run:  {tool} complete {name}")
+        return
+    if not at.get("open"):
+        sys.exit(f"No further attempts of {name} were declared, so there is nothing to complete: the page is scored when its run ends.")
+    now = time.time()
+
+    def put(d):
+        d[name]["attempts"].update(open=False, closed=now)
+    change(put)
+    item_close(item_name(name, "Attempt"), f"attempt {k} was the last")
+    if running:
+        print(f"Recorded: attempt {k} of {name}, running since {when(rec['launch']['t'])}, is the last. The page is scored by the rule \"a run has ended\" when it ends."); return
+    q = queue_scoring(name, (rec.get("launch") or {}).get("exit")) if rec.get("launch") and rec.get("ended") else None
+    print(f"Recorded: attempt {k} of {name} is the last." + (" A Hand that scores the page has been queued; the earlier attempts stay in the record." if q
+                                                              else " No ended run waits for scoring (it is already scored or queued, or nothing was launched)."))
+
+
 def main():
     argv, cmd = sys.argv[1:], None
     if "--" in argv:
         k = argv.index("--"); argv, cmd = argv[:k], argv[k + 1:]
     ap = argparse.ArgumentParser(description="Record the state of an experiment, declare it ready with its start command, and keep the flags and cards of families of scripts. See the top of this file.")
-    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan"])
+    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan", "attempts", "complete"])
     ap.add_argument("args", nargs="*", help="the folder name of the experiment under pages/experiments/; for `flag`, `needs` and `family` see the top of the file")
     ap.add_argument("--where", default=None, help="ready, launch: the machine")
     ap.add_argument("--job", default=None, help="launch: the job id or process id there")
     ap.add_argument("--minutes", type=float, default=None, help="ready, launch: how long the run is expected to take; estimate: minutes from now until it ends; needs: the time a run needs")
     ap.add_argument("--force", default=None, metavar="REASON", help="launch: record the launch without the ruling, the approval or the flags, with the reason; with a stored start command, the Lab starts it")
     ap.add_argument("--until-exit", action="store_true", help="ready: the start command runs for the whole experiment; the Lab records the end when it exits")
+    ap.add_argument("--attempts", action="store_true", help="ready, relaunch: a repair that may need further attempts under the same bars; nobody scores the page until `complete`")
     ap.add_argument("--page", default=None, help="flag <id> notnow: the experiment page it is put off for")
     ap.add_argument("--surprise", action="append", default=None, metavar="BAR: EXPECTED, OUTCOME",
                     help="score: a bar whose outcome differs from the expectation written before the run, as \"<bar>: expected holds, failed\"; once per such bar")
     ap.add_argument("--by", default=None, help="estimate, flag add, flag edit, needs: who says so (speed, resources)")
-    for o in ("family", "what", "seen", "recognize", "file", "function", "machine", "note"):
+    for o in ("family", "what", "seen", "recognize", "file", "function", "machine", "note", "plain"):
         ap.add_argument("--" + o, default=None, help="flag add / flag edit / needs")
-    for o in ("saving", "share", "gpus", "cores", "mem-gb"):
+    for o in ("saving", "share", "gpus", "cores", "mem-gb", "fix"):
         ap.add_argument("--" + o, type=float, default=None, help="flag add / flag edit / needs")
     a = ap.parse_intermixed_args(argv)
     tool = f"python3 {LABREL}/tools/experiment.py"
@@ -944,12 +1104,16 @@ def main():
         return
     rec, now = load().get(name) or {}, time.time()
     running = bool(rec.get("launch") and not rec.get("ended"))
+    if a.verb in ("attempts", "complete"):
+        return attempts_verb(a.verb, name, rec, running, tool)
     if a.verb == "ready":
         early = [m for m in missing(dict(st, judge=dict(ruling="may launch"), judge_ok=True, seen=True, pending=False))[0]]
         if early:
             sys.exit("Not ready: " + "; ".join(early) + ". Complete the page first; the Judge was not called.")
         if running:
             sys.exit(f"Not ready: {name} is recorded as running since {when(rec['launch']['t'])}. Record its end first, or use `relaunch`.")
+        if a.attempts:
+            attempts_open(name)
         st = make_ready(name, cmd, a.where, a.minutes, a.until_exit)
         miss, need_owner = missing(st)
         if need_owner:
@@ -979,6 +1143,8 @@ def main():
                 sys.exit(f"Not relaunched: the Bars or the Setup of {name} changed since its launch. A changed page needs a new ruling and a new approval: use `ready`.")
             if running:
                 end_record(name, stopped="stopped to be launched again")
+            if a.attempts:
+                attempts_open(name)
             st = make_ready(name, cmd, ln.get("where"), a.minutes if a.minutes is not None else ln.get("minutes"), a.until_exit, sync=not cmd, relaunch=True)
             if cmd:
                 miss, _ = missing(st)
@@ -1011,12 +1177,20 @@ def main():
         end_record(name)
         q = queue_scoring(name, rec["launch"].get("exit"))
         print(f"End of {name} recorded at {when(now)}, {(now - rec['launch']['t']) / 60:.0f} min after the launch."
-              + (" A Hand that scores the page has been queued by the rule \"a run has ended\"; if you were sent to score it, say so in your report and do not score it twice." if q else ""))
+              + (" A Hand that scores the page has been queued by the rule \"a run has ended\"; if you were sent to score it, say so in your report and do not score it twice." if q else "")
+              + (f" This was attempt {attempt_n(rec)}, and further attempts were declared possible, so nobody scores the page yet: start the next attempt with `relaunch`"
+                 f" (or `ready` if the page changed), or say this was the last with:  {tool} complete {name}" if (rec.get("attempts") or {}).get("open") else ""))
     elif a.verb == "score":
         surprises = [" ".join(x.split()) for x in a.surprise or [] if x.strip()]
         bad = [x for x in surprises if ":" not in x or "expected" not in x.lower()]
         if bad:
             sys.exit(f"A surprise is written \"<bar>: expected holds, failed\" (or \"expected fails, held\"); not: {bad[0]}. Nothing was recorded.")
+        if (rec.get("attempts") or {}).get("open"):
+            sys.exit(f"Not scored: further attempts of {name} were declared possible, and the last one has not been named. The page is scored once, after the last attempt: "
+                     f"when it has ended, run `{tool} complete {name}`, which queues the scoring. Nothing was recorded.")
+        if running and rec["launch"].get("by") == "lab":
+            sys.exit(f"Not scored: a run of {name} (attempt {attempt_n(rec)}) is recorded as running since {when(rec['launch']['t'])}, started by the Lab. The page is scored after "
+                     f"this run, not before it has ended. Wait until it ends (the Lab records the end, or `{tool} end {name}` once the job has finished). Nothing was recorded.")
 
         def put(d):
             r = d.setdefault(name, {})
@@ -1093,7 +1267,10 @@ def flag_verb(a, ap, tool):
             sys.exit(f"--file {a.file} is not a file of the project (write the path from the top of the project).")
         if a.share is not None and not 0 < a.share <= 1:
             sys.exit("--share is the part of a run the fix would save, above 0 and at most 1.")
-        f = cards.flag_add(fam, a.by or "speed", " ".join(a.what.split()), " ".join(a.seen.split()), " ".join(a.recognize.split()), a.saving, a.share, a.file, a.function)
+        if a.fix is not None and a.fix <= 0:
+            sys.exit("--fix is the estimated cost of the fix in minutes, above 0.")
+        f = cards.flag_add(fam, a.by or "speed", " ".join(a.what.split()), " ".join(a.seen.split()), " ".join(a.recognize.split()), a.saving, a.share, a.file, a.function, a.fix,
+                           " ".join(a.plain.split()) if a.plain else None)
         print(f"Flag {f['id']} recorded in the card of the family {fam} ({cards.lab_path(fam)}). It is looked for before each launch.")
         return
     if args[0] == "edit":   # a reviewer corrects an entry of his own: the text, the saving, the place, the recognition sentence
@@ -1104,7 +1281,7 @@ def flag_verb(a, ap, tool):
         if not f:
             sys.exit(f"There is no flag {fid}. `{tool} flag list` prints them.")
         ch = {}
-        for k in ("what", "seen", "recognize"):
+        for k in ("what", "seen", "recognize", "plain"):
             v = getattr(a, k)
             if v is not None:
                 if not v.strip():
@@ -1114,6 +1291,10 @@ def flag_verb(a, ap, tool):
             if a.saving < 0:
                 sys.exit("--saving is minutes per run, zero or more.")
             ch["saving_min"] = a.saving
+        if a.fix is not None:
+            if a.fix < 0:
+                sys.exit("--fix is the estimated cost of the fix in minutes (0 removes it).")
+            ch["fix_min"] = a.fix or None
         if a.share is not None:
             if not 0 <= a.share <= 1:
                 sys.exit("--share is the part of a run the fix would save, from 0 to 1 (0 removes it).")
@@ -1129,7 +1310,7 @@ def flag_verb(a, ap, tool):
                 sys.exit("--function needs a file: give --file too.")
             ch["function"] = a.function or None
         if not ch:
-            sys.exit("Name what to change: --what, --seen, --recognize, --saving, --share, --file or --function.")
+            sys.exit("Name what to change: --what, --plain, --seen, --recognize, --saving, --share, --fix, --file or --function.")
         g = cards.flag_edit(fid, ch, by=a.by)
         print(f"Flag {fid} changed: {', '.join(g['changed'])}." if g["changed"] else f"Flag {fid} already had these values; nothing changed.")
         return g
@@ -1138,6 +1319,9 @@ def flag_verb(a, ap, tool):
     fid, state, reason = args[0], args[1], " ".join(args[2].split()).rstrip(".")
     if not cards.flag(fid):
         sys.exit(f"There is no flag {fid}. `{tool} flag list` prints them.")
+    if state == "notnow" and cards.flag(fid).get("state") == "to fix":
+        sys.exit(f"Not put off: the owner asked for flag {fid} to be fixed before the next run of these scripts. Fix it and mark it fixed; "
+                 f"only the owner's own `launch --force \"<reason>\"` launches without the fix.")
     pages = []
     if state == "notnow":
         if a.page:
@@ -1149,6 +1333,14 @@ def flag_verb(a, ap, tool):
             if not pages:
                 sys.exit("No experiment that waits for a launch is held by this flag. Name the page it is put off for with --page <experiment folder>.")
     f = cards.flag_set(fid, "fixed" if state == "fixed" else "not now", reason, pages)
+    if state == "fixed":   # the owner's request to fix it, if there was one, is done: its open item too
+        dec = cards.last_decision(f, "fix")
+        if dec and dec.get("item"):
+            try:
+                import chatelaine
+                chatelaine.set_state(dec["item"], "done", note=f"Done: flag {fid} was marked fixed on {day(time.time())}: {reason}.")
+            except Exception:  # noqa: BLE001  the page of open items must not stop the record of the fix
+                pass
     for n, r in load().items():
         if state == "fixed" or n in pages:
             item_close(item_name(n, f"Flag {fid}"), "fixed" if state == "fixed" else "put off: " + reason)

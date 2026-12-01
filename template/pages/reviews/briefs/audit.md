@@ -67,7 +67,7 @@ Close with `fine` when every number and every sentence about the method was trac
 do not change what the page concludes, and with `return` when a number or a sentence about the method is not
 supported by the files:
 
-    python3 {{LAB}}/tools/work.py done "Results audit" --who audit --page experiments/<folder> --link /experiments/<folder>/audit.md --ruling <fine|flag|return> --reason "<one sentence>" --say "<message>"
+    python3 {{LAB}}/tools/work.py done "Results audit" --who audit --page experiments/<folder> --link /experiments/<folder>/audit.md --ruling <fine|flag|return> --reason "<one sentence>" --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> --say "<message>"
 
 On `fine` the mark on the page and on links to it becomes a check; on `flag` or `return` it reads "audit found
 problems" until a later audit rules `fine`.

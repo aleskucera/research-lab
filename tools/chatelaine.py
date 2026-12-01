@@ -19,11 +19,11 @@ fenced block in a fixed form, one `key: value` per line (a value may go on over 
     raised: 2026-11-26          (the date it was raised; "about 2026-11-07" when only roughly known, "unknown" when not)
     next: the smallest next step
     who: owner                  (owner: it needs the owner's decision; agent: an agent can do it)
-    line: chain-accuracy        (the id of a line of inquiry, or empty)
+    line: chain-accuracy        (the id of the question it belongs to, as line.py list prints it, or empty)
     state: open                 (open, done, dropped, or "kept until 2026-12-03")
     ```
 
-The server shows the page grouped by line of inquiry and by who must act. Anything open for more than seven days
+The server shows the page grouped by question and by who must act. Anything open for more than seven days
 is put to the owner once a day, as one batch, on the page /open-items/old, with three choices: do it now (a request in
 the Archmage's chat, marked as coming from the open-items page), drop it, or keep it until a date. The owner's
 choice is written into the item's state by the server; she never writes "dropped" or "kept until" herself.
@@ -44,6 +44,7 @@ import time
 
 import cast
 import experiment
+from dates import eu_date, eu_when
 from project import LAB, LABREL, PAGES, ROOT, STATE
 
 PAGE = os.path.join(PAGES, "open-items.md")
@@ -157,6 +158,23 @@ def set_state(id_, state, note=None):
     return f"There is no item {id_} on the page."
 
 
+def item_add(what, where, next_, who="agent", line=""):
+    """Add an open item to the page, after the last item (the owner's request from a button of the Lab, for an agent to
+    do). Returns its id."""
+    text = read_page()
+    its = items(text)
+    n = 1 + max([int(m.group(1)) for it in its for m in [re.fullmatch(r"oi-(\d+)", str(it.get("id") or ""))] if m] or [0])
+    one = lambda v: " ".join(str(v or "").split())  # noqa: E731
+    block = (f"```item\nid: oi-{n}\nwhat: {one(what)}\nwhere: {one(where)}\nraised: {dt.date.today()}\nnext: {one(next_)}\nwho: {who}\nline: {one(line)}\nstate: open\n```")
+    if its:
+        b = its[-1]["_span"][1]
+        text = text[:b] + "\n\n" + block + text[b:]
+    else:
+        text = text.rstrip("\n") + "\n\n" + block + "\n"
+    cast.write_atomic(PAGE, text)
+    return f"oi-{n}"
+
+
 # ------------------------------------------------------------------ the state of the day
 def load():
     try:
@@ -193,7 +211,7 @@ def today():
 
 def morning_request(because):
     tools = f"python3 {LABREL}/tools"
-    return (f"The Lab started you by a rule ({because}). Read your brief {LABREL}/pages/reviews/briefs/steward.md and do the look it describes, today {today()}. "
+    return (f"The Lab started you by a rule ({because}). Read your brief {LABREL}/pages/reviews/briefs/steward.md and do the look it describes, today {eu_date(today())}. "
             f"You may change two things only: {LABREL}/pages/open-items.md and the section \"Needs your attention\" of {LABREL}/pages/index.md; the Lab refuses any other change. "
             f"Before you finish, run `{tools}/chatelaine.py check` and fix what it names. Announce yourself with `{tools}/work.py start \"Open items\" --who steward --note \"...\"` "
             f"and close the entry with `{tools}/work.py done \"Open items\" --who steward --note \"<n> open: <a> for the owner, <b> for agents; <c> older than seven days\"`. "
@@ -256,7 +274,7 @@ def experiments_between(a, b):
         if rec.get("launch") and not rec.get("ended"):
             ln, est = rec["launch"], rec.get("estimate") or {}
             ends = est.get("ends") if est.get("t", 0) >= ln.get("t", 0) else (ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None)
-            out["running"].append(dict(base, since=ln.get("t"), where=ln.get("where"), ends=ends, ends_words=time.strftime("%H:%M on %-d %B", time.localtime(ends)) if ends else "not known"))
+            out["running"].append(dict(base, since=ln.get("t"), where=ln.get("where"), ends=ends, ends_words=eu_when(ends, year=False) if ends else "not known"))
     for k in out:
         out[k].sort(key=lambda e: e.get("t") or e.get("since") or 0)
     return out
@@ -345,10 +363,10 @@ def day_facts(day):
 def facts_md(f):
     """The facts as a plain Markdown list, which the Writer is given."""
     L = {x["id"]: x["title"] for x in f.get("lines") or []}
-    o = [f"# Facts of {f['day']}", "", "Gathered by the Chatelaine from the records of the Lab. Times are local.", ""]
+    o = [f"# Facts of {eu_date(f['day'])}", "", "Gathered by the Chatelaine from the records of the Lab. Times are local; dates are written 28.11.2026.", ""]
     def sec(title, rows):
         o.append(f"## {title}"); o.extend(rows or ["- none"]); o.append("")
-    lt = lambda e: f" (line: {e['line_title']})" if e.get("line_title") else " (no line)"  # noqa: E731
+    lt = lambda e: f" (question: {e['line_title']})" if e.get("line_title") else " (no question)"  # noqa: E731
     sec("Experiments launched", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}" + (f" on {e['where']}" if e.get("where") else "") + (f"; launched without approval: {e['forced']}" if e.get("forced") else "") for e in f["experiments_launched"]])
     sec("Runs that ended", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}: after {e['minutes']} min" + (f" (expected {e['expected']:g} min)" if e.get("expected") else "") + (f", start command ended with code {e['exit']}" if e.get("exit") not in (None, 0) else "") for e in f["runs_ended"]])
     sec("Experiments scored", [f"- {fmt(e['t'])} [{e['title']}]({e['url']}){lt(e)}" + "".join(f"\n  - {b}" for b in e["bars"]) for e in f["experiments_scored"]])
@@ -356,9 +374,9 @@ def facts_md(f):
     sec("Rulings of reviewers", [f"- {fmt(r['t'])} {r['who']} on {r['page'] or 'no page'}: " + (r["ruling"] or r["status"]) + (f". {r['reason']}" if r.get("reason") else "") for r in f["rulings"]])
     sec("Commits", [f"- {c}" for c in f["commits"]])
     sec("Pages added", [f"- {p}" for p in f["pages_added"]])
-    sec("Lines of inquiry confirmed or closed", [f"- confirmed: {x['title']}" for x in f["lines_confirmed"]] + [f"- closed: {x['title']}" for x in f["lines_closed"]])
+    sec("Questions confirmed or closed", [f"- confirmed: {x['title']}" for x in f["lines_confirmed"]] + [f"- closed: {x['title']}" for x in f["lines_closed"]])
     sec("Conversations (titles only)", [f"- with {c['advisor']}: {c['title']} (asked by {c['asked_by']})" for c in f["advisor_threads"]] + ([f"- {f['archmage_messages']} messages to the Archmage"] if f["archmage_messages"] else []))
-    sec("Lines of inquiry open or proposed", [f"- {x['title']} ({x['state']}): {x['question']}" for x in f["lines"]])
+    sec("Questions open or suggested", [f"- {x['title']} ({ {'proposed': 'suggested'}.get(x['state'], x['state'])}): {x['question']}" for x in f["lines"]])
     return "\n".join(o)
 
 
@@ -384,11 +402,12 @@ def write_log(day, writer_cmd=None):
         return None, "nothing happened on that day, so no log was written"
     path = os.path.join(PAGES, "log", f"{day}.md")
     old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
-    long_day = time.strftime("%-d %B %Y", time.strptime(day, "%Y-%m-%d"))
+    long_day = eu_date(day)
     part = old is not None and not old.lstrip().startswith("<!-- written by the Lab")
-    task = (f"Write the log page of {long_day} from the facts file, organized by line of inquiry: one section per line that has anything that day (a heading `### <title of the line>`), "
-            "then a section `### Not in a line` when needed, then `### The Lab` for commits, pages and conversations. Each section is a short list of what happened, conclusion first, "
+    task = (f"Write the log page of {long_day} from the facts file, organized by question: one section per question that has anything that day (a heading `### <title of the question>`), "
+            "then a section `### Not in a question` when needed, then `### The Lab` for commits, pages and conversations. Each section is a short list of what happened, conclusion first, "
             "with the links the facts give. Only what the facts say; numbers exactly as written there; no file paths beyond those in the facts. "
+            "Write dates as 28.11.2026, or 28.11. where the year is clear (day.month, no leading zeros), never 28 November or 2026-11-28 in prose. "
             + ("Do not write a title: the text goes under a heading of the existing page." if part else f"Start with the title `# {long_day}`."))
     os.makedirs(os.path.join(STATE, "drafts"), exist_ok=True)
     out = os.path.join(STATE, "drafts", f"log-{day}.md")
@@ -413,17 +432,18 @@ BRIEFING_TASK = """Write this morning's briefing for the owner of the project, i
 nothing else. The form, exactly:
 
 1. One sentence that says what matters most this morning.
-2. For each line of inquiry in the facts that has anything to say (open lines first, then proposed lines, marked
-   "(proposed)"), a heading `### <title of the line>` and one short paragraph: what ended or was scored since the last
+2. For each question in the facts that has anything to say (open questions first, then suggested ones, marked
+   "(suggested)"; in the facts a question is called a "line", and its state "open" means confirmed, "proposed" suggested), a heading `### <title of the question>` and one short paragraph: what ended or was scored since the last
    briefing (with the scored bars as the facts give them: holds, fails or not decidable, with the number), what runs
    and when it ends, what is open. Link the experiment pages with the links in the facts.
-3. Things that belong to no line go under `### Not in a line`, in the same way.
+3. Things that belong to no question go under `### Not in a question`, in the same way.
 4. `### Needs you`: a list of what waits for the owner, each with its link.
 5. `### Can wait`: a short list of the rest, including open items older than seven days, which are put to the owner
    on the page [Old open items](/open-items/old).
 
-Plain words, American English, no strong words, the conclusion first. Numbers exactly as in the facts. Do not write
-file paths. Do not invent anything; if a section has nothing, leave it out."""
+Plain words, American English, no strong words, the conclusion first. Numbers exactly as in the facts. Dates are
+written 28.11.2026, or 28.11. where the year is clear, with a time 28.11., 15:27 (day.month, no leading zeros); never
+28 November or 2026-11-28. Do not write file paths. Do not invent anything; if a section has nothing, leave it out."""
 
 
 def briefing_facts():
@@ -432,7 +452,7 @@ def briefing_facts():
     last = (d.get("briefing") or {}).get("t") or time.time() - 86400
     now = time.time()
     ex = experiments_between(last, now)
-    return dict(today=today(), since=time.strftime("%Y-%m-%d %H:%M", time.localtime(last)), lines=lines_now(), open_items=open_list(),
+    return dict(today=eu_date(today()), since=eu_when(last), lines=lines_now(), open_items=open_list(),
                 ended=ex["ended"], scored=ex["scored"], launched=ex["launched"], running=ex["running"], rulings=reviewer_runs(last, now), waits_for_owner=waiting_for_owner())
 
 
@@ -451,7 +471,7 @@ def briefing_plain(f, why):
         rows = groups.get(lid)
         if not rows:
             continue
-        o.append(f"### {L[lid]['title']}" + (" (proposed)" if L[lid]["state"] == "proposed" else "") if lid else "### Not in a line")
+        o.append(f"### {L[lid]['title']}" + (" (suggested)" if L[lid]["state"] == "proposed" else "") if lid else "### Not in a question")
         for k, e in rows:
             if k == "scored":
                 o.append(f"- Scored: [{e['title']}]({e['url']})" + "".join(f"\n  - {b}" for b in e["bars"]))
@@ -501,7 +521,7 @@ def write_briefing(plain=False):
             os.remove(out)
             try:
                 tin, tout = cast.codex_usage(r.stdout if r else "")
-                cast.log_put(cast.record(run=cast.new_run(), who="herald", name="Morning briefing", asked=f"the briefing of {day}", started=t0, ended=time.time(),
+                cast.log_put(cast.record(run=cast.new_run(), who="herald", name="Morning briefing", asked=f"the briefing of {eu_date(day)}", started=t0, ended=time.time(),
                                          status="done" if text else "failed", result="written" if text else (why or "no text"), model=cast.codex_model("herald"), tokens_in=tin, tokens_out=tout))
             except Exception:  # noqa: BLE001
                 pass
@@ -540,7 +560,7 @@ def old_choice(id_, act, until=None):
         return f"There is no item {id_} on the page.", None
     msg = None
     if act == "drop":
-        err = set_state(id_, "dropped", note=f"Dropped by the owner on {today()}.")
+        err = set_state(id_, "dropped", note=f"Dropped by the owner on {eu_date(today())}.")
     elif act == "keep":
         try:
             when = dt.date.fromisoformat(str(until or ""))
@@ -603,7 +623,7 @@ def main():
         print(f"{os.path.relpath(p, ROOT)}: {words}" if p else words)
         return
     if a.verb == "skip-today":
-        skip_today(); print(f"Today's morning look, briefing, old-items batch and evening log are marked done ({today()}).")
+        skip_today(); print(f"Today's morning look, briefing, old-items batch and evening log are marked done ({eu_date(today())}).")
 
 
 if __name__ == "__main__":

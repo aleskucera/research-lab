@@ -25,6 +25,11 @@ describe your own reader.
    the same recipe varies between runs.
 9. **Short, complete sentences.** No arrows, no chains of abbreviations, no telegraphic notes.
 10. **One name per thing.** Once a quantity has a name, it keeps it on every page.
+11. **Dates are written day.month.year with dots**, without leading zeros: 28.11.2026, 5.1.2027; where space is
+    tight, without the year: 28.11. With a time: 28.11.2026, 15:27 CET; a range within a month: 24.–28.11.2026; a
+    week: "Week of 23.11." When a short date ends a sentence, its dot ends the sentence too. Folder names, file
+    names, URLs, stored data and code keep the form `2026-11-28`; a published work's own date in its citation, and
+    quoted text, stay as the source gives them.
 
 ## Words
 

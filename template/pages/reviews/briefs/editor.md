@@ -70,7 +70,7 @@ or a dollar sign.
 
 ## Your ruling
 
-Close with `work.py done` as the request says, with `--link /text/<check>`:
+Close with `work.py done` as the request says, with `--link /text/<check>` and the note for the owner of the common rules (`--verdict`, `--effect`, `--todo`, `--level`):
 
 - `fine`: nothing breaks the guide;
 - `flag`: there are findings, and the text may be used as it is while they are dealt with;

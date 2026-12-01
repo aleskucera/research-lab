@@ -267,9 +267,9 @@ def cmd_doctor(a):
     row(has, "claude (Claude Code)", (version(["claude", "--version"]) + "; whether it is signed in is not checked") if has else "without it: no Archmage chat, no Hands, no reviewers")
     if shutil.which("codex"):
         r = subprocess.run(["codex", "login", "status"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        row(r.returncode == 0, "codex (Codex)", version(["codex", "--version"]) + ("; signed in" if r.returncode == 0 else "; NOT signed in: run `codex login`. Until then the owl says so, the Herald passes messages on unjudged, the Writer refuses"))
+        row(r.returncode == 0, "codex (Codex)", version(["codex", "--version"]) + ("; signed in" if r.returncode == 0 else "; NOT signed in: run `codex login`. Until then the owl says so, the Herald passes messages on unjudged, the Writer refuses when it uses ChatGPT"))
     else:
-        row(False, "codex (Codex)", "without it: the owl says so, the Herald passes messages on unjudged, the Writer refuses")
+        row(False, "codex (Codex)", "without it: the owl says so, the Herald passes messages on unjudged, the Writer refuses when it uses ChatGPT")
     row(bool(shutil.which("ssh")), "ssh", "asks the machines" if shutil.which("ssh") else "without it: no machine can be watched")
     browser = next((b for b in ("chromium", "chromium-browser", "google-chrome", "chrome") if shutil.which(b)), None)
     row(bool(browser), "a Chromium browser", (browser + "; the Painter takes pictures of pages with it") if browser else "without it: the Painter (look review) cannot take pictures of pages")

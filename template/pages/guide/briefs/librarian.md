@@ -50,7 +50,8 @@ author, year and a short word, in lower case, with no decimal point: `runnalls20
     Authors, title, venue, year, and the address where it was read.
 
     ## How it was read
-    "The full text" or "the abstract only", the date, and who read it (you or a Searcher).
+    "The full text" or "the abstract only", the date (written 28.11.2026), and who read it (you or a Searcher).
+    The Citation keeps the work's own dates as the work gives them.
 
     ## What it does
     ## What it does not do
@@ -128,7 +129,7 @@ what is cited: the page or file named in the request. For each cited work:
    it".
 
 Your rulings: `fine` when every citation holds; `flag` when a field differs or a sentence could not be checked;
-`return` when a sentence of ours is not supported by the work it cites.
+`return` when a sentence of ours is not supported by the work it cites. With the ruling, give the note for the owner of [the reviewers' common rules](../../reviews/briefs/common.md#the-note-for-the-owner): `--verdict`, `--effect`, `--todo` and `--level` (`fine`, `next` or `result`).
 
 ## What not to do
 

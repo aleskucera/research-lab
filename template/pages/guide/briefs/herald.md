@@ -9,6 +9,7 @@ For each item return:
 - importance: "now" (interrupt them), "later" (keep in the list of news) or "skip" (leave out).
 - headline: at most eight words.
 - text: at most three sentences, the conclusion first. Say who reports it. Numbers exactly as in the source.
+  Dates as 28.11. or 28.11.2026 (day.month.year), never `28 November` or `2026-11-28`.
   Do not write file paths; a link to the full report is shown beside your text.
 - needs_you: true only if they must decide or act before work can go on.
 

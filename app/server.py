@@ -38,7 +38,10 @@ import line as lines  # noqa: E402  lines of inquiry: lines.json and the Line: r
 import commit as commitlib  # noqa: E402  the changes of the project's repository, the proposal, the two buttons (tools/commit.py)
 import chatelaine as chat  # noqa: E402  the open items, her daily looks, the briefing and the daily log (tools/chatelaine.py)
 import project  # noqa: E402  the Lab folder that is served and its lab.json (tools/project.py)
+from dates import eu_date, eu_text, eu_when  # noqa: E402  dates as a person reads them: 28.11.2026 (tools/dates.py)
 from project import LABREL, PAGES, ROOT, STATE  # noqa: E402
+import ownernote  # noqa: E402  the note for the owner that closes a review: verdict, effect, todo, level (tools/ownernote.py)
+import notation_web  # noqa: E402  the change sets of the notation page: their pages, the log, the owner's buttons (app/notation_web.py, tools/notation.py)
 
 ASSETS = os.path.join(HERE, "assets")
 WORK_TOOL = os.path.join(APP, "tools", "work.py")
@@ -426,7 +429,24 @@ MARK = {
     "now": '<circle cx="6" cy="6" r="4.9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3.2V6l2 1.4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     "lines": '<path d="M2 2.5h8M2 6h8M2 9.5h5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
     "log": '<rect x="1.6" y="2.4" width="8.8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.6 5h8.8M4 1v2.4M8 1v2.4" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    "prop": '<path d="M2 2.5h5M2 6h3.5M2 9.5h3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.6 6.3c0-1.3 2.6-1.1 2.6-2.6 0-.9-.6-1.4-1.4-1.4-.7 0-1.2.4-1.4 1" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8.9" cy="9.6" r=".85" fill="currentColor"/>',
+    "free": '<path d="M2.7 1.2h4.4l2.2 2.2v7.4H2.7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.2"/>',
+    "closed": '<rect x="1.2" y="2" width="9.6" height="2.6" rx=".6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 4.6v5.6h7.6V4.6M4.6 6.8h2.8" fill="none" stroke="currentColor" stroke-width="1.2"/>',
     "ref": '<path d="M1.2 2.4h3.4c.7 0 1.1.3 1.4.8.3-.5.7-.8 1.4-.8h3.4v7.6H7.2c-.6 0-1 .2-1.2.6-.2-.4-.6-.6-1.2-.6H1.2z" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+    # the four research tabs of the panel and the gear of the Lab's own pages
+    "qbub": '<path d="M6 .9c2.9 0 5.1 1.9 5.1 4.4S8.9 9.7 6 9.7c-.5 0-1-.1-1.5-.2L1.9 11l.6-2.4C1.5 7.8.9 6.6.9 5.3.9 2.8 3.1.9 6 .9z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>'
+            '<path d="M4.7 4.1c.1-.7.6-1.1 1.3-1.1.8 0 1.3.5 1.3 1.1 0 .9-1.3 1-1.3 1.9" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/><circle cx="6" cy="7.3" r=".62" fill="currentColor"/>',
+    "flask": '<path d="M4.4 1h3.2M4.9 1v3.3L1.6 10c-.3.5 0 1 .6 1h7.6c.6 0 .9-.5.6-1L7.1 4.3V1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>'
+             '<path d="M2.9 7.8h6.2l1.3 2.3c.1.3 0 .5-.4.5H2c-.4 0-.5-.2-.4-.5z" fill="currentColor" opacity=".55"/>',
+    "bulb": '<path d="M6 .9a3.6 3.6 0 0 0-2.2 6.5c.4.3.6.7.6 1.1v.4h3.2v-.4c0-.4.2-.8.6-1.1A3.6 3.6 0 0 0 6 .9z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>'
+            '<path d="M4.5 10.2h3M5 11.3h2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+    "book": '<path d="M2 1.3h6.8c.4 0 .7.3.7.7v8.9H2.9c-.5 0-.9-.4-.9-.9z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>'
+            '<path d="M2 10c0-.5.4-.9.9-.9h6.6M4.2 1.3v7.8" fill="none" stroke="currentColor" stroke-width="1.1"/>',
+    "gear": '<path d="M6 .8l.8 1.3 1.5-.3.3 1.5 1.3.8-.6 1.4.6 1.4-1.3.8-.3 1.5-1.5-.3L6 10.2l-.8-1.3-1.5.3-.3-1.5-1.3-.8.6-1.4-.6-1.4 1.3-.8.3-1.5 1.5.3z" transform="translate(0 .5)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>'
+            '<circle cx="6" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.1"/>',
+    # the toggles of the left panel and of the chat: a window with its pane on that side
+    "pane-l": '<rect x="1" y="1.8" width="10" height="8.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M4.4 2.2v7.6" stroke="currentColor" stroke-width="1.1"/><path d="M1.6 2.4h2.8v7.2H1.6z" fill="currentColor" opacity=".35"/>',
+    "pane-r": '<rect x="1" y="1.8" width="10" height="8.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M7.6 2.2v7.6" stroke="currentColor" stroke-width="1.1"/><path d="M7.6 2.4h2.8v7.2H7.6z" fill="currentColor" opacity=".35"/>',
 }
 STATE_WORDS = {"approval": "waits for your approval", "ready": "declared ready, waits for the Judge or a flag", "running": "running", "ran": "ran, not scored yet",
                "scored": "scored, not yet audited", "audited": "audited", "problems": "the audit found problems", "failed": "the start command failed",
@@ -462,6 +482,39 @@ def first_sentence(text, n=220):
     m = re.match(r"(.+?[.?!])(\s|$)", t)
     t = m.group(1) if m else t
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def clip(text, n):
+    """The text on one line, cut at about n characters on a word boundary."""
+    t = " ".join((text or "").split())
+    if len(t) <= n:
+        return t
+    cut = t[:n + 1].rsplit(" ", 1)[0] if " " in t[:n + 1] else t[:n]
+    return cut.rstrip(",;:–—-( ") + "…"
+
+
+def sentences(text):
+    """The sentences of a short text without markdown, in order."""
+    t = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"[*_`]", "", text or "")).split())
+    return [s for s in re.split(r"(?<=[.?!])\s+(?=[A-Z0-9“\"(\[])", t) if s]
+
+
+def one_line(text, n):
+    """The first sentence of a text, cut at about n characters on a word boundary."""
+    s = sentences(text)
+    return clip(s[0] if s else "", n)
+
+
+def head_rest(text, k=2):
+    """The first k sentences of a text, and the rest (empty when there is none)."""
+    s = sentences(text)
+    return " ".join(s[:k]), " ".join(s[k:])
+
+
+def fold_text(text, k=2, label="Read the whole reply"):
+    """A reply shown by its first k sentences, with the rest under a closed fold."""
+    h, r = head_rest(text, k)
+    return f"<p>{E(h)}</p>" + (f'<details class="more"><summary>{E(label)}</summary><p>{E(r)}</p></details>' if r else "")
 
 
 def exp_index():
@@ -558,20 +611,93 @@ def placed(e):
     return (e["line"] or e["pline"]), (e["also"] or e["palso"]), not e["line"] and bool(e["pline"])
 
 
-def nav_row(e, cur, cls="", tag="", sub=None):
+def nav_row(e, cur, cls="", tag="", sub=None, tip=""):
     on = " on" if e["url"] == cur else ""
     st = "older" if e["older"] else e["state"]
     d = f'<span class="d">{sub}</span>' if sub else ""
-    return (f'<a class="r{on}{" " + cls if cls else ""}{" two" if sub else ""}" href="{E(e["url"])}" title="{E(e["title"])} ({E(STATE_WORDS[st])})" data-t="{E(e["title"].lower())}" '
-            f'data-ch="{e["changed"]:.0f}" data-pb="{e["problem_t"]:.0f}">{mark(st)}<span class="t">{E(e["title"])}</span><span class="x">{tag}<i class="u" hidden></i></span>{d}</a>')
+    day = f' data-date="{eu_date(e["date"], year=False)}"' if e.get("date") else ""
+    return (f'<a class="r{on}{" " + cls if cls else ""}{" two" if sub else ""}" href="{E(e["url"])}" title="{E(e["title"])} ({E(STATE_WORDS[st])}){E(tip)}" data-t="{E(e["title"].lower())}" '
+            f'data-ch="{e["changed"]:.0f}" data-pb="{e["problem_t"]:.0f}"{day}>{mark(st)}<span class="t">{E(e["title"])}</span><span class="x">{tag}<i class="u" hidden></i></span>{d}</a>')
+
+
+def q_hue(d):
+    """The hue of each question (0..7, by its place in the list of questions): the small squares of the panel."""
+    return {x["id"]: i % 8 for i, x in enumerate(d["lines"])}
+
+
+def day_words(day):
+    """28.11.2026: the header of a day in the Experiments tab (the group's name, so always with the year)."""
+    return eu_date(day)
+
+
+def lib_key(title, url):
+    """The order of the Library: by first author, then year (titles read "Author Year: ...")."""
+    m = re.match(r"\s*([^\W\d][\w'-]*)\D*?(\d{4})", title)
+    return (m.group(1).lower(), m.group(2)) if m else (os.path.basename(url).lower(), "")
+
+
+def research_tabs(X, L, hue, cur, cur_name):
+    """The sections of the tabs Experiments, Findings and Library.
+    An experiment row here repeats one of the Questions tab (class dup): the filter shows it there, not here."""
+    def qsq(qid):
+        x = L.get(qid)
+        return f'<i class="qsq" style="--qh: var(--q{hue[qid]})" title="Question: {E(x["title"])}"></i>' if x else ""
+    out = []
+    # Experiments: by day, newest first; a day's diary linked from its header
+    by_day = {}
+    for n, e in X.items():
+        by_day.setdefault(e["date"] or "", []).append(n)
+    diaries = {m.group(1): u for u, _ in section_pages("log") for m in [re.fullmatch(r"/log/(\d{4}-\d\d-\d\d)\.md", u)] if m}
+    days = sorted(set(by_day) | set(diaries), key=lambda d: d or "0", reverse=True)
+    newest = next((d for d in days if d and by_day.get(d)), "")   # the newest day that has experiments
+    cur_day = X[cur_name]["date"] if cur_name in X else next((d for d, u in diaries.items() if u == cur), None)
+    groups = []
+    for d in days:
+        names = by_day.get(d, [])
+        rows = []
+        for n, depth in with_repeats(names, X):
+            e = X[n]
+            q = placed(e)[0]
+            rows.append(nav_row(e, cur, "dup" + (" sub" if depth else ""), qsq(q), tip=f' · question: {L[q]["title"]}' if q in L else " · not in a question yet"))
+        label = day_words(d) if d else "Undated"
+        di = diaries.get(d)
+        dl = (f'<a class="dy{" on" if di == cur else ""}" href="{E(di)}" title="The diary of {E(label)}" aria-label="The diary of {E(label)}">diary</a>') if di else ""
+        here = d == cur_day
+        opened = " data-cur open" if here else " open" if d == newest else ""
+        groups.append(f'<details class="lg sg day{"" if names else " empty"}" data-k="day:{E(d or "none")}"{opened}><summary class="lh" title="{E(label)}: {len(names)} experiment{"s" if len(names) != 1 else ""}">'
+                      f'{mark("chev", "fold")}<span class="t" data-t="{E(label.lower())} diary">{E(label)}</span><span class="x">{dl}<i class="u" hidden></i><span class="cnt">{len(names)}</span></span></summary>'
+                      f'<div class="lb">{"".join(rows)}</div></details>')
+    out.append(f'<section class="ng" id="nav-exps" data-sec="experiments"><div class="gh">{mark("flask")}<span>Experiments</span><i>{len(X)}</i></div>{"".join(groups)}</section>')
+    # Findings: one row each, with the question(s) whose answer it holds
+    of = {}
+    for x in L.values():
+        if x.get("findings"):
+            of.setdefault("/" + x["findings"], []).append(x["id"])
+    rows = []
+    for u, t in section_pages("findings"):
+        qs = of.get(u, [])
+        tip = (" · question: " + "; ".join(L[q]["title"] for q in qs)) if qs else ""
+        sub = (E(L[qs[0]]["title"]) + (f" +{len(qs) - 1}" if len(qs) > 1 else "")) if qs else ""
+        rows.append(f'<a class="r fdr{" on" if u == cur else ""}{" two" if qs else ""}" href="{E(u)}" title="{E(t)}{E(tip)}" data-t="{E(t.lower())} {E(sub.lower())}" data-ch="{_mt(os.path.join(PAGES, u.lstrip("/"))):.0f}">'
+                    f'{mark("belief")}<span class="t">{E(t)}</span><span class="x">{"".join(qsq(q) for q in qs)}<i class="u" hidden></i></span>'
+                    + (f'<span class="d">{sub}</span>' if qs else "") + "</a>")
+    out.append(f'<section class="ng" id="nav-finds" data-sec="findings"><div class="gh">{mark("bulb")}<span><a href="/findings/index.md">Findings</a></span><i>{len(rows)}</i></div>'
+               + ("".join(rows) or '<p class="nav-none">No findings page yet.</p>') + "</section>")
+    # Library: the Librarian's notes, by first author then year
+    notes = sorted(section_pages("library"), key=lambda p: lib_key(p[1], p[0]))
+    rows = [f'<a class="r lf{" on" if cur == "/library/index.md" else ""}" href="/library/index.md" title="The front page of the Library" data-t="library front page">{mark("book")}<span class="t">Library front page</span><span class="x"></span></a>']
+    rows += [f'<a class="r{" on" if u == cur else ""}" href="{E(u)}" title="{E(t)}" data-t="{E(t.lower())}">{mark("doc")}<span class="t">{E(t)}</span><span class="x"></span></a>' for u, t in notes]
+    out.append(f'<section class="ng" id="nav-lib" data-sec="library"><div class="gh">{mark("book")}<span>Library</span><i>{len(notes)}</i></div>{"".join(rows)}</section>')
+    return out
 
 
 def nav_html(cur):
-    """The left panel. From the top: a filter, "Now", the open lines, the proposed lines, the pages in no line, the
-    closed lines, the log, and the reference sections. Which groups are folded is remembered in the browser."""
+    """The left panel. From the top: the one search, the row of tabs (Now when something is in flight, Questions,
+    Experiments, Findings, Library) over the card of the chosen tab, and at the bottom the link to /settings, where the
+    Lab's own pages are. Which groups are folded is remembered in the browser."""
     X, d = exp_index(), lines.load()
     L = {x["id"]: x for x in d["lines"]}
-    today = time.strftime("%Y-%m-%d")
+    hue = q_hue(d)
     cur_name = experiment.name_of(cur.lstrip("/"))
     cur_lines = set()
     if cur_name in X:
@@ -588,14 +714,14 @@ def nav_html(cur):
             main_of.setdefault(m, []).append(n)
         if a in L and a != m:
             also_of.setdefault(a, []).append(n)
-    o = [f'<label class="flt" title="Filter the rows below by title (key: f)">{mark("srch")}<input id="nav-q" type="search" placeholder="Filter pages" autocomplete="off" aria-label="Filter pages"><kbd>f</kbd></label>']
+    o = [f'<label class="flt" title="Search the titles of the panel; Enter searches inside all pages (keys: / or f)">{mark("srch")}<input id="nav-q" type="search" placeholder="Search pages" autocomplete="off" aria-label="Search pages"><kbd>f</kbd></label>']
     # Now: what is in flight today, as places to go to; the bar holds what needs you
     rank = {"running": 0, "approval": 1, "ready": 2, "scored": 3}
     live = [e for e in X.values() if e["state"] in ("approval", "ready", "running") or (e["state"] == "scored" and e["scored_today"])]
     live = sorted(live, key=lambda e: (rank[e["state"]], -(e["launched"] or e["changed"])))[:5]
     if live:
-        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in a line yet")) for e in live)
-        o.append(f'<section class="ng" id="nav-now"><div class="gh">{mark("now")}<span>Now</span></div>{rows}</section>')
+        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in a question yet")) for e in live)
+        o.append(f'<section class="ng" id="nav-now" data-sec="now"><div class="gh">{mark("now")}<span>Now</span></div>{rows}</section>')
 
     def group(x, cls=""):
         mine, sec = main_of.get(x["id"], []), also_of.get(x["id"], [])
@@ -606,85 +732,77 @@ def nav_html(cur):
             rows.append(f'<a class="r fd{" on" if "/" + x["findings"] == cur else ""}" href="/{E(x["findings"])}" title="What we currently believe: {E(ft)}{(" (" + E(x["findings_note"]) + ")") if x.get("findings_note") else ""}" '
                         f'data-t="what we believe {E(ft.lower())}">{mark("belief")}<span class="t">What we believe</span><span class="x"></span></a>')
         else:
-            rows.append(f'<a class="r fd none" href="/line/{E(x["id"])}" title="No findings page holds this line\'s answer yet" data-t="what we believe">{mark("belief")}<span class="t">What we believe: not written yet</span><span class="x"></span></a>')
+            rows.append(f'<a class="r fd none" href="/line/{E(x["id"])}" title="No findings page holds this question\'s answer yet" data-t="what we believe">{mark("belief")}<span class="t">What we believe: not written yet</span><span class="x"></span></a>')
         for n, depth in with_repeats(names, X):
             e = X[n]
             tags = ('<em class="tg">second</em>' if n in sec and n not in mine else "") + ('<em class="tg dash">proposed</em>' if x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and n not in mine and not e["also"])) else "")
             rows.append(nav_row(e, cur, ("sub " if depth else "") + ("also" if n in sec and n not in mine else ""), tags))
         busy = sum(X[n]["state"] in ("running", "approval", "ready") for n in mine)
-        cnt = (('<em class="tg dash" title="The Archmage proposes closing this line">close?</em>' if x.get("close_proposal") else "")
+        cnt = (('<em class="tg dash" title="The Archmage suggests closing this question">close?</em>' if x.get("close_proposal") else "")
                + (mark("running", "calm") if busy else "") + '<i class="u" hidden></i>' + f'<span class="cnt">{len(mine)}</span>')
         here = x["id"] in cur_lines
-        tip = E(x["title"] + ": " + x.get("question", ""))
-        return (f'<details class="lg{" " + cls if cls else ""}" data-k="line:{E(x["id"])}"{" data-cur open" if here else ""}><summary class="lh" title="{tip}">{mark("chev", "fold")}'
+        tip = E(("Closed " + eu_text(x["closed"]) + ". " if x["state"] == "closed" and x.get("closed") else "") + x["title"] + ": " + x.get("question", ""))
+        return (f'<details class="lg{" " + cls if cls else ""}" data-k="line:{E(x["id"])}" data-q="{hue[x["id"]]}" style="--qh: var(--q{hue[x["id"]]})"{" data-cur open" if here else ""}><summary class="lh" title="{tip}">{mark("chev", "fold")}'
                 f'<a class="t" href="/line/{E(x["id"])}" data-t="{E(x["title"].lower())}">{E(x["title"])}</a><span class="x">{cnt}</span></summary><div class="lb">{"".join(rows)}</div></details>')
     opens = [x for x in d["lines"] if x["state"] == "open"]
     props = [x for x in d["lines"] if x["state"] == "proposed"]
     closed = [x for x in d["lines"] if x["state"] == "closed"]
-    o.append(f'<section class="ng" id="nav-lines"><div class="gh">{mark("lines")}<span>Open lines</span><i>{len(opens) or ""}</i></div>'
-             + ("".join(group(x) for x in opens) if opens else '<p class="nav-none">No line of inquiry is open yet.</p>') + "</section>")
-    if props:
-        o.append(f'<section class="ng ng-prop" id="nav-prop"><div class="gh"><span>Proposed</span><em class="tg dash">to confirm</em><i>{len(props)}</i></div>'
-                 + "".join(group(x, "proposed") for x in props) + "</section>")
     free = [n for n, e in X.items() if placed(e)[0] not in L]
+    # The Questions tab: one card (the sections of data-sec="questions" are joined) holding four groups, each under a
+    # quiet header: Open, Suggested, Not in a question yet (when any), Closed (folded). While a search is typed, the
+    # first section left shows the card's name (.pv-qh) and each its group's header.
+    qh = f'<div class="gh pv-qh">{mark("lines")}<span>Questions</span></div>'
+
+    def ghead(label, n, extra="", fold=False, dim=False):
+        inner = (mark("chev", "fold") if fold else "") + f'<span class="t">{label}</span>{extra}<span class="qg-n">{n}</span>'
+        return f'<summary class="qg-h">{inner}<i class="u" hidden></i></summary>' if fold else f'<div class="qg-h{" dim" if dim else ""}">{inner}</div>'
+    none = ('<p class="nav-none">None yet. Confirm a suggested question to open it.</p>' if props else '<p class="nav-none">None yet.</p>')
+    o.append(f'<section class="ng" id="nav-lines" data-sec="questions"><div class="gh">{mark("lines")}<span>Questions</span><i>{len(opens) + len(props)}</i></div>'
+             + ghead("Open", len(opens)) + ("".join(group(x) for x in opens) if opens else none) + "</section>")
+    if props:
+        o.append(f'<section class="ng" id="nav-prop" data-sec="questions">{qh}' + ghead("Suggested", len(props), '<em class="tg dash">to confirm</em>')
+                 + "".join(group(x, "proposed") for x in props) + "</section>")
     if free:
         here = cur_name in free
         rows = "".join(nav_row(X[n], cur, "sub" if depth else "") for n, depth in with_repeats(free, X))
-        o.append(f'<section class="ng"><details class="lg" data-k="noline"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<span class="t">Not in a line yet</span>'
-                 f'<span class="x"><i class="u" hidden></i><span class="cnt">{len(free)}</span></span></summary><div class="lb">{rows}</div></details></section>')
-    if closed:
-        rows = "".join(f'<a class="r cl{" on" if x["id"] in cur_lines else ""}" href="/line/{E(x["id"])}" title="Closed {E(x.get("closed") or "")}: {E(x["question"])}" data-t="{E(x["title"].lower())}">{mark("chev", "fold")}'
-                       f'<span class="t">{E(x["title"])}</span><span class="x"><span class="cnt">{len(main_of.get(x["id"], []))}</span></span></a>' for x in closed)
-        o.append(f'<section class="ng"><div class="gh"><span>Closed lines</span><i>{len(closed)}</i></div>{rows}</section>')
-    # the log: today on top, the rest folded by week
-    logs = section_pages("log")
-    if logs:
-        top = next((x for x in logs if x[0] == f"/log/{today}.md"), logs[0])
-        weeks = {}
-        for u, t in logs:
-            if u == top[0]:
-                continue
-            m = re.search(r"(\d{4}-\d\d-\d\d)", u)
-            wk = "older"
-            if m:
-                tt = time.strptime(m.group(1), "%Y-%m-%d")
-                wk = time.strftime("%Y-%m-%d", time.localtime(time.mktime(tt) - tt.tm_wday * 86400 + 7200))
-            weeks.setdefault(wk, []).append((u, t))
-        r1 = (f'<a class="r{" on" if top[0] == cur else ""}" href="{E(top[0])}" data-t="{E(top[1].lower())}">{mark("doc")}<span class="t">{"Today: " if top[0].endswith(today + ".md") else ""}{E(top[1])}</span><span class="x"></span></a>')
-        folds = ""
-        for wk in sorted(weeks, reverse=True):
-            items = weeks[wk]
-            label = "Earlier" if wk == "older" else "Week of " + time.strftime("%-d %b", time.strptime(wk, "%Y-%m-%d"))
-            here = any(u == cur for u, _ in items)
-            folds += (f'<details class="lg sg" data-k="log:{wk}"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<span class="t">{label}</span><span class="x"><span class="cnt">{len(items)}</span></span></summary>'
-                      f'<div class="lb">' + "".join(f'<a class="r{" on" if u == cur else ""}" href="{E(u)}" data-t="{E(t.lower())}">{mark("doc")}<span class="t">{E(t)}</span><span class="x"></span></a>' for u, t in items) + "</div></details>")
-        o.append(f'<section class="ng" id="nav-log"><div class="gh">{mark("log")}<span><a href="/log/index.md">Log</a></span></div>{r1}{folds}</section>')
-    # reference: folded; counts only where they mean something
-    nflags = len(cards.open_flags())
-    reviews = section_pages("reviews")
-    secs = [("findings", "Findings", ""), ("experiments", "All experiments", ""), ("guide", "Guide", ""), ("library", "Library", ""),
-            ("cards", "Cards", f'<span class="cnt warn" title="{nflags} open flag{"s" if nflags != 1 else ""} on the cards">{nflags} open</span>' if nflags else ""),
-            ("reviews", "Reviews", '<span class="cnt" data-unseen="reviews" title="Reviews you have not opened"></span>')]
-    ref_here = any(cur.startswith(f"/{s}/") for s, _, _ in secs if s != "experiments") or cur in ("/experiments/index.md", "/cast", "/commit", "/open-items.md", "/proposals") or cur.startswith("/cast/")
-    rows = []
-    for s, name, cnt in secs:
-        pages = section_pages(s) if s != "experiments" else []
-        here = cur.startswith(f"/{s}/") and s != "experiments" or cur == f"/{s}/index.md"
-        if s == "experiments":
-            rows.append(f'<a class="r{" on" if cur == "/experiments/index.md" else ""}" href="/experiments/index.md" data-t="all experiments">{mark("lines")}<span class="t">{name}</span><span class="x">{cnt}</span></a>')
-            continue
-        inner = "".join(f'<a class="r{" on" if u == cur else ""}" href="{E(u)}" data-t="{E(t.lower())}"' + (f' data-ch="{_mt(os.path.join(PAGES, u.lstrip("/"))):.0f}"' if s == "reviews" else "")
-                        + f'>{mark("doc")}<span class="t">{E(t)}</span><span class="x">' + ('<i class="u" hidden></i>' if s == "reviews" else "") + '</span></a>' for u, t in pages)
-        rows.append(f'<details class="lg sg" data-k="sec:{s}"{" data-cur open" if here else ""}><summary class="lh">{mark("chev", "fold")}<a class="t" href="/{s}/index.md" data-t="{name.lower()}">{name}</a>'
-                    f'<span class="x">{cnt}</span></summary><div class="lb">{inner}</div></details>')
-    for url, name in (("/cast", "Cast"), ("/commit", "Commit")) + ((("/open-items.md", "Open items"),) if os.path.exists(os.path.join(PAGES, "open-items.md")) else ()) + (("/proposals", "Proposals"),):
-        on = cur == url or (url == "/cast" and cur.startswith("/cast/"))
-        rows.append(f'<a class="r{" on" if on else ""}" href="{url}" data-t="{name.lower()}">{mark("doc")}<span class="t">{name}</span><span class="x"></span></a>')
-    o.append(f'<section class="ng" id="nav-ref"><details class="lg" data-k="ref"{" data-cur open" if ref_here else ""}><summary class="lh gh-like">{mark("chev", "fold")}<span class="t">Reference</span></summary>'
-             f'<div class="lb">{"".join(rows)}</div></details></section>')
-    strip = "".join(f'<button type="button" data-strip="{k}" title="{t}">{mark(m)}</button>' for k, m, t in (("nav-q", "srch", "Filter pages"), ("nav-now", "now", "Now"), ("nav-lines", "lines", "Lines of inquiry"),
-                                                                                                         ("nav-log", "log", "Log"), ("nav-ref", "ref", "Reference")))
-    return f'<nav class="strip-i" aria-label="Sections">{strip}</nav><div class="side-full">{"".join(o)}</div>'
+        o.append(f'<section class="ng" id="nav-free" data-sec="questions">{qh}<details class="lg qg" data-k="noline"{" data-cur open" if here else ""}>'
+                 + ghead("Not in a question yet", len(free), fold=True) + f'<div class="lb qg-b">{rows}</div></details></section>')
+    here = any(x["id"] in cur_lines for x in closed)
+    o.append(f'<section class="ng" id="nav-closed" data-sec="questions">{qh}'
+             + (f'<details class="lg qg" data-k="closed"{" data-cur open" if here else ""}>' + ghead("Closed", len(closed), fold=True)
+                + f'<div class="lb qg-b">{"".join(group(x, "closed") for x in closed)}</div></details>' if closed else ghead("Closed", 0, dim=True)) + "</section>")
+    # the tabs Experiments, Findings and Library; the Lab's own pages are behind the link to /settings at the bottom
+    o.extend(research_tabs(X, L, hue, cur, cur_name))
+    # (key, icon, tooltip, badge, section): the badge is the number of suggested questions
+    tabs = ([("now", "now", "Now", len(live), "nav-now")] if live else []) + [
+        ("questions", "qbub", f"Questions ({len(props)} to confirm)" if props else "Questions", len(props), "nav-lines"),
+        ("experiments", "flask", "Experiments, by day", 0, "nav-exps"), ("findings", "bulb", "Findings", 0, "nav-finds"), ("library", "book", "Library", 0, "nav-lib")]
+    # the folded panel (a wide drawer, a narrow screen): the search, the tabs and the settings as icons
+    tog = lambda: f'<button type="button" class="side-tog" data-side-tog title="Hide the panel ([)" aria-label="Hide the panel" aria-expanded="true" aria-controls="side">{mark("pane-l")}</button>'  # noqa: E731
+    strip = tog() + "".join(f'<button type="button" data-strip="{sid}" title="{tt}" aria-label="{tt}">{mark(icon)}</button>' for k, icon, tt, n, sid in [("q", "srch", "Search pages", 0, "nav-q")] + tabs)
+    strip += f'<a class="strip-gear" href="/settings" title="Lab settings and manual" aria-label="Lab settings and manual">{mark("gear")}</a>'
+    if cur_name in X:
+        cur_sec = "@qe"   # Questions or Experiments, whichever the reader used last
+    elif cur.startswith("/findings/"):
+        cur_sec = "findings"
+    elif cur.startswith("/library/"):
+        cur_sec = "library"
+    elif re.fullmatch(r"/log/\d{4}-\d\d-\d\d\.md", cur):
+        cur_sec = "experiments"
+    elif lm:
+        cur_sec = "questions"
+    else:
+        cur_sec = None
+    # the row of tabs; the chosen one and the card under it are one shape
+    o.insert(1, '<div class="pv-tabrow"><div class="pv-tabs" role="tablist" aria-label="Sections of the panel">' + "".join(
+        f'<button type="button" role="tab" id="tab-{k}" data-tab="{k}" aria-controls="{sid}" aria-selected="false" tabindex="-1" title="{tt}" aria-label="{tt}">{mark(icon)}'
+        + (f'<span class="tb-n" aria-hidden="true">{n}</span>' if n else "") + "</button>" for k, icon, tt, n, sid in tabs) + "</div>" + tog() + "</div>")
+    # the last row of the one search: the rows above are filtered as it is typed; this row (or Enter) searches inside every page
+    o.append(f'<a class="pv-all" id="nav-all" href="/search">{mark("srch")}<span class="t">Type to filter the titles; Enter searches inside all pages</span><kbd>Enter</kbd></a>')
+    # the bottom bar, in view at the foot of the panel: the Lab's settings and manual
+    gear_on = ' aria-current="page"' if cur == "/settings" else ""
+    o.append(f'<div class="side-foot"><a class="foot-set" href="/settings" title="Lab settings and manual"{gear_on}>{mark("gear")}<span>Settings</span></a></div>')
+    return f'<nav class="strip-i" aria-label="Sections">{strip}</nav><div class="side-full" data-cur-sec="{cur_sec or ""}"{" data-has-q" if opens else ""}>{"".join(o)}</div>'
 
 
 SNIP = re.compile(r'^--8<--\s+"([^"]+)"\s*$', re.M)
@@ -719,6 +837,64 @@ def with_math(src, convert):
     return re.sub(r"zzmath(\d+)zz", lambda m: html.escape(kept[int(m.group(1))], quote=False), out)
 
 
+MDL_TOKEN = re.compile(r"(`+)(.+?)\1|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?://[^\s<>()]+[^\s<>().,;:!?'\"])")
+MDL_LIST = re.compile(r"^\s{0,3}(?:([-*+])|(\d{1,3})[.)])\s+(.*)$")
+
+
+def md_inline(text):
+    """One run of stored prose as safe HTML: `code`, [links](url), **bold**, *italics*; everything else escaped.
+    ISO dates in the prose are written as 28.11.2026, but not inside code spans, links or paths (eu_text skips paths)."""
+    out, pos = [], 0
+
+    def prose(s):
+        s = E(eu_text(s))
+        s = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<b>\1</b>", s)
+        s = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<i>\1</i>", s)
+        s = re.sub(r"(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])", r"<i>\1</i>", s)
+        return s.replace("**", "")   # a pair cut in two by a shortened text: drop the lone marks rather than show them
+    for m in MDL_TOKEN.finditer(text):
+        out.append(prose(text[pos:m.start()])); pos = m.end()
+        if m.group(1):
+            out.append(f"<code>{E(m.group(2).strip())}</code>")
+        else:
+            label, url = (m.group(3), m.group(4)) if m.group(3) else (m.group(5), m.group(5))
+            ok = re.match(r"(https?://|/|#)", url) and not url.startswith("//")
+            out.append(f'<a href="{E(url)}">{md_inline(label) if m.group(3) else E(label)}</a>' if ok else E(m.group(0)))
+    out.append(prose(text[pos:]))
+    return "".join(out)
+
+
+def md_light(text):
+    """Stored prose (a request, a reply, a note) as the light Markdown the chat shows: paragraphs, line breaks, lists,
+    bold, italics, code spans and links, all escaped safely. Not for whole pages."""
+    blocks, para, items, kind = [], [], [], None
+
+    def flush():
+        nonlocal para, items, kind
+        if para:
+            blocks.append("<p>" + "<br>".join(md_inline(x) for x in para) + "</p>")
+        if items:
+            blocks.append(f"<{kind}>" + "".join(f"<li>{md_inline(x)}</li>" for x in items) + f"</{kind}>")
+        para, items, kind = [], [], None
+    for ln in str(text or "").replace("\r", "").split("\n"):
+        m = MDL_LIST.match(ln)
+        if not ln.strip():
+            flush()
+        elif m:
+            k = "ul" if m.group(1) else "ol"
+            if para or (kind and kind != k):
+                flush()
+            kind = k; items.append(m.group(3))
+        elif items and ln.startswith("  "):
+            items[-1] += " " + ln.strip()
+        else:
+            if items:
+                flush()
+            para.append(re.sub(r"^#{1,6}\s+", "", ln))
+    flush()
+    return "".join(blocks)
+
+
 def md_chat(text):
     """A reply in a chat as HTML."""
     return with_math(text, lambda t: markdown.markdown(t, extensions=["tables", "fenced_code"]))
@@ -730,14 +906,43 @@ def render_md(rel):
     md = markdown.Markdown(extensions=["tables", "admonition", "md_in_html", "attr_list", "footnotes", "fenced_code", "toc"], extension_configs={"toc": {"permalink": False}})
     body = portraits_in(with_math(src, md.convert))
     toc = [(t["id"], t["name"]) for t in (md.toc_tokens[0]["children"] if md.toc_tokens else [])]
-    return body, toc, title_of(os.path.join(PAGES, rel))
+    body, wid = words_fold(body)
+    return body, [t for t in toc if not wid or t[0] != wid], title_of(os.path.join(PAGES, rel))
+
+
+# The list of words at the end of a page ("## Words used on this page", then "- **Term**: definition"): folded into a
+# details element, which app.js reads to show each definition where its term is first used in every section.
+WORDS = re.compile(r'<h([23])(?: id="([^"]*)")?>(Words used[^<]*)</h\1>\s*<ul>(.*?)</ul>', re.S)
+
+
+def words_fold(body):
+    """The page with its list of words folded, and the id its heading had (to leave it out of the contents)."""
+    m = WORDS.search(body)
+    if not m or "<strong>" not in m.group(4):
+        return body, None
+    idattr = f' id="{m.group(2)}"' if m.group(2) else ""
+    box = f'<details class="words"{idattr}><summary>{m.group(3).strip()} · {m.group(4).count("<li>")}</summary><ul>{m.group(4)}</ul></details>'
+    return body[:m.start()] + box + body[m.end():], m.group(2)
+
+
+# In the head, before anything is drawn: the left panel hidden or shown as the reader left it (?panel=closed|open for a
+# picture, not remembered), so that it does not flash open and then close.
+READ_JS = """<script>(function(){var s=null;try{s=localStorage.getItem("nb-side");}catch(e){}try{var p=new URLSearchParams(location.search).get("panel");if(p==="closed"||p==="open")s=p;}catch(e){}
+if(s==="closed")document.documentElement.setAttribute("data-side","closed");})();</script>"""
 
 
 # Before the page is drawn: the groups of the panel as the reader left them folded, and the size of the drawer that
 # will open, so that nothing jumps when the script of the app has loaded.
 PANEL_JS = """<script>(function(){try{var f=JSON.parse(localStorage.getItem("nb-fold")||"{}");document.querySelectorAll("#side details[data-k]").forEach(function(d){if(!d.hasAttribute("data-cur")&&d.dataset.k in f)d.open=!!f[d.dataset.k];});
-var o=document.body.dataset.chat?document.body.dataset.chat:sessionStorage.getItem("nb-drawer"),z=JSON.parse(localStorage.getItem("nb-size")||"{}"),s=document.body.dataset.chat?"full":o?(z[o]||(o==="adv:proof"?"half":"narrow")):"";
-if(o){document.body.classList.add("drawer-open","dw-"+s);if(s!=="narrow")document.body.classList.add("side-strip");}}catch(e){}})();</script>"""
+var qs=new URLSearchParams(location.search),o=document.body.dataset.chat?document.body.dataset.chat:qs.has("shot")||qs.get("chat")==="closed"?null:JSON.parse(localStorage.getItem("nb-chat")||"{}").open||null,z=JSON.parse(localStorage.getItem("nb-size")||"{}"),s=document.body.dataset.chat?"full":o?(z[o]||(o==="adv:proof"?"half":"narrow")):"";
+if(o){document.body.classList.add("drawer-open","dw-"+s);if(s!=="narrow"&&document.documentElement.getAttribute("data-side")!=="closed")document.body.classList.add("side-strip");}}catch(e){}
+var sf=document.querySelector("#side .side-full");if(sf){window.nbTab=function(k,keep){var bs=sf.querySelectorAll(".pv-tabs [data-tab]"),ok=false,i;for(i=0;i<bs.length;i++)if(bs[i].getAttribute("data-tab")===k)ok=true;if(!ok)return false;
+for(i=0;i<bs.length;i++){var on=bs[i].getAttribute("data-tab")===k;bs[i].setAttribute("aria-selected",on?"true":"false");bs[i].tabIndex=on?0:-1;if(on)sf.setAttribute("data-tab-i",i);}
+var ss=sf.querySelectorAll(".ng[data-sec]");for(i=0;i<ss.length;i++)ss[i].classList.toggle("tab-on",ss[i].getAttribute("data-sec")===k);sf.setAttribute("data-tab",k);
+if(keep){try{localStorage.setItem("nb-tab",k);if(k==="questions"||k==="experiments")localStorage.setItem("nb-tab-qe",k);}catch(e){}}return true;};
+var k=sf.getAttribute("data-cur-sec"),has=function(x){return !!x&&!!sf.querySelector('.pv-tabs [data-tab="'+x+'"]');},p=null,keep=false;try{p=new URLSearchParams(location.search).get("tab");}catch(e){}
+if(has(p)){k=p;keep=true;}else if(k==="@qe"){try{k=localStorage.getItem("nb-tab-qe");}catch(e){k=null;}if(!has(k))k="questions";}else if(!has(k)){try{k=localStorage.getItem("nb-tab");}catch(e){k=null;}}
+if(!has(k))k="questions";window.nbTab(k,keep);}})();</script>"""
 
 
 def shell(title, cur, body, toc=(), extra="", chat=None):
@@ -752,21 +957,27 @@ def shell(title, cur, body, toc=(), extra="", chat=None):
                            f'<span class="count" hidden></span><span class="shield" hidden></span><span class="pp-t">{E(short(c))}<small>idle</small></span></button>' for cid, c in adv.items() if castlib.in_bar(c))
     sel_words = {"citations": "Ask the Librarian", "proof": "Discuss with the Arithmancer", "skeptic": "Test this with the Duelist"}
     sel_more = "".join(f'<button type="button" data-sel="{cid}">{pic(c["portrait"], 18)}{E(sel_words.get(cid, "Ask " + c["name"]))}</button>' for cid, c in reversed(list(adv.items())))
-    tocs = ('<nav class="toc"><div class="toc-h">On this page</div>' + "".join(f'<a href="#{i}">{html.escape(n)}</a>' for i, n in toc) + "</nav>") if toc else ""
+    seen = {}   # a name that appears twice ("Corrections") is numbered in the list from its second time, so the entries can be told apart
+
+    def toc_name(n):
+        seen[n] = seen.get(n, 0) + 1
+        return n if seen[n] == 1 else f"{n} ({seen[n]})"
+    tocs = (f'<nav class="toc" aria-label="On this page"><div class="toc-h">On this page</div>' + "".join(f'<a href="#{i}">{html.escape(toc_name(n))}</a>' for i, n in toc) + "</nav>") if toc else ""
     return f"""<!doctype html><html lang="en" data-theme="dark" data-colors="{E(project.config()["colors"])}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}{" · " + html.escape(pname) if pname else ""} · Research Lab</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="/assets/app.css?v={asset_v()}">
+{READ_JS}
 </head>
 <body{f' class="chat-page" data-chat="{E(chat)}"' if chat else ""}><header class="bar"><a class="brand" href="/">Research <span>Lab</span></a>{'<span class="proj">' + html.escape(pname) + "</span>" if pname else ""}
-<form class="search" action="/search" method="get"><input id="q" name="q" type="search" placeholder="Search every page" autocomplete="off"></form>
 <span class="grow"></span><span id="need"></span>
 <button class="pb" id="working" data-open="work" type="button" title="Background work" hidden></button><span id="next-end" class="chip" hidden></span><i class="sep"></i>
 <button class="pp round" data-open="news" type="button" style="--c:#7cc4ee" title="News and messages">{pic(face_of("herald", "herald"), 44)}<span class="badge" id="news-n" hidden></span><span class="pp-t">Herald<small id="news-s">no news</small></span></button>
 <button class="pp" id="pp-arch" data-open="archmage" type="button" style="--c:#8fb4ff" title="Talk with the Archmage, the main agent">{pic(face_of("main", "archmage"), 44)}<span class="shield" id="arch-shield" hidden></span><span class="pp-t">Archmage<small id="arch-s">talk</small></span></button>
-{advisors_bar}<button class="pp round" data-open="owl" type="button" title="Ask the owl to explain something">{pic(face_of("owl", "owl"), 44)}<span class="pp-t">Owl<small>ask</small></span></button></header>
-<aside id="drawer" class="drawer" hidden><header><h2 id="drawer-t"></h2><span class="dw-b"><a id="drawer-tab" target="_blank" rel="opener" hidden title="Open this chat in a tab of its own, for a second window or monitor"><span class="w">Own tab </span>↗</a><button id="drawer-size" type="button">Half</button><button id="drawer-x" type="button" aria-label="Close">Close</button></span></header><div id="drawer-b"></div></aside><div id="owl-sel" class="sel-menu" hidden><button type="button" data-sel="owl">{pic(face_of("owl", "owl"), 18, 'class="round" alt=""')}Ask the owl</button>{sel_more}</div>
+<button class="bar-mt" id="bar-mt" type="button" aria-expanded="false" aria-controls="bar-more" title="The advisors and the owl" aria-label="More: the advisors and the owl" hidden><span aria-hidden="true">•••</span></button><span class="bar-more" id="bar-more">{advisors_bar}<button class="pp round" data-open="owl" type="button" title="Ask the owl to explain something">{pic(face_of("owl", "owl"), 44)}<span class="pp-t">Owl<small>ask</small></span></button></span></header>
+<aside id="drawer" class="drawer" hidden><header><h2 id="drawer-t"></h2><span class="dw-b"><a id="drawer-tab" target="_blank" rel="opener" hidden title="Open this chat in a tab of its own, for a second window or monitor"><span class="w">Own tab </span>↗</a><button id="drawer-size" type="button">Half</button><button id="drawer-x" class="chat-tog" type="button" title="Hide the chat (])" aria-label="Hide the chat" aria-expanded="true" aria-controls="drawer">{mark("pane-r")}</button></span></header><div id="drawer-b"></div></aside>
+<button id="chat-handle" class="chat-tog" type="button" title="Show the chat (])" aria-label="Show the chat" aria-expanded="false" aria-controls="drawer">{mark("pane-r")}</button><div id="owl-sel" class="sel-menu" hidden><button type="button" data-sel="owl">{pic(face_of("owl", "owl"), 18, 'class="round" alt=""')}Ask the owl</button>{sel_more}</div>
 <div class="frame"><aside class="side" id="side">{nav_html(cur)}</aside>{PANEL_JS}<main class="main{' wide' if not toc else ''}">{body}</main>{tocs}</div>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
@@ -814,12 +1025,17 @@ def search(q):
 
 
 def experiment_rows():
-    """(date, url, title, outcome) from the table of experiments/index.md."""
+    """(date, url, title, outcome) from the table of experiments/index.md. The date cell may be written 28.11.2026 or
+    2026-11-28; it is given back as 2026-11-28."""
     out = []
     for ln in read_text(os.path.join(PAGES, "experiments", "index.md")).splitlines():
-        m = re.match(r"\|\s*(\d{4}-\d\d-\d\d)\s*\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|\s*(.*?)\s*\|\s*$", ln)
+        m = re.match(r"\|\s*(\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})\s*\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|\s*(.*?)\s*\|\s*$", ln)
         if m:
-            out.append((m.group(1), "/experiments/" + m.group(3), m.group(2), m.group(4)))
+            d = m.group(1)
+            if "." in d:
+                dd, mm, yy = d.split(".")
+                d = f"{yy}-{int(mm):02d}-{int(dd):02d}"
+            out.append((d, "/experiments/" + m.group(3), m.group(2), m.group(4)))
     return out
 
 
@@ -828,19 +1044,19 @@ def dashboard():
     sec = lambda name: (re.search(rf"## {name}\n(.*?)(?=\n## |\Z)", src, re.S) or [None, ""])[1]  # noqa: E731
     stand = markdown.markdown(sec("Where things stand"), extensions=["tables"])
     attn = markdown.markdown(sec("Needs your attention"), extensions=["tables"])
-    exps = "".join(f'<li><div><a href="{u}">{html.escape(t)}</a><p>{html.escape(o)}</p></div><span>{d}</span></li>' for d, u, t, o in experiment_rows()[:8])
+    exps = "".join(f'<li><div><a href="{u}">{html.escape(t)}</a><p>{html.escape(o)}</p></div><span>{eu_date(d)}</span></li>' for d, u, t, o in experiment_rows()[:8])
     problems = "".join(f"<li>{html.escape(p)}</li>" for p in project.config()["problems"])
     pl, pp, pc = lines.pending()   # a quiet item: what the Archmage proposed about lines of inquiry
     links = lambda xs: ", ".join(f'<a href="/line/{E(x["id"])}">{E(x["title"])}</a>' for x in xs)  # noqa: E731
-    quiet = [f"{len(pl)} new line{'s' if len(pl) != 1 else ''} of inquiry: {links(pl)}"] if pl else []
+    quiet = [f"{len(pl)} new question{'s' if len(pl) != 1 else ''}: {links(pl)}"] if pl else []
     if pp:
         d = lines.load()
-        quiet.append(f"{len(pp)} page{'s' if len(pp) != 1 else ''} for open lines, on the pages of " + links({x["id"]: x for n in pp for k in ("line", "also") for x in [lines.find(d, d["proposed"][n].get(k))] if x and x["state"] == "open"}.values()))
+        quiet.append(f"{len(pp)} page{'s' if len(pp) != 1 else ''} for open questions, on the pages of " + links({x["id"]: x for n in pp for k in ("line", "also") for x in [lines.find(d, d["proposed"][n].get(k))] if x and x["state"] == "open"}.values()))
     if pc:
         quiet.append(f"closing {links(pc)}")
-    quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage proposed ' + "; ".join(quiet) + ". Confirm or decline on each line's page.</p>" if quiet else ""
+    quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage suggests ' + "; ".join(quiet) + ". Confirm or decline on each question's page.</p>" if quiet else ""
     bd = chat.briefings()
-    brief_h = f'<p class="brief-link">{mark("doc")} <a href="/briefing">The briefing of {E(time.strftime("%-d %B", time.strptime(bd[0], "%Y-%m-%d")))}</a></p>' if bd else ""
+    brief_h = f'<p class="brief-link">{mark("doc")} <a href="/briefing">The briefing of {E(eu_date(bd[0]))}</a></p>' if bd else ""
     body = f"""<h1>{html.escape(project.config()["project"] or "Research Lab")}</h1>{f'<div class="admonition warning"><p class="admonition-title">lab.json</p><ul>{problems}</ul></div>' if problems else ""}
 <section><h2>Where things stand</h2><div class="prose lead">{stand}</div></section>
 {brief_h}<section><h2>Needs your attention</h2><div class="prose" id="attention">{attn}</div>{quiet_h}<div id="attention-live"></div></section>
@@ -1047,7 +1263,7 @@ def herald_view():
         e = X.get(name) if name else None
         if e and (e.get("line") or e.get("pline")) in L:
             lid = e.get("line") or e.get("pline")
-            g, gk = "Line: " + L[lid], "line:" + lid
+            g, gk = "Question: " + L[lid], "line:" + lid
         elif e:
             g, gk = "Experiment: " + e["title"], "exp:" + name
         elif d.get("source") in (None, "herald", "news"):
@@ -1112,7 +1328,9 @@ def needs_view():
     for d in herald_today():
         if d.get("needs_you"):
             out.append(dict(key="h|" + d["key"], who=d.get("source") or "herald", title=d.get("headline") or "", what=d.get("text") or "", t=d.get("t"), link=d.get("link"),
-                            level="warn", open="news"))
+                            level="warn", open="page:" + d["link"] if str(d.get("link") or "").startswith("/") else "news"))
+    out += notation_web.needs()   # a change set of the notation page that waits for the owner's Agree or Decline
+    out += flag_needs()   # a flag of a card whose cost so far has reached the cost of its fix (experiment.flag_histories)
     out = [dict(x, old=now - (x.get("t") or now) > 86400, who=x["who"] if x["who"] in reg else "herald") for x in out if x["key"] not in dis]
     return sorted(out, key=lambda x: (x["old"], x["level"] != "bad", -(x.get("t") or 0)))
 
@@ -1656,7 +1874,8 @@ ADV_DEPTH = {"shelf": "From the shelf only: answer from your Library and the fil
              "survey": "A survey: start at the shelf, then send several Searchers, write a Library note for every work read, and end with a page in the Library that the index lists."}
 ADV_FRAME = """You are run by the Research Lab, a local web app, as {name}. Today is {date}. Your reply is read as Markdown in a narrow
 side panel (or printed to whoever asked through ask.py): the conclusion first, short, and they will ask for more.
-Formulas are written as \\( ... \\) and \\[ ... \\]. Nobody can approve steps here and nobody watches them.
+Formulas are written as \\( ... \\) and \\[ ... \\]. Dates are written 28.11.2026, or 28.11. where the year is clear
+(file names and a cited work's own dates keep their form). Nobody can approve steps here and nobody watches them.
 
 The Lab checks each of your steps before it runs and refuses what is not on your list; a refused step is counted and
 shown to the owner. Do not look for a way around a refusal. Your list: {can}
@@ -1674,7 +1893,9 @@ ADV_CAN = {"citations": "read files, and search them with grep, rg, find, cat, h
                       "start helpers; a proposal is only a proposal and becomes an experiment through a page, the Judge and the owner's approval.",
            "proof": "read files, and search them with grep, rg, find, cat, head, tail, wc; run python3 {lab}/tools/discuss.py, ask.py and work.py, and git status, git log, git diff, git show, ls, pwd, "
                     "each as one plain command without pipes or redirection. You cannot edit "
-                    "any file, use the web or start helpers. The notation page is written by the Lab when the owner presses Adopt on a line you propose."}
+                    "any file, use the web or start helpers, with one exception: you may write Markdown drafts of the notation page inside {lab}/state/drafts/notation/ and run "
+                    "python3 {lab}/tools/notation.py (draft, check, propose, list, show). The notation page is written by the Lab when the owner presses Adopt on a line you "
+                    "propose, or Agree on a change set you propose with notation.py."}
 NOTATION = os.path.join(PAGES, "guide", "notation.md")
 NOTATION_HEAD = "| Symbol | Meaning | How it is written | Where it was settled |\n|---|---|---|---|\n"
 PROPOSAL = re.compile(r"^```notation[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
@@ -1748,13 +1969,17 @@ def adv_prompt(cid, t, text):
         parts.append("This thread was opened from your list of things to discuss with the owner. The item, as it is shown to the owner as your first message:\n<<<\n" + t["preface"] + "\n>>>")
     if t.get("page"):
         parts.append(f"It is about this page of the Lab: {LABREL}/pages/{t['page']}\nRead it first.")
+    if t.get("paper"):
+        parts.append("This thread is the discussion of the paper of that note, shown at the end of the note's page in the Library; every later message of the owner "
+                     "here is about this paper. Keep your note as it is unless the owner asks you to change it.")
     if t.get("quote"):
         parts.append("They selected this passage on the page:\n<<<\n" + t["quote"][:6000] + "\n>>>")
     return "\n\n".join(parts) + "\n\nTheir message:\n" + text
 
 
-def adv_start(cid, tid, text, by="you"):
-    """Start one run of an advisor in a thread, in the background. Returns a sentence when it cannot start, else None."""
+def adv_start(cid, tid, text, by="you", depth=None):
+    """Start one run of an advisor in a thread, in the background. Returns a sentence when it cannot start, else None.
+    depth: for this message only, one of ADV_DEPTH (a paper's thread in the Library chooses it per message)."""
     c = castlib.advisors().get(cid)
     if not c:
         return "There is no such advisor."
@@ -1766,30 +1991,32 @@ def adv_start(cid, tid, text, by="you"):
         if sum(1 for r in ADV_RUNS.values() if r.get("busy")) >= ADV_MAX:
             return f"{ADV_MAX} runs of the advisors are going at once, which is the most. Try again when one has ended."
         ADV_RUNS[tid] = dict(busy=True, who=cid, activity="", partial="", proc=None, since=time.time(), stopped=False, trace=[], refused=0)
-    threading.Thread(target=adv_run, args=(cid, tid, text, by), daemon=True).start()
+    threading.Thread(target=adv_run, args=(cid, tid, text, by, depth if depth in ADV_DEPTH else None), daemon=True).start()
     return None
 
 
-def adv_run(cid, tid, text, by):
+def adv_run(cid, tid, text, by, depth=None):
     """One run: Claude Code without a terminal, in the session of the thread, under the advisor's profile of the guard."""
     run, c, t0, turn = ADV_RUNS[tid], castlib.registry()[cid], time.time(), castlib.new_run()
 
     def begin(d):
         t = adv_thread(d, tid)
         prompt = adv_prompt(cid, t, text)
+        if depth:
+            prompt += "\n\nDepth asked for this message: " + ADV_DEPTH[depth]
         t["chat"].append({k: v for k, v in dict(role="you", text=text, t=t0, by=None if by == "you" else by, quote=None if t.get("started") else t.get("quote"),
-                                                page=None if t.get("started") else t.get("page")).items() if v})
+                                                page=None if t.get("started") else t.get("page"), depth=depth).items() if v})
         t["updated"] = t0
         return dict(t), prompt
     t, prompt = adv_change(cid, begin)
-    frame = ADV_FRAME.format(name=c["name"], date=time.strftime("%-d %B %Y"), can=ADV_CAN.get(cid, "").format(lab=LABREL))
+    frame = ADV_FRAME.format(name=c["name"], date=eu_date(time.localtime()), can=ADV_CAN.get(cid, "").format(lab=LABREL))
     cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--append-system-prompt", frame + with_lessons(cid, brief(cid))]
     m = agent_model(c)   # the setting on the advisor's page
     cmd += (["--model", m] if m != "inherit" else []) + (["--resume", t["session"]] if t.get("started") else ["--session-id", t["session"]])
     extra, notes = arch_guard(t["session"], ADV_PROFILE[cid])
     cmd += extra
     env = {k: v for k, v in child_env().items() if k not in ("LAB_SUMMON", "LAB_RULE_RUN", "LAB_BECAUSE")}
-    env.update(LAB_SENT_BY=cid, LAB_TURN=turn, LAB_ADVISOR=cid, LAB_ASK_DEPTH="1" if t["kind"] == "consult" else "0")
+    env.update(LAB_SENT_BY=cid, LAB_TURN=turn, LAB_ADVISOR=cid, LAB_THREAD=tid, LAB_ASK_DEPTH="1" if t["kind"] == "consult" else "0")
     trace = Trace(turn, t0, owner=cid)
     name = "Consultation" if t["kind"] == "consult" else "Chat"
     castlib.log_put(castlib.record(run=turn, who=cid, name=name, asked=text[:2000], started=t0, status="running", asked_by=by, thread=tid))
@@ -1890,12 +2117,12 @@ def proposal_html(p, i, k):
 
 def adv_html(text, i):
     """A reply of an advisor as HTML; each proposal for the notation page becomes a card."""
-    props = proposals(text)
+    props, cards_nc = proposals(text), notation_web.chat_cards(text)   # a link to a change set of the notation page becomes a card too
     if not props:
-        return md_chat(text)
+        return md_chat(text) + cards_nc
     n = iter(range(len(props)))
     body = md_chat(PROPOSAL.sub(lambda m: f"\n\nzzprop{next(n)}zz\n\n", text))
-    return re.sub(r"(?:<p>)?zzprop(\d+)zz(?:</p>)?", lambda m: proposal_html(props[int(m.group(1))], i, int(m.group(1))), body)
+    return re.sub(r"(?:<p>)?zzprop(\d+)zz(?:</p>)?", lambda m: proposal_html(props[int(m.group(1))], i, int(m.group(1))), body) + cards_nc
 
 
 def adv_thread_row(t):
@@ -1968,6 +2195,16 @@ def adv_post(cid, act, q):
             if err:
                 return dict(error=err, thread=t["id"])
         return dict(ok=True, thread=t["id"])
+    if act == "paper":   # the box at the end of a note of the Library: the one thread of that paper, made at its first message
+        page = os.path.normpath(str(q.get("page") or "").lstrip("/")).replace(os.sep, "/")
+        if cid != LIBRARIAN or not re.fullmatch(r"library/[^/]+\.md", page) or page == "library/index.md" or not os.path.exists(os.path.join(PAGES, page)):
+            return dict(error="There is no such note in the Library.")
+        text = str(q.get("text") or "").strip()
+        if not text:
+            return dict(error="The message is empty.")
+        t = lib_threads().get(page) or adv_new(cid, "Paper: " + lib_note(page)["title"], page=page, paper=page)
+        err = adv_start(cid, t["id"], text[:20000], depth=q.get("depth"))
+        return dict(error=err, thread=t["id"]) if err else dict(ok=True, thread=t["id"])
     if act == "ask":   # tools/ask.py: a consultation, in a thread of its own
         text, depth, by = str(q.get("question") or "").strip(), q.get("depth"), re.sub(r"[^a-z]", "", str(q.get("by") or "terminal").lower())[:20] or "terminal"
         if not text:
@@ -2018,8 +2255,10 @@ def adv_post(cid, act, q):
             p = None
         if not p or not p["ok"]:
             return dict(error="There is no such proposal in this thread.")
-        where = f"Proposed by the Arithmancer in the thread “{t['title'].replace('|', '/')}”, adopted {time.strftime('%-d %B %Y')}" + (f"; {p['status'].replace('|', '/')}" if p["status"] else "")
+        where = f"Proposed by the Arithmancer in the thread “{t['title'].replace('|', '/')}”, adopted {eu_date(time.localtime())}" + (f"; {p['status'].replace('|', '/')}" if p["status"] else "")
+        before = read_text(NOTATION)
         notation_adopt(p, where)
+        notation_web.after_adopt(before, read_text(NOTATION), p["latex"], t)   # the log of the notation page: a change of one line, agreed at once
         return dict(ok=True, latex=p["latex"])
     return dict(error="No such action.")
 
@@ -2119,7 +2358,7 @@ def f_usd(x):
 
 def f_when(t):
     lt = time.localtime(t or 0)
-    return time.strftime("%H:%M", lt) if time.strftime("%Y-%m-%d", lt) == time.strftime("%Y-%m-%d") else time.strftime("%-d %b %H:%M", lt)
+    return time.strftime("%H:%M", lt) if time.strftime("%Y-%m-%d", lt) == time.strftime("%Y-%m-%d") else eu_when(lt, year="auto")
 
 
 def now_html(items):
@@ -2197,14 +2436,14 @@ def run_html(c, r):
     if c["id"] == "owl":
         ask_h = '<p class="run-a muted">A question. Her chats are not saved, so only the time and the tokens are kept.</p>'
     else:
-        ask_h = f'<p class="run-a">{E(asked)}</p>' if asked else ""
+        ask_h = f'<div class="run-a md-l">{md_light(asked)}</div><button type="button" class="run-more" hidden>Show all</button>' if asked else ""
         if r.get("asked_by"):
             ask_h = f'<p class="why">Asked by {E(who_words(r["asked_by"]))}</p>' + ask_h
-    res = (E(r["result"]) if r.get("result") else "") + (f' <a href="{E(r["link"])}">Open the result</a>' if r.get("link") else "")
+    res = (md_inline(r["result"]) + ("…" if len(r["result"]) >= 400 and not r["result"].rstrip().endswith((".", "!", "?", "…")) else "") if r.get("result") else "")   # results are kept to 400 characters + (f' <a href="{E(r["link"])}">Open the result</a>' if r.get("link") else "")
     nb = r.get("blocked") or 0
     tried = f'<p class="run-r small">{pill_raw("warn", ("tried to do the work himself: " if c["id"] == "main" else "steps off the list: ") + str(nb) + (" time" if nb == 1 else " times"))} The Lab refused each of these steps.</p>' if nb else ""
     lesson = f"About the run of {f_when(r.get('started'))}" + (f' ("{" ".join(str(asked).split())[:70]}")' if asked and c["id"] != "owl" else "") + ": "
-    return (f'<li class="run" data-run="{E(r.get("run") or "")}"><div class="run-h"><span class="num muted">{f_when(r.get("started"))}</span><b>{E(r.get("name") or "")}</b>{pill(r.get("status"))}'
+    return (f'<li class="run" id="run-{E(r.get("run") or "")}" data-run="{E(r.get("run") or "")}"><div class="run-h"><span class="num muted">{f_when(r.get("started"))}</span><b>{E(r.get("name") or "")}</b>{pill(r.get("status"))}'
             f'<span class="muted small num run-n">{f_dur(r.get("seconds"))} · {tokens_of(r)}</span></div>{ask_h}{f"<p class=\'run-r small\'>{res}</p>" if res else ""}{tried}'
             + verdict_html(r.get("verdict"), r.get("verdict_note"), lesson) + "</li>")
 
@@ -2223,8 +2462,8 @@ def msg_html(d, calls, reg):
     who = "the machines" if d.get("source") == "herald" else src["name"]
     lesson = f'About "{" ".join(str(d.get("headline", "")).split())[:70]}" ({word}, {f_when(d.get("t"))}): '
     return (f'<li class="run msg" data-key="{E(d.get("key", ""))}"><div class="run-h"><span class="num muted">{f_when(d.get("t"))}</span>{marks}<span class="muted small num run-n">{cost}</span></div>'
-            f'<div class="msg-2"><div><h4>{face(src, 22)} Reported by {E(who)}</h4><p>{E(d.get("raw") or "(no message; she read the report file)")}</p></div>'
-            f'<div><h4>{face(reg["herald"], 22)} What she wrote</h4><p><b>{E(d.get("headline", ""))}</b></p><p>{E(d.get("text", ""))}</p></div></div>'
+            f'<div class="msg-2"><div><h4>{face(src, 22)} Reported by {E(who)}</h4><div class="md-l">{md_light(d.get("raw") or "(no message; she read the report file)")}</div></div>'
+            f'<div><h4>{face(reg["herald"], 22)} What she wrote</h4><p><b>{md_inline(d.get("headline", ""))}</b></p><div class="md-l">{md_light(d.get("text", ""))}</div></div></div>'
             + (f'<p class="run-r small"><a href="{E(d["link"])}">Open the full report</a></p>' if d.get("link") else "") + verdict_html(d.get("verdict"), d.get("verdict_note"), lesson) + "</li>")
 
 
@@ -2238,10 +2477,18 @@ def model_words(c, recs):
         return f"ChatGPT, through the Codex command line: {E(s.get('model') or 'the default model of Codex')}, thinking effort {E(str(s.get('effort') or 'default'))}."
     if c.get("kind") == "main":
         return f"Claude, through Claude Code: {E(s.get('model') or 'the default model')}" + (f" (the last run used {E(last)})" if last and not s.get("model") else "") + "."
+    if claude_cli(c):
+        return (f"Claude, through the claude command line: {E(s.get('model') or 'opus, the newest Opus')}" + (f" (the last run used {E(last)})" if last and not s.get("model") else "")
+                + f", thinking effort {E(str(s.get('effort') or 'default'))}.")
     m = agent_model(c)
     if castlib.tier(c) == "advisor":
         return "Claude, through Claude Code: " + ("the default model" + (f" (the last run used {E(last)})" if last else "") if m == "inherit" else E(m)) + "."
     return "Claude: " + ("the same model as the session that starts it." if m == "inherit" else f"{E(m)}.")
+
+
+def claude_cli(c):
+    """A Claude character with no agent file that the Lab calls with `claude -p` itself (the Writer): its model and effort are in cast.json."""
+    return c.get("family") == "claude" and not c.get("agent") and c.get("kind") != "main"
 
 
 def settings_html(c):
@@ -2252,6 +2499,10 @@ def settings_html(c):
         o.append("<label>Model" + sel("model", cur, [("", "default of Codex")] + [(m, m) for m in ms] + ([(cur, cur + " (not in the list of Codex)")] if cur and cur not in ms else [])) + "</label>")
         o.append("<label>Thinking effort" + sel("effort", s.get("effort") or "medium", [(e, e) for e in castlib.EFFORTS]) + "</label>")
         note = "Used from the next call. The models are those that Codex lists on this machine."
+    elif claude_cli(c):
+        o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="opus" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="claude-opus-5-5"></datalist></label>')
+        o.append("<label>Thinking effort" + sel("effort", s.get("effort") or "medium", [(e, e) for e in castlib.EFFORTS]) + "</label>")
+        note = "Used from the next call. Leave the model empty for the alias opus, the newest Opus."
     elif c.get("kind") == "main":
         o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="default" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="haiku"></datalist></label>')
         o.append("<label>Permission mode" + sel("permission_mode", s.get("permission_mode") or "auto", [("auto", "auto: an automatic check approves his steps"), ("acceptEdits", "acceptEdits: file edits pass, other steps that need approval are refused"), ("plan", "plan: he reads and plans, and changes nothing")]) + "</label>")
@@ -2379,7 +2630,8 @@ def cast_index():
     def card(c):
         n = len(runs_today(castlib.log_read(c["id"])))
         return (f'<a class="cast-card" href="/cast/{c["id"]}" style="--c:{E(c.get("color", ""))}">{face(c, 72)}<span><b>{E(c["name"])}</b><span class="small">{E(c.get("job", ""))}</span>'
-                f'<span class="small muted"><span data-now="{c["id"]}">{now_html(now[c["id"]])}</span> · {n} run{"s" if n != 1 else ""} today</span></span></a>')
+                f'<span class="small cc-now" data-busy="{1 if now[c["id"]] else 0}"><b>Now:</b> <span data-now="{c["id"]}">{now_html(now[c["id"]])}</span></span>'
+                f'<span class="small muted">{"" if now[c["id"]] else "idle · "}{n} run{"s" if n != 1 else ""} today</span></span></a>')
     by_tier = {k: [c for c in reg.values() if castlib.tier(c) == k] for k, _ in castlib.TIERS}
     bar = list(castlib.advisors().values())   # the order of the bar: the Librarian, then the Arithmancer
     by_tier["advisor"] = bar + [c for c in by_tier["advisor"] if c not in bar]
@@ -2423,7 +2675,7 @@ def cast_post(cid, act, q):
             if not line:
                 return dict(error="The lesson is empty.")
             base = text.rstrip("\n")
-            text = base + ("\n" if base.splitlines()[-1:] and base.splitlines()[-1].startswith("- ") else "\n\n" if base else "") + f"- {time.strftime('%Y-%m-%d')}: {line}\n"
+            text = base + ("\n" if base.splitlines()[-1:] and base.splitlines()[-1].startswith("- ") else "\n\n" if base else "") + f"- {eu_date(time.localtime())}: {line}\n"
         elif q.get("delete"):
             lines, gone = text.splitlines(), False
             for i, ln in enumerate(lines):
@@ -2458,6 +2710,15 @@ def cast_post(cid, act, q):
             if "model" in q:
                 if q["model"] and q["model"] not in codex_models():
                     return dict(error="Codex does not list that model.")
+                new["model"] = q["model"] or ""
+            if "effort" in q:
+                if q["effort"] not in castlib.EFFORTS:
+                    return dict(error="The effort is low, medium or high.")
+                new["effort"] = q["effort"]
+        elif claude_cli(c):
+            if "model" in q:
+                if q["model"] and not re.fullmatch(r"[A-Za-z0-9._\[\]-]{1,60}", str(q["model"])):
+                    return dict(error="That is not the name of a model.")
                 new["model"] = q["model"] or ""
             if "effort" in q:
                 if q["effort"] not in castlib.EFFORTS:
@@ -2687,12 +2948,12 @@ def failure_words(out, err_file, got, blocked):
         return f"Claude Code ended with an error: {got['error'][:200]}"
     if not any(ev.get("type") == "result" for ev in evs):
         return ("it stopped before it finished: Claude Code ended without its final message (the process was stopped from outside, or it crashed)"
-                + (f"; the last line it wrote on ending: {tail[0][:160]}" if tail else ""))
+                + (f"; the last line it wrote on ending: {cut_words(tail[0], 160)}" if tail else ""))
     if blocked:
         return f"the Lab refused {blocked} of its steps (see the run on the reviewer's page), and it did not record a ruling"
     if tail:
-        return f"Claude Code wrote this on ending: {tail[0][:200]}"
-    last = " ".join((got.get("answer") or "").split())[:200]
+        return f"Claude Code wrote this on ending: {cut_words(tail[0], 200)}"
+    last = cut_words(got.get("answer"), 200)
     return "it finished without recording its ruling with work.py done" + (f"; its last message was: {last}" if last else "")
 
 
@@ -2932,7 +3193,7 @@ def watch_fire(key, e, mt):
             if page and not cites(text):
                 continue
             rules.put(cid, RULE_CITES, page, f"The Lab started you by a rule ({RULE_CITES}): the file {path} was changed at {time.strftime('%H:%M', time.localtime(mt))} and has not changed since. "
-                      "Nobody reads your last message; what is kept is your ruling, its reason, the message of --say and your report. " + f"Do the citation check of this one file, as your brief describes it: {path}"
+                      "Nobody reads your last message; what is kept is your ruling, its reason, your note for the owner (--verdict, --effect, --todo, --level), the message of --say and your report. " + f"Do the citation check of this one file, as your brief describes it: {path}"
                       + (f". Why the owner has this file watched: {reason}" if reason else "") + ". Name the file in the title of your entry and in your report.", file=None if page else rel)
         elif cid == "editor":
             if textual:
@@ -2956,7 +3217,7 @@ def watch_fire(key, e, mt):
         else:
             because = reason or RULE_WATCHED
             rules.put(cid, because, page, f"The Lab started you by a rule ({because}): the file {path} was changed at {time.strftime('%H:%M', time.localtime(mt))} and has not changed since. "
-                      "Nobody reads your last message; what is kept is your ruling, its reason, the message of --say and your report. " + f"Do your check of this one file, as your brief describes it: {path}"
+                      "Nobody reads your last message; what is kept is your ruling, its reason, your note for the owner (--verdict, --effect, --todo, --level), the message of --say and your report. " + f"Do your check of this one file, as your brief describes it: {path}"
                       + (f". Why the owner has this file watched: {reason}" if reason else "") + ". Name the file in the title of your entry and in your report.", file=None if page else rel)
 
 
@@ -3169,103 +3430,623 @@ def flag_html(f, pending):
             f'<div class="muted">Found {"in the code" if f.get("how") == "code" else "by a model that read the script"}: {E(f.get("why") or "")}. It would save about {f["saving"]:.0f} min on this run.</div></div>')
 
 
+# The top of an experiment page, built from data: one meta line (question, date, machine, length), a badge with how far
+# it got, what a person must act on, and one block "Steps and reviews": four stages across (Plan, Run, Write-up, Check),
+# each with a dot and a short note, and under each stage the reviews made in it, as tags named by what was checked. A
+# tag opens its finding under the block.
+SR_STAGES = (("plan", "Plan"), ("run", "Run"), ("write", "Write-up"), ("check", "Check"))
+# the reviews of an experiment: (reviewer, moment, stage, name in the block by what was checked, who checked it when it
+# is not the reviewer's own name). These names are for this block only; lists, cards and settings keep their own.
+SR_REVIEWS = (("referee", "before", "plan", "Bars and setup", ""), ("speed", "running", "run", "Time", ""),
+              ("resources", "running", "run", "Computing", ""), ("referee", "after", "write", "Bars followed", "the Judge again"),
+              ("editor", "after", "write", "Text", ""), ("proof", "after", "write", "Formulas", ""),
+              ("audit", "after", "check", "Numbers traced", ""), ("skeptic", "after", "check", "Second opinion", ""))
+# a reviewer the list above does not hold, if the records name one on an experiment page: its stage and plain name
+SR_OTHER = {"viewer": ("write", "Figures"), "citations": ("write", "Citations"), "maintainability": ("check", "Code"), "steward": ("check", "Open items")}
+SR_NOT_YET = {("referee", "before"): "No ruling yet.", ("referee", "after"): "The protocol has not been checked yet.", ("audit", "after"): "Not yet audited.",
+              ("speed", "running"): "Not looked at.", ("resources", "running"): "Not looked at."}
+XT_NUMW = {"no": 0, "none": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+# "Six bars: 4 hold (K, G1, G3, G4), 2 fail (G2, G5), none not decidable." in the Scored section
+XT_SUM = re.compile(r"(?im)^\W*(\w+) bars?: (\w+) holds?\b[^\n]*?\b(\w+) fails?\b(?:[^\n]*?\b(\w+) (?:not decidable|undecidable))?")
+# "- **G1 (the edges ...): holds.**", "- **K (consistency)**: holds.", "- **P1 holds.**", "- **B1** (...): **fails**."
+XT_BUL = re.compile(r"^- \*\*([A-Z][A-Za-z0-9-]*)(?: \([^*]*?\))?:?(?: (holds|fails)[.:]?)?\*\*(?: \([^*]*?\))?:?\s*(?:\*\*)?(?:(holds|fails)(?=[.:;,*]))?", re.M)
+XT_BARID = re.compile(r"^- \*\*([A-Z][A-Za-z0-9-]*)\b", re.M)
+
+
+def bars_count(text):
+    """(bars that held, bars in all) as the Scored section of the page states them, or None when it cannot be read
+    without guessing. Read from a summary line ("Six bars: 4 hold ..., 2 fail ...") whose parts add up, or else from
+    one bullet per bar with a single verdict, holds or fails, whose names are exactly those of the Bars section."""
+    sc = experiment.section(text or "", "Scored") or ""
+    if not sc.strip():
+        return None
+    num = lambda w: int(w) if w.isdigit() else XT_NUMW.get(w.lower())  # noqa: E731
+    m = XT_SUM.search(sc)
+    if m:
+        tot, held, failed, nd = num(m.group(1)), num(m.group(2)), num(m.group(3)), num(m.group(4)) if m.group(4) else 0
+        return (held, tot) if None not in (tot, held, failed, nd) and held + failed + nd == tot else None
+    got = {}
+    for m in XT_BUL.finditer(sc):
+        v = m.group(2) or m.group(3)
+        if not v or (m.group(2) and m.group(3)) or m.group(1) in got:
+            return None
+        got[m.group(1)] = v
+    if not got or set(got) != set(XT_BARID.findall(experiment.section(text, "Bars") or "")):
+        return None
+    return sum(v == "holds" for v in got.values()), len(got)
+
+
+def first_sentence_md(path):
+    """The first sentence of a Markdown report: past its title, with the marks of emphasis and links taken out."""
+    text = read_text(path) or ""
+    for para in re.split(r"\n\s*\n", text):
+        p = para.strip()
+        if not p or p.startswith(("#", "|", "```", "<")):
+            continue
+        p = re.sub(r"\*\*Ruling:[^*]*\*\*\s*", "", p)
+        p = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", p)
+        p = re.sub(r"[*_`]+", "", p).replace("\n", " ").strip()
+        if p:
+            m = re.match(r"(.+?[.!?])(\s|$)", p)
+            return m.group(1) if m else p
+    return ""
+
+
+def xt_line_meta(name):
+    """The question(s) the page belongs to, as square and name, for the meta line."""
+    e = exp_index().get(name)
+    if not e:
+        return ""
+    d = lines.load()
+    L, hue = {x["id"]: x for x in d["lines"]}, q_hue(d)
+
+    def link(lid, lead=""):
+        x = L[lid]
+        tag = ' <span class="xt-tag">suggested</span>' if x["state"] == "proposed" else ' <span class="xt-tag">closed</span>' if x["state"] == "closed" else ""
+        return f'{lead}<a class="qlink" href="/line/{E(lid)}" style="--qh: var(--q{hue[lid]})" title="The question this page belongs to">{E(x["title"])}</a>{tag}'
+    parts = []
+    if e["line"] in L:
+        parts.append(link(e["line"]))
+    elif e["line_row"]:
+        parts.append(f'{E(e["line_row"])} <span class="xt-tag warn">no question of this name</span>')
+    if e["also"] in L:
+        parts.append(link(e["also"], "also "))
+    for k in ("pline", "palso"):
+        if e[k] in L:
+            parts.append(link(e[k], "suggested for "))
+    return " ".join(parts) if parts else '<a href="/line/" class="muted">not part of a question yet</a>'
+
+
+def sr_the(name):
+    """A character's name as it is said inside a sentence: "the Judge"."""
+    return "the " + name[4:] if name.startswith("The ") else name
+
+
+def sr_key(name):
+    """The key of a tag, from its name: "Numbers traced" -> numbers-traced (also what ?review= takes)."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+SR_LEVEL_MARK = {"fine": "good", "next": "next", "result": "warn"}   # the level of an owner note: the color of its tag
+
+
+def sr_level(r, on, word):
+    """(mark, tag text) of a review that has a note for the owner: by its level; a return, or the Judge's "not yet",
+    keeps its strong color and its word."""
+    if r.get("ruling") == "return":
+        return "bad", "returned"
+    if r.get("ruling") == "not yet":
+        return "warn", "not yet"
+    return SR_LEVEL_MARK[on["level"]], ownernote.LEVELS[on["level"]]
+
+
+# a check that can still be asked for after its moment has passed: the owner's button sends the reviewer through the
+# existing route (the Summon of a character: the Archmage sends it). The checks of a running run, and the Judge's
+# look before a launch, cannot be made once the moment is over.
+SR_AGAIN = {("referee", "after"): "Check the experiment page {page} against the bars as they were approved, as your brief describes for the check after scoring",
+            ("audit", "after"): "Audit the experiment page {page} as your brief describes",
+            ("editor", "after"): "Check the text of the Reading section of the experiment page {page} as your brief describes",
+            ("proof", "after"): "Check the equations and symbols of the experiment page {page} as your brief describes",
+            ("skeptic", "after"): "Test the main conclusion of the experiment page {page} as your brief describes"}
+SR_TOO_LATE = {"before": "This check can no longer be made: the run has started.", "running": "This check can no longer be made: the run has ended.", "after": ""}
+
+
+def sr_past(st, moment, text):
+    """Has the experiment gone past the step that this kind of check belongs to?"""
+    ran = bool(st["launch"] and not st["pending"]) or bool(st["older"] and (experiment.section(text, "Results") or experiment.section(text, "Scored")))
+    scored = bool(st["scored"] or st["scored_on_page"])
+    return {"before": ran or bool(st["older"]), "running": bool(st["ended"]) or scored or (bool(st["older"]) and ran), "after": scored}[moment]
+
+
+def sr_summon(who, moment, name, c):
+    """The owner's "send the reviewer" button: the character and the text the Summon form sends."""
+    page = f"{LABREL}/pages/experiments/{name}/index.md"
+    return dict(who=who, text=SR_AGAIN[(who, moment)].format(page=page) + f". Name the page with --page experiments/{name} when you start and when you end.")
+
+
+def sr_reviews(name, st, reg):
+    """The reviews of one experiment page, as tags of the block: a dict each with its stage, key, name, who checked,
+    mark (good, warn, bad, now, info, none), the verdict word, the finding in full and the link to the report."""
+    ln, pending, older = st["launch"], st["pending"], st["older"]
+    expected_pairs = {(w, m) for w, m, _ in experiment.EXPECTED}
+    waiting = [i for i in rules.load() if i.get("status") == "waiting" and i.get("page") == st["page"]]
+    tags, text = [], read_text(os.path.join(PAGES, st["page"])) or ""
+
+    def finding_of(r, url):
+        return re.sub(r"\s+", " ", str(r.get("reason") or "")).strip() or (first_sentence_md(os.path.join(PAGES, url.lstrip("/"))) if url and url.endswith(".md") else "")
+
+    for who, moment, stage, label, by in SR_REVIEWS:
+        c = reg.get(who)
+        if not c:
+            continue
+        mine = [r for r in st["reviews"] if r.get("who") == who]
+        expected = (who, moment) in expected_pairs
+        if who == "referee":
+            before = lambda r: r.get("ruling") in experiment.BEFORE or (not r.get("ruling") and (r.get("because") == experiment.RULE_BEFORE or not (ln and (r.get("started") or 0) >= ln["t"])))  # noqa: E731
+            mine = [r for r in mine if before(r) == (moment == "before")]
+        elif expected and ln:   # of this run
+            mine = [r for r in mine if (r.get("started") or 0) >= ln["t"] - 5] or ([] if moment == "running" else mine)
+        r = mine[-1] if mine else None
+        if r and r.get("ended") and not r.get("ruling"):   # a run that ended without a ruling does not hide the ruling before it
+            r = next((x for x in reversed(mine) if x.get("ruling")), r)
+        rep = REPORTS.get((who, moment))
+        rep_url = f"/experiments/{name}/{rep[0]}" if rep and os.path.exists(os.path.join(PAGES, "experiments", name, rep[0])) else None
+        link = str((r or {}).get("link") or "")
+        url = link if link.startswith("/") else rep_url
+        mark = word = finding = on = again = None
+        past, can = sr_past(st, moment, text), SR_AGAIN.get((who, moment))
+        if who == "skeptic" and not r:
+            du = duelist_reports([name])
+            if du:
+                url, mark, word = du[0][0], "info", "report"
+                finding = re.sub(r"\s+", " ", str(du[0][2] or "")).strip() or first_sentence_md(os.path.join(PAGES, url.lstrip("/")))
+        waits = next((i for i in waiting if i.get("who") == who), None) if expected and (r is None or r.get("ended")) else None
+        if waits and (r is None or (r.get("ended") or 0) < (waits.get("queued") or 0)):
+            late = (waits.get("not_before") or 0) > time.time()
+            mark, word, finding = "notyet", "queued", ("Starts about " + exp_time(waits["not_before"]) if late else "Waits for a free place") + "."
+        elif r is None and mark is None:
+            if past and not (who == "proof" and not re.search(r"\\\(|\$\$|\\\[", text)):   # a page without formulas has nothing for the Arithmancer
+                mark, word = "never", "never checked"
+                finding = f"{sr_the(c['name'])[:1].upper() + sr_the(c['name'])[1:]} never looked at this page." + ("" if can else " " + SR_TOO_LATE[moment])
+                again = sr_summon(who, moment, name, c) if can else None
+            elif expected and not past:
+                mark, word, finding = "notyet", "not yet", SR_NOT_YET.get((who, moment), "Not yet.")
+            else:
+                continue
+        elif r is not None:
+            if not r.get("ended"):
+                mark, word, finding = "notyet", "running", f"Running since {exp_time(r.get('started'))}."
+            elif not r.get("ruling"):   # failed, ran out of time, or ended without a ruling, and no earlier run ruled
+                why = " ".join(str(r.get("result") or r.get("note") or "it ended without a ruling").split())
+                mark, word = "failed", "review failed"
+                finding = f"It {'ran out of time' if r.get('status') == 'ran out of time' else 'failed'} on {eu_when(r.get('ended'))}: {why[:1].lower() + why[1:]}" + ("" if why.endswith(".") else ".") + ("" if can else " " + SR_TOO_LATE[moment])
+                url = f"/cast/{who}#run-{r.get('run')}"
+                again = sr_summon(who, moment, name, c) if can else None
+            else:
+                mark, word = {"good": "good", "warn": "warn", "bad": "bad"}.get(RULING_CLS.get(r["ruling"], "mid"), "info"), r["ruling"]
+                if st["stale"] and moment == "before" and r is st["judge"] and not ln:
+                    word += ", older text"
+                finding = finding_of(r, url)
+                on = ownernote.of(r, STATE)
+                if on:
+                    mark, word = sr_level(r, on, word)
+                    if st["stale"] and moment == "before" and r is st["judge"] and not ln:
+                        word += ", older text"
+        tags.append(dict(stage=stage, key=sr_key(label), name=label, by=by or sr_the(c["name"]), mark=mark, word=word, finding=finding or "", url=url, on=on, again=again,
+                         title=finding if mark in ("notyet", "never", "failed") else f"{label}, by {by or sr_the(c['name'])}: {word}"))
+
+    # a reviewer the list does not hold: in the stage where it happened, by its plain name
+    known = {w for w, *_ in SR_REVIEWS}
+    last = {}
+    for r in st["reviews"]:
+        if r.get("who") not in known and r.get("who") in reg:
+            last[r["who"]] = r
+    for who, r in last.items():
+        c = reg[who]
+        stage, label = SR_OTHER.get(who, (None, sr_the(c["name"])[4:] if c["name"].startswith("The ") else c["name"]))
+        if stage is None:
+            t = r.get("started") or 0
+            stage = "plan" if not ln or t < ln["t"] else "run" if not st["ended"] or t < st["ended"] else "check"
+        link = str(r.get("link") or "")
+        url = link if link.startswith("/") else None
+        on = None
+        if not r.get("ended"):
+            mark, word, finding = "notyet", "running", f"Running since {exp_time(r.get('started'))}."
+        elif not r.get("ruling") and r.get("status") != "done":
+            why = " ".join(str(r.get("result") or "it ended without a ruling").split())
+            mark, word, finding, url = "failed", "review failed", f"It failed on {eu_when(r.get('ended'))}: {why[:1].lower() + why[1:]}", f"/cast/{who}#run-{r.get('run')}"
+        else:
+            mark = {"good": "good", "warn": "warn", "bad": "bad"}.get(RULING_CLS.get(r.get("ruling") or "", ""), "info")
+            word, finding = r.get("ruling") or "no ruling", finding_of(r, url)
+            on = ownernote.of(r, STATE)
+            if on:
+                mark, word = sr_level(r, on, word)
+        tags.append(dict(stage=stage, key=sr_key(label), name=label, by=sr_the(c["name"]), mark=mark, word=word, finding=finding or "", url=url, on=on,
+                         title=f"{label}, by {sr_the(c['name'])}: {word}"))
+
+    # the open flags on the card of the family of scripts: notes the reviewers left on the shared code
+    open_f = [f for f in st["flags"] if f.get("state") == "open" and not f.get("put_off_here") and not (f["blocks"] and pending)]
+    off_f = [f for f in st["flags"] if f.get("state") != "open" or f.get("put_off_here")]
+    if open_f or off_f:
+        fam = st["family"]
+        url = cards.page_url(fam) if fam else None
+        finding = (f"{len(open_f)} open on the card of this family, none holds the launch" if open_f else "None open") + (f"; {len(off_f)} put off or fixed" if off_f else "") + "."
+        on = sr_flags_note(open_f, off_f)
+        tags.append(dict(stage="check", key="open-flags", name="Open flags", by="reviewers' notes on the shared code", mark=SR_LEVEL_MARK[on["level"]],
+                         word=ownernote.LEVELS[on["level"]], finding=finding, url=url, title="Open flags: what could make runs of this family faster", card=True, on=on,
+                         items=[sr_flag_title(f) for f in open_f]))
+    return tags
+
+
+# ---- card flags that cost runs (experiment.flag_histories): their history where a note names them, the owner's decision
+FLAG_H = {"t": 0, "d": {}}
+
+
+def flag_hist():
+    """The history of every flag, at most 15 s old."""
+    if time.time() - FLAG_H["t"] > 15:
+        try:
+            FLAG_H.update(t=time.time(), d=experiment.flag_histories())
+        except Exception:  # noqa: BLE001  a broken record must not break a page
+            FLAG_H["t"] = time.time()
+    return FLAG_H["d"]
+
+
+def flag_plain(f):
+    """What a flag is, in one plain sentence when the reviewer gave one, else the first clause of what he wrote."""
+    return f.get("plain") or sr_flag_title(f)
+
+
+def flag_track(fid, name=None):
+    """One muted line on a flag a note names: how long it is open, how many runs named it, what it cost so far. A fixed
+    flag says when it was fixed; one put off for this page says why."""
+    f, h = cards.flag(fid), flag_hist().get(fid)
+    if not f or not h:
+        return None
+    if f.get("state") == "fixed":
+        return "Fixed " + eu_date(f.get("t_fixed"), year=False) if f.get("t_fixed") else "Fixed"
+    po = cards.put_off_for(f, name) if name else None
+    if po:
+        return "Put off for this run: " + re.split(r"[;:]\s|\.\s", " ".join(str(po.get("reason") or "").split()), maxsplit=1)[0].rstrip(".")
+    n, parts = len(h["runs"]), ["Tracked", "open since " + eu_date(h["since"], year=False)]
+    if f.get("state") == "to fix":
+        parts.append("you asked for it to be fixed before the next run")
+    parts.append(("named by at least " if h["unsure"] else "named by ") + (f"{n} later run" + ("s" if n != 1 else "") if n else "no later run yet"))
+    if h["per"]:
+        parts.append(f"about {h['per']:g} min per run")
+    if h["lost"]:
+        parts.append(f"about {h['lost']:g} min so far")
+    if h["fix"]:
+        parts.append(f"the fix about {h['fix']:g} min")
+    return " · ".join(parts)
+
+
+FLAG_RAISED = os.path.join(STATE, "flag_raised.json")   # when each flag was first raised to the owner, by the key of its item
+
+
+def flag_needs():
+    """Items for the list "needs you": each flag the rule raises (experiment.flag_histories: due). The time of an item
+    is when it was first raised, not when the runs were, so that a new item is not filed among the old ones."""
+    out = []
+    try:
+        seen = json.load(open(FLAG_RAISED, encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    new = False
+    for h in flag_hist().values():
+        if not h["due"]:
+            continue
+        f = cards.flag(h["id"]) or {}
+        n, lost = h["runs_since_decision"], h["lost_since_decision"]
+        what = (f"{flag_plain(f).rstrip('.…')}: about {lost:g} min lost over {n} runs" + (f", against about {h['fix']:g} min to fix it." if h["fix"] else "; no estimate of the fix's cost."))
+        out.append(dict(key=f"fl|{h['id']}|{n}", who=f.get("by") if f.get("by") in ("speed", "resources") else "speed",
+                        title="A slow step has cost more than its fix" if h["fix"] else "A slow step keeps costing runs", what=what,
+                        t=seen.get(f"fl|{h['id']}|{n}"), link=f"/flag/{h['id']}", level="warn", open=f"page:/flag/{h['id']}"))
+        if out[-1]["t"] is None:
+            out[-1]["t"] = seen[out[-1]["key"]] = time.time()
+            new = True
+    if new:
+        castlib.write_atomic(FLAG_RAISED, json.dumps(seen, indent=1) + "\n")
+    return out
+
+
+def flag_page(fid):
+    """The page of one flag (/flag/<id>): what it is, its history, and the owner's two buttons."""
+    f, h = cards.flag(fid), flag_hist().get(fid)
+    if not f or not h:
+        return None
+    rows = "".join(f'<tr><td class="num">{E(eu_date(t, year=False))}</td><td><a href="/experiments/{E(n)}/index.md">{E(n)}</a></td>'
+                   f'<td class="num">about {h["per"]:g} min</td></tr>' for n, t in h["runs"])
+    n = len(h["runs"])
+    hist = (f'<p>Recorded {E(eu_when(h["since"]))} by {E(sr_the((castlib.registry().get(f.get("by")) or {}).get("name") or f.get("by") or "a reviewer"))}. '
+            + (f"Since then, {n} run{'s' if n != 1 else ''} of these scripts named it in their time or resources review" if n else "No later run has named it yet")
+            + (f", each losing about {h['per']:g} min: about {h['lost']:g} min in all." if n and h["lost"] is not None else ".")
+            + (f" The review of {', '.join(h['unsure'])} also names it although it was put off for that page, so the count is not certain and no sum is given." if h["unsure"] else "")
+            + (f" Fixing it is estimated at about {h['fix']:g} min." if h["fix"] else " No estimate of what the fix costs was given.") + "</p>"
+            + (f'<table class="card-t"><tr><th>Launched</th><th>Experiment</th><th>Lost</th></tr>{rows}</table>' if rows else ""))
+    decs = "".join(f'<li>{E(eu_when(d.get("t")))}: {"you asked for it to be fixed before the next run" if d.get("what") == "fix" else "you put it off"}'
+                   + (f" ({E(d['reason'])})" if d.get("reason") else "") + (f'; open item <a href="/open-items.md">{E(d["item"])}</a>' if d.get("item") else "") + "</li>" for d in f.get("decisions") or [])
+    state = {"open": "Open", "fixed": "Fixed " + (eu_when(f.get("t_fixed")) if f.get("t_fixed") else ""), "to fix": "To be fixed before the next run", "not now": "Put off"}.get(f.get("state"), f.get("state") or "")
+    if f.get("state") == "open":
+        tok = approve_token("flag:" + fid)
+        decide = (f'<section class="nc-decide fl-decide" id="decide" data-flag="{E(fid)}" data-token="{E(tok)}"><h2>Your decision</h2>'
+                  '<div class="cform-f"><button type="button" data-act="fix">Fix before the next run</button></div>'
+                  '<p class="small muted">The next launch of these scripts then waits until the flag is marked fixed, unless it is launched with a stated reason; an open item asks an agent to fix it.</p>'
+                  '<div class="cform-f"><input type="text" id="fl-reason" placeholder="Why it can wait" aria-label="Why it can wait"><button type="button" data-act="putoff">Put off</button>'
+                  '<span class="form-msg muted small"></span></div>'
+                  '<p class="small muted">Put off: it stays open and is raised again only by runs after today.</p></section>')
+    else:
+        decide = ""
+    body = (f'<h1>{E(flag_plain(f))}</h1><p class="muted small">Flag {E(fid)} on the card <a href="{E(cards.page_url(f["family"]))}#flag-{E(fid)}">{E(f["family"])}</a> · {E(state)}</p>'
+            f'<h2>What the reviewer wrote</h2><p>{E(f.get("what") or "")}</p><h2>History</h2>{hist}' + (f"<h2>Decisions</h2><ul>{decs}</ul>" if decs else "") + decide)
+    return shell(f"Flag {fid}", "", body)
+
+
+def flag_post(handler, fid, act, q):
+    """The owner's two buttons on a flag's page. Refused unless it is the owner's own click with the page's token."""
+    err = owner_refusal(handler)
+    if err:
+        return dict(error=err)
+    got = APPROVE_TOKENS.pop(q.get("token"), None) if isinstance(q.get("token"), str) and q.get("token") else None
+    if not got or got[0] != "flag:" + fid or time.time() - got[1] > 86400:
+        return dict(error="Refused: the request does not carry the token of the page as it was shown in a browser. Load the page again and press the button.")
+    f = cards.flag(fid)
+    if not f or f.get("state") != "open":
+        return dict(error="This flag is not open, so there is nothing to decide.")
+    reason = " ".join(str(q.get("reason") or "").split())[:500]
+    if act == "fix":
+        item = chat.item_add(f"Fix flag {fid} ({flag_plain(f).rstrip('.…')}) before the next run of the scripts of the family {f['family']}; the owner asked for it on its page.",
+                             f"[the page of the flag](/flag/{fid}), from the owner's button", f"Fix it, then mark it fixed: python3 {LABREL}/tools/experiment.py flag {fid} fixed \"<what was changed>\"")
+        cards.flag_decide(fid, "fix", reason, item=item)
+    elif act == "putoff":
+        if not reason:
+            return dict(error="Say in a few words why it can wait.")
+        cards.flag_decide(fid, "put off", reason)
+    else:
+        return dict(error="No such action.")
+    FLAG_H["t"] = 0
+    return dict(ok=True)
+
+
+SR_NUMW = ("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+
+
+def sr_flag_title(f):
+    """A flag as one short line: the first clause of what it says, at most 14 words."""
+    t = re.split(r"(?<=[a-z0-9)])[.:;](?:\s|$)", " ".join(str(f.get("what") or f.get("id") or "").split()), maxsplit=1)[0]
+    w = t.split()
+    return " ".join(w[:14]) + ("…" if len(w) > 14 else "")
+
+
+def sr_flags_note(open_f, off_f):
+    """The note of the cell "Open flags", composed from the flags: they are notes on how to make the runs of a family of
+    scripts faster or lighter, so none bears on a result."""
+    n = len(open_f)
+    nw = (SR_NUMW[n] if n < len(SR_NUMW) else str(n))
+    if not n:
+        k = len(off_f)
+        return dict(verdict="No notes open on the shared code.", level="fine", todo="Nothing.",
+                    effect=f"{SR_NUMW[k] if k < len(SR_NUMW) else k} put off or fixed; they are about speed, not about the numbers of this result.")
+    kinds = sorted({"running time" if f.get("by") == "speed" else "computing resources" if f.get("by") == "resources" else "speed" for f in open_f})
+    return dict(verdict=f"{nw} note{'s' if n > 1 else ''} open on the shared code.", level="next",
+                effect=f"{'They are' if n > 1 else 'It is'} about {' and '.join(kinds)}, not about the numbers; this result is not affected.",
+                todo="Fix or put off before the next run of these scripts.")
+
+
+SR_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def sr_forced(t):
+    """The reason given for a launch without approval, said to the owner: its first clause, dates as 28.11.2026, and
+    "the owner ... their" as "you ... your"."""
+    t = re.split(r";\s", " ".join(str(t).split()), maxsplit=1)[0].strip().rstrip(".")
+    t = re.sub(r"\b(\d{1,2}) (" + "|".join(SR_MONTHS) + r") (\d{4})\b", lambda m: f"{int(m.group(1))}.{SR_MONTHS.index(m.group(2)) + 1}.{m.group(3)}", eu_text(t))
+    if re.match(r"(?i)the owner\b", t):
+        t = re.sub(r"(?i)^the owner (\w+)", r"you \1", t)
+        t = re.sub(r"\btheir\b", "your", re.sub(r"\bthey are\b", "you are", t))
+    return t[:1].upper() + t[1:]
+
+
+def sr_missing(m):
+    """What was missing at a launch, said to the owner."""
+    m = str(m).split(";  python3")[0].strip()
+    if m.startswith("the owner has not approved the bars and the setup"):
+        return "your approval of the bars and the setup" + ("; you had not seen them" if "not been seen" in m else "")
+    return eu_text(m)
+
+
 def exp_header(name):
-    """What the server puts at the top of an experiment page: the state of the experiment as a row of steps, the stored
-    start command, the flags that apply, what the owner has to approve, a returned run, and its reviews as cards."""
+    """The top of an experiment page: (the header under the title, the run record for the end of the page)."""
     st, reg = experiment.status(name), castlib.registry()
     ln, j, seen, rd, pending = st["launch"], st["judge"], st["seen"], st["ready"] or {}, st["pending"]
-    steps, notes = [], []   # a note: (class, html)
-    step = lambda label, cls="", title="": steps.append(f'<span class="{cls}"' + (f' title="{E(title)}"' if title else "") + f">{label}</span>")  # noqa: E731
-    step("bars written", "on" if st["bars"] else "")
-    if (ln and ln.get("judge") and not pending) or st["judge_ok"]:
-        step("Judge: may launch", "on")
-    elif j and j["ruling"] == "not yet" and (pending or not ln):
-        step("Judge: not yet", "warn", j.get("reason") or "")
-    elif st["stale"]:
-        step("Judge: may launch", "warn", "The ruling was given on an older text of the Bars or the Setup."); notes.append(("warn", "The Bars or the Setup section changed after the Judge ruled, so a new ruling is needed."))
-    else:
-        step("Judge: may launch")
-    was = seen if pending else (ln or {}).get("seen") or seen
-    if was:
-        step("seen by you" + ("" if was.get("own") else f' <small>same as <a href="/experiments/{E(was["of"])}/index.md">{E(was["of"])}</a></small>'), "on", "Approved " + exp_time(was.get("t")))
-    else:
-        step("seen by you", "warn" if st["needs_approval"] else "")
     live = bool(ln and not st["ended"] and not pending)
-    if live:
-        step("running", "now")
-    else:
-        step("running" if not ln or pending else "ran", "on" if ln and not pending else "")
-    step("scored", "on" if st["scored"] or st["scored_on_page"] else "")
+    scored = bool(st["scored"] or st["scored_on_page"])
+    older = st["older"]
+    text = read_text(os.path.join(PAGES, st["page"])) or ""
+    record, act = [], []   # lines of the run record; notes a person acts on
     aud = st["audit"]
-    step("audited" if not aud or aud["ruling"] == "fine" else "audited: problems found", ("on" if aud["ruling"] == "fine" else "warn") if aud else "warn" if st["scored"] else "",
-         "" if aud or not st["scored"] else "Scored, and the Tracker has not ruled yet.")
-    if st["bars"] and not ln and not st["older"]:
-        if not st["setup"]:
-            notes.append(("warn", "The page has no Setup section; a launch needs one."))
-        elif st["setup_lacks"]:
-            notes.append(("warn", E("The Setup section does not name: " + ", ".join(st["setup_lacks"]) + ".")))
-    if st["command"]:
-        by_lab = bool(ln and ln.get("by") == "lab" and not pending)
-        notes.append(("cmd", ("Start command, started by the Lab: " if by_lab else "Start command, stored: ") + f"<code>{E(st['command'])}</code>"
-                      + (" The Lab starts it when nothing is missing." if pending else "") + (" It was not shown to you, because this page repeats an approved one." if pending and seen and not seen.get("own") else "")))
+    cnt = bars_count(text) if scored else None
+    end = None
+    if live:
+        end = (st["estimate"] or {}).get("ends") if st["estimate"] and (st["estimate"].get("t") or 0) >= ln["t"] else (ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None)
+    tags = sr_reviews(name, st, reg)
+
+    # ---- the four stages: (state, note, title); state is good, warn, bad, now, todo (not reached) or na (older than the records)
+    na = "Not recorded: this page is older than the reviews and the record of runs."
+    S, why, why_note = {}, "", None
+    was = seen if pending else (ln or {}).get("seen") or seen
+    if older:
+        S["plan"] = ("na", "Older than the records", na)
+    elif not st["bars"]:
+        S["plan"] = ("now", "Being written", "The page has no Bars section yet.")
+    elif ln and not pending:
+        if st["bars_changed"]:
+            S["plan"] = ("warn", "Bars changed after launch", "The Bars section is not the text this run was launched on.")
+        elif ln.get("forced") and not was:
+            S["plan"] = ("warn", "Launched without your approval", "Launched without your approval; the reason given is shown under the block.")
+            why = ("Reason given: " + ln["forced"].strip().rstrip(".") + "." + (" Missing at the launch: " + "; ".join(ln.get("missing") or []) + "." if ln.get("missing") else ""))
+            why_note = dict(verdict="Launched without your approval.", effect="Reason given: " + sr_forced(ln["forced"]) + ".",
+                            todo=("Missing at the launch: " + "; ".join(sr_missing(m) for m in ln.get("missing") or []) + ".") if ln.get("missing") else "Nothing.")
+        elif was:
+            S["plan"] = ("good", f"Seen by you {eu_date(was.get('t'), year=False)}", f"You approved the bars and the setup on {eu_when(was.get('t'))}"
+                         + ("." if was.get("own") else f", on the page {was['of']}, which this one repeats."))
+        else:
+            S["plan"] = ("good", f"Launched {eu_date(ln['t'], year=False)}", "Launched; no approval of yours is recorded for it.")
+    elif j and j["ruling"] == "not yet" and experiment.same(j, st["marks"]):
+        S["plan"] = ("warn", "Judge: not yet", "He ruled “not yet”: " + (j.get("reason") or ""))
+    elif not st["judge_ok"]:
+        S["plan"] = ("now", "Waiting for the Judge and you" if st["needs_approval"] else "Waiting for the Judge",
+                     ("He ruled on an older text of the Bars or the Setup; a new ruling is needed." if j else "He has not ruled on the bars and the setup yet.")
+                     + (" Your approval is needed too." if st["needs_approval"] else ""))
+    elif st["needs_approval"]:
+        S["plan"] = ("now", "Waiting for your approval", "The Judge ruled “may launch”; the launch waits for you.")
+    else:
+        S["plan"] = ("good", "Ready to launch", "The Judge ruled “may launch”" + (f" and you approved them on {eu_when(was.get('t'))}." if was else "."))
+    holds = experiment.to_fix(st) if not older else []
+    if holds:   # the owner asked for a flag of these scripts to be fixed before the next run
+        S["plan"] = ("warn", "Waits for a fix you asked for", "You asked for " + "; ".join(flag_plain(f).rstrip(".…") for f in holds) + " to be fixed before the next run of these scripts.")
+    if older:
+        S["run"] = ("na", "Ran before the records" if scored or experiment.section(text, "Results") else "Older than the records", na)
+    elif live:
+        S["run"] = ("now", f"Running, ends about {exp_time(end)}" if end else "Running", f"Running since {eu_when(ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") + ".")
+    elif ln and not pending:
+        took = f"{f_dur(st['ended'] - ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") if st["ended"] else ""
+        if st["returned"]:
+            r = st["returned"][-1]
+            S["run"] = ("bad", f"Returned by {sr_the((reg.get(r['who']) or {}).get('name') or r['who'])}", r.get("reason") or "")
+        elif st.get("stopped"):
+            S["run"] = ("warn", "Stopped" + (f" after {took}" if took else ""), str(st["stopped"]))
+        elif ln.get("exit") not in (0, None):
+            S["run"] = ("warn", f"Failed, exit code {ln['exit']}", f"The start command ended {eu_when(ln.get('exit_t'))} with code {ln['exit']}.")
+        else:
+            S["run"] = ("good", took or "Ran", f"Launched {eu_when(ln['t'])}" + (f", ended {eu_when(st['ended'])}" if st["ended"] else "") + ".")
+    else:
+        S["run"] = ("todo", "Not launched", "")
+    if scored:
+        S["write"] = ("good", f"{cnt[0]} of {cnt[1]} bars held" if cnt else "Scored", f"Scored on {eu_when(st['scored'])}." if st["scored"] else "Scored on the page.")
+    elif older:
+        S["write"] = ("na", "Not scored on the page", na)
+    elif ln and st["ended"] and not pending:
+        S["write"] = (("todo", f"Attempt {st['attempt']} ended", f"Attempt {st['attempt']} ended {eu_when(st['ended'])}; further attempts were declared possible, so the page is scored after the last one.")
+                      if (st.get("attempts") or {}).get("open") else ("warn", "Not yet scored", f"The run ended {eu_when(st['ended'])}; the page is not yet scored against its bars."))
+    else:
+        S["write"] = ("todo", "Not yet scored", "")
+    if older:
+        S["check"] = ("na", "Older than the records", na)
+    elif aud:
+        aon = ownernote.of(aud, STATE)
+        if aon and aud["ruling"] != "return":   # by the level of the Tracker's note
+            S["check"] = {"fine": ("good", "Nothing found"), "next": ("good", "Sound; notes for next time"), "result": ("warn", "Touches the result")}[aon["level"]] + (aon["verdict"],)
+        else:
+            S["check"] = (("good", "Nothing found") if aud["ruling"] == "fine" else ("bad", "Returned") if aud["ruling"] == "return" else ("warn", "Problems found")) + (aud.get("reason") or "",)
+    elif any(t["key"] == "numbers-traced" and t["mark"] == "notyet" and t["word"] in ("running", "queued") for t in tags):
+        S["check"] = ("now", "Being checked", "The Tracker is tracing the numbers of the page.")
+    elif any(t["key"] == "numbers-traced" and t["mark"] == "failed" for t in tags):
+        S["check"] = ("bad", "Audit failed", "The Tracker's run on this page failed, and no later run succeeded.")
+    elif any(t["key"] == "numbers-traced" and t["mark"] == "never" for t in tags):   # past its step, and never made: not the look of a step not reached
+        S["check"] = ("na", "Never checked", "The page is scored, and the Tracker never looked at it.")
+    else:
+        S["check"] = ("todo", "Not yet checked", "")
+
+    # ---- the badge: how far it got, and the headline outcome
+    if live:
+        badge = ("now", "Running", f"ends about {exp_time(end)}" if end else "")
+    elif st["needs_approval"]:
+        badge = ("need", "Waiting for your approval", "" if st["judge_ok"] else "and for the Judge's ruling")
     elif pending:
-        notes.append(("", "Declared ready without a start command: the run is started by hand."))
+        badge = ("ready", "Ready to launch", "")
+    elif scored:
+        badge = ("scored", "Scored", f"{cnt[0]} of {cnt[1]} bars held" if cnt else "")
+    elif ln and st["ended"]:
+        badge = ("ran", "Ran, not yet scored", "")
+    elif older:
+        badge = ("todo", "Ran, not scored on the page", "")
+    elif st["bars"]:
+        badge = ("todo", "Bars written", "")
+    else:
+        badge = ("todo", "Being written", "")
+    badge_h = (f'<span class="xt-badge {badge[0]}"><i></i><b>{E(badge[1])}</b>' + (f'<span class="xt-out">{E(badge[2])}</span>' if badge[2] else "") + "</span>")
+
+    # ---- what a person acts on, in full, between the badge and the block
     if pending:
         miss = [m for m in experiment.missing(st)[0] if not m.startswith("the open flag")]
         if miss:
-            notes.append(("warn" if ln else "", "A launch waits for: " + E("; ".join(m.split(";  python3")[0] for m in miss)) + "."))
+            act.append(f'<p class="exp-note {"warn" if ln else "act"}">A launch waits for: ' + E("; ".join(m.split(";  python3")[0] for m in miss)) + ".</p>")
+    elif st["bars"] and not ln and not older:
+        if not st["setup"]:
+            act.append('<p class="exp-note warn">The page has no Setup section; a launch needs one.</p>')
+        elif st["setup_lacks"]:
+            act.append(f'<p class="exp-note warn">{E("The Setup section does not name: " + ", ".join(st["setup_lacks"]) + ".")}</p>')
+
+    # ---- the run record, at the end of the page
+    if st["command"]:
+        by_lab = bool(ln and ln.get("by") == "lab" and not pending)
+        record.append(("cmd", ("Start command, started by the Lab: " if by_lab else "Start command, stored: ") + f"<code>{E(st['command'])}</code>"
+                       + (" The Lab starts it when nothing is missing." if pending else "") + (" It was not shown to you, because this page repeats an approved one." if pending and seen and not seen.get("own") else "")))
+    elif pending:
+        record.append(("", "Declared ready without a start command: the run is started by hand."))
     if st["request"]:
-        notes.append(("warn", pill_raw("warn", "asks for more than the card says") + " " + E("; ".join(st["request"]) + ".") + (f' <a href="{E(cards.page_url(st["family"]))}">The card</a>.' if st["family"] else "") + " This does not hold the launch."))
+        record.append(("warn", pill_raw("warn", "asks for more than the card says") + " " + E("; ".join(st["request"]) + ".")
+                       + (f' <a href="{E(cards.page_url(st["family"]))}">The card</a>.' if st["family"] else "") + " This does not hold the launch."))
     if rd and st["reading"] and st["reading"].startswith(("left out", "the reading check")):
-        notes.append(("warn", E("Looking for flags by reading the script: " + st["reading"] + ". Flags were looked for in the code only.")))
+        record.append(("warn", E("Looking for flags by reading the script: " + st["reading"] + ". Flags were looked for in the code only.")))
+    for i, h in enumerate(st.get("earlier") or [], 1):   # the earlier attempts of the same page, each with its outcome
+        hl = h["launch"]
+        bad = hl.get("exit") not in (0, None) or h.get("stopped")
+        record.append(("warn" if bad else "", E(f"Attempt {i}: launched {eu_when(hl['t'])}" + (f" on {hl['where']}" if hl.get("where") else "")
+                                               + (f", ended {eu_when(h['ended'])}, after {f_dur(h['ended'] - hl['t'])}" if h.get("ended") else ", end not recorded")
+                                               + (f"; the start command ended with code {hl['exit']}" if hl.get("exit") not in (0, None) else "") + (f"; {h['stopped']}" if h.get("stopped") else "")
+                                               + ("; scored" if h.get("scored") else "; not scored") + ".")))
+    at = st.get("attempts") or {}
+    if at.get("open"):
+        record.append(("warn", E(f"Further attempts were declared possible on {eu_when(at['t'])}: the end of a run is not scored until the last attempt is named "
+                                 f"(experiment.py complete {name}).")))
     if ln:
-        end = ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None
+        lend = ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None
         est = st["estimate"] if st["estimate"] and st["estimate"].get("t", 0) >= ln["t"] else None
-        t = f"Launched {exp_time(ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") + (f", job {ln['job']}" if ln.get("job") else "")
+        t = (f"Attempt {st['attempt']}: launched " if st.get("earlier") else "Launched ") + f"{eu_when(ln['t'])}" + (f" on {ln['where']}" if ln.get("where") else "") + (f", job {ln['job']}" if ln.get("job") else "") + (f", by {'the Lab' if ln.get('by') == 'lab' else 'hand'}" if ln.get("by") else "")
         if st["ended"]:
-            t += f"; ended {exp_time(st['ended'])}, after {f_dur(st['ended'] - ln['t'])}" + (f" (expected {f_dur(ln['minutes'] * 60)})" if ln.get("minutes") else "") + (f"; {st['stopped']}" if st.get("stopped") else "")
-        elif end:
-            t += f"; expected to take {f_dur(ln['minutes'] * 60)}, until about {exp_time(end)}"
+            t += f"; ended {eu_when(st['ended'])}, after {f_dur(st['ended'] - ln['t'])}" + (f" (expected {f_dur(ln['minutes'] * 60)})" if ln.get("minutes") else "") + (f"; {st['stopped']}" if st.get("stopped") else "")
+        elif lend:
+            t += f"; expected to take {f_dur(ln['minutes'] * 60)}, until about {exp_time(lend)}"
         t = E(t)
         if est and not st["ended"]:
             who = (reg.get(est.get("by")) or {}).get("name")
             t += f"; <b>{E(who) if who else 'the estimate'}{' estimates' if who else ''} the end at {exp_time(est['ends'])}</b>"
-        t += "." + (f" Scored {exp_time(st['scored'])}." if st["scored"] else "") + (f" It is a {E(ln['note'])}." if ln.get("note") else "")
+        t += "." + (f" Scored {eu_when(st['scored'])}." if st["scored"] else "") + (f" It is a {E(ln['note'])}." if ln.get("note") else "")
         if ln.get("exit_t") and not (st["ended"] and abs(st["ended"] - ln["exit_t"]) < 2):
-            t += f" The start command ended {exp_time(ln['exit_t'])}" + (f" with code {ln['exit']}" if ln.get("exit") is not None else "") + "."
-        notes.append(("", t))
+            t += f" The start command ended {eu_when(ln['exit_t'])}" + (f" with code {ln['exit']}" if ln.get("exit") is not None else "") + "."
+        record.append(("", t))
         rw = experiment.record_words(ln.get("record"))
         if rw:
-            notes.append(("", f'<a href="/launch/{E(name)}">{E(rw[:1].upper() + rw[1:])}</a>.' + (" " + pill_raw("warn", "uncommitted changes") if (ln.get("record") or {}).get("changed") else "")))
+            record.append(("", f'<a href="/launch/{E(name)}">{E(rw[:1].upper() + rw[1:])}</a>.' + (" " + pill_raw("warn", "uncommitted changes") if (ln.get("record") or {}).get("changed") else "")))
         if ln.get("forced"):
-            notes.append(("warn", pill_raw("warn", "launched without approval") + " " + E(f"Reason given: {ln['forced']}. Missing at the launch: {'; '.join(ln.get('missing') or [])}.")))
-        if st["bars_changed"] and not pending:
-            notes.append(("warn", "The Bars section is not the text this run was launched on."))
-    if st["scored"] and not st["audit"]:
-        notes.append(("", pill_raw("mid", "not yet audited") + " The Tracker has not ruled since the scoring; links to this page carry the same mark."))
-    elif st["audit"] and st["audit"]["ruling"] != "fine":
-        notes.append(("warn", pill_raw("warn", "audit found problems") + " " + E(st["audit"].get("reason") or "")))
+            record.append(("warn", pill_raw("warn", "launched without approval") + " " + E(f"Reason given: {ln['forced']}. Missing at the launch: {'; '.join(ln.get('missing') or [])}.")))
     if st["family"]:
-        notes.append(("", f'Family of similar scripts: <a href="{E(cards.page_url(st["family"]))}">{E(st["family"])}</a>.'))
-    if st["older"]:
-        notes.append(("", "This page was scored before the Lab kept a record of runs, so it needs no approval and no launch."
-                      if st.get("scored_before") else "This page is older than the reviews: no launch and no review was recorded for it."))
-    ln_note = line_note(name)
-    if ln_note:
-        notes.insert(0, ("line", ln_note[1]))
-    notes_h = "".join(f'<p class="exp-note {cls}">{t}</p>' for cls, t in notes)
-    flags_h = "".join(flag_html(f, pending) for f in st["flags"] if pending or f["blocks"] or f.get("put_off_here"))
+        record.append(("", f'Family of similar scripts: <a href="{E(cards.page_url(st["family"]))}">{E(st["family"])}</a>.'))
+    shown_f = [f for f in st["flags"] if pending or f["blocks"] or f.get("put_off_here")]
+    flags_up = "".join(flag_html(f, pending) for f in shown_f if f["blocks"] and pending)
+    flags_rec = "".join(flag_html(f, pending) for f in shown_f if not (f["blocks"] and pending))
+
+    # ---- a returned run, a ruling that holds the launch, and the approval: in full, as before
     back = ""
     for r in st["returned"]:
         c = reg.get(r["who"]) or {}
-        act = next((x.get("action") for x in reversed((experiment.load().get(name) or {}).get("returns") or []) if x.get("run") == r.get("run")), None)
+        actn = next((x.get("action") for x in reversed((experiment.load().get(name) or {}).get("returns") or []) if x.get("run") == r.get("run")), None)
         what = {"archmage": "The Archmage was told and decides; no job was stopped by this.", "owner": "It waits for you: the run is long, so stopping it is your decision.",
-                "ended": "The run had ended by then; the reason stands for the next run."}.get(act, "The Lab is passing it on.")
+                "ended": "The run had ended by then; the reason stands for the next run."}.get(actn, "The Lab is passing it on.")
         back += (f'<div class="exp-back"><h3>Returned by {E(c.get("name") or r["who"])}</h3><p>{E(r.get("reason") or "")}</p>'
                  + (f'<p>Estimated saving: about {r["saving_min"]:g} min.</p>' if r.get("saving_min") is not None else "") + f'<p class="muted small">{what}</p></div>')
+    cards_up = []
+    for r in st["reviews"]:
+        if r is j and r.get("ended") and r.get("ruling") in ("not yet", "return") and (pending or not ln):
+            c = reg.get(r["who"]) or {}
+            o = origin_html(r)
+            cards_up.append(f'<div class="rev">{pic(c.get("portrait") or r["who"], 36, "alt=\"\"")}<div><b><a href="/cast/{r["who"]}">{E(c.get("name") or r["who"])}</a></b><div class="v">{pill_raw(RULING_CLS.get(r["ruling"], "mid"), r["ruling"])}</div>'
+                            f'<div class="why">may it launch?{" · " + o if o else ""}</div>' + (f'<div class="muted">{E(r["reason"])}</div>' if r.get("reason") else "") + "</div></div>")
     ask = ""
     if st["needs_approval"]:
-        md = lambda t: markdown.markdown(t, extensions=["tables", "fenced_code"])  # noqa: E731
+        md = lambda t: with_math(t, lambda x: markdown.markdown(x, extensions=["tables", "fenced_code"]))  # noqa: E731  formulas kept for KaTeX, as in the page
         if st["differs"] is None:
             shown = ('<p>This is a new experiment, and you have not seen its bars. A launch waits for you.</p><h4>Bars</h4><div class="exp-shown">' + md(st["bars_text"]) + "</div>"
                      + '<h4>Setup</h4><div class="exp-shown">' + (md(st["setup_text"]) if st["setup"] else '<p class="muted">The page has no Setup section yet.</p>') + "</div>")
@@ -3281,52 +4062,266 @@ def exp_header(name):
         ask = (f'<div class="exp-ask"><h3>Needs your approval</h3>{shown}<div class="cform-f"><button type="button" id="exp-approve" data-name="{E(name)}" data-bars="{E(st["marks"]["bars_hash"] or "")}" '
                f'data-setup="{E(st["marks"]["setup_hash"] or "")}" data-token="{E(approve_token(name))}">{"I have seen these: start it" if pending and st["command"] else "I have seen these: it may launch"}</button><span class="form-msg muted small"></span></div>'
                '<p class="muted small">Your approval holds for the Bars and the Setup sections as they are now; a change to either needs a new one. The Judge rules separately.</p></div>')
-    cards_h = []
-    for who, moment, words in experiment.EXPECTED:
-        c = reg.get(who)
-        if not c:
-            continue
-        mine = [r for r in st["reviews"] if r.get("who") == who]
-        if who == "referee":
-            before = lambda r: r.get("ruling") in experiment.BEFORE or (not r.get("ruling") and (r.get("because") == experiment.RULE_BEFORE or not (ln and (r.get("started") or 0) >= ln["t"])))  # noqa: E731
-            mine = [r for r in mine if before(r) == (moment == "before")]
-        elif ln:   # of this run
-            mine = [r for r in mine if (r.get("started") or 0) >= ln["t"] - 5] or ([] if moment == "running" else mine)
-        r = mine[-1] if mine else None
-        rep = REPORTS.get((who, moment))
-        rep_h = f'<div class="small"><a href="/experiments/{E(name)}/{rep[0]}">{rep[1]}</a></div>' if rep and os.path.exists(os.path.join(PAGES, "experiments", name, rep[0])) else ""
-        waits = next((i for i in rules.load() if i.get("status") == "waiting" and i.get("who") == who and i.get("page") == st["page"]), None) if r is None or r.get("ended") else None
-        if waits and (r is None or (r.get("ended") or 0) < (waits.get("queued") or 0)):
-            late = (waits.get("not_before") or 0) > time.time()
-            body = (f'<div class="v">{pill_raw("mid", "queued")} ' + (f"starts about {exp_time(waits['not_before'])}" if late else "waits for a free place") + f'</div><div class="why">{E(words)} · rule: <b>{E(waits.get("because") or "")}</b></div>')
-        elif r is None:
-            body = f'<div class="v">not yet</div><div class="why">{E(words)}</div>'
+
+    # ---- the block: four stages, the reviews of each, the opened finding under them
+    if why:
+        tags.append(dict(stage="plan", key="why", name="The launch", by="the record of the launch", mark="warn", word="no approval",
+                         finding=why, url="#run-record", note=True, on=why_note))
+    order = [t for k, _ in SR_STAGES for t in tags if t["stage"] == k]
+    aud_tag = next((t for t in tags if t["key"] == "numbers-traced"), None)
+    open_k = next((t["key"] for t in order if t["mark"] in ("bad", "failed")), "") or next((t["key"] for t in order if (t.get("on") or {}).get("level") == "result" and not t.get("note")), "")
+    if not open_k and aud and aud["ruling"] != "fine" and aud_tag and not aud_tag.get("on"):   # an audit without a note: as before
+        open_k = "numbers-traced"
+
+    def tag_h(t):
+        return (f'<button type="button" class="sr-t {t["mark"]}{" lv" if t.get("on") else ""}" data-k="{E(t["key"])}" aria-expanded="{"true" if t["key"] == open_k else "false"}" '
+                f'aria-controls="sr-f-{E(t["key"])}" title="{E(t["title"])}"><i class="sr-m" aria-hidden="true"></i><span>{E(t["name"])}</span></button>')
+
+    def find_h(t):
+        more = ("Read the card →" if t.get("card") else "Run record →" if t.get("note") else "The failed run →" if t["mark"] == "failed" else "Read the review →")
+        on = t.get("on")
+        if on:
+            todo = on["todo"].strip()
+            none = todo.lower().rstrip(".") == "nothing"
+            items = "".join(f"<li>{E(x)}</li>" for x in t.get("items") or [])
+            fl = on.get("flag")
+            track = "".join(f'<p class="sr-tr"><a href="/flag/{E(x)}">{E(w)}</a></p>' for x in ([fl] if isinstance(fl, str) else fl or []) for w in [flag_track(x, name)] if w)
+            body = (f'<p class="sr-vd">{E(on["verdict"])}</p><p class="sr-ef">{E(on["effect"])}</p>' + (f'<ul class="sr-items">{items}</ul>' if items else "")
+                    + (f'<p class="sr-td{" none" if none else ""}">' + ("Left to do: nothing" if none else
+                       E(todo) if todo.startswith("Missing at the launch") else "Left to do: " + E(todo[:1].lower() + todo[1:] if not re.match(r"[A-Z]{2}|I\b", todo) else todo)) + "</p>") + track)
         else:
-            if not r.get("ended"):
-                v = pill_raw("mid", "reading") + f" since {exp_time(r.get('started'))}"
-            elif r.get("ruling"):
-                v = pill_raw(RULING_CLS.get(r["ruling"], "mid"), r["ruling"]) + (" " + pill_raw("warn", "for an older text") if st["stale"] and moment == "before" and r is j and not ln else "")
-            else:
-                v = pill(r.get("status")) + (" no ruling was given" if r.get("status") == "done" else "")
-            o = origin_html(r)
-            link = str(r.get("link") or "")
-            body = (f'<div class="v">{v}</div><div class="why">{E(words)}{" · " + o if o else ""}</div>' + (f'<div class="muted">{E(r["reason"])}</div>' if r.get("reason") else "")
-                    + (f'<div class="small"><a href="{E(link)}">Read the report</a></div>' if link.startswith("/") and not (rep and rep_h and link.endswith("/" + rep[0])) else ""))
-        cards_h.append(f'<div class="rev{" dim" if r is None and not waits else ""}">{pic(c["portrait"], 36, "alt=\"\"")}<div><b><a href="/cast/{who}">{E(c["name"])}</a></b>{body}{rep_h}</div></div>')
-    return (f'<section class="exp-head" data-exp="{E(name)}"><div class="state">' + "<i>›</i>".join(steps) + f"</div>{notes_h}{flags_h}{back}{ask}"
-            + (f'<div class="reviews">{"".join(cards_h)}</div>' if cards_h else "") + "</section>")
+            body = f'<p>{E(t["finding"])}</p>'
+        if t.get("again"):
+            g = t["again"]
+            body += (f'<div class="sr-go"><button type="button" data-who="{E(g["who"])}" data-text="{E(g["text"])}">{"Run again" if t["mark"] == "failed" else "Send the reviewer"}</button>'
+                     '<span class="form-msg muted small">The Archmage sends him.</span></div>')
+        return (f'<div class="sr-f {t["mark"]}{" lv" if on else ""}" id="sr-f-{E(t["key"])}" data-k="{E(t["key"])}"{"" if t["key"] == open_k else " hidden"}>'
+                f'<div class="sr-fh"><span class="sr-fn"><b>{E(t["name"])}</b><span class="sr-by"> · {E(t["by"])}</span></span><span class="vh">: </span><span class="sr-v">{E(t["word"])}</span></div>'
+                + body + (f'<a href="{E(t["url"])}">{more}</a>' if t["url"] else "") + "</div>")
+
+    cells = []
+    for k, label in SR_STAGES:
+        cls, note, title = S[k]
+        if k == "plan" and why:
+            note_h = (f'<button type="button" class="sr-note sr-why" data-k="why" aria-expanded="{"true" if open_k == "why" else "false"}" aria-controls="sr-f-why">'
+                      f'{E(note)}<span class="sr-wm">why ▸</span></button>')
+        else:
+            note_h = f'<span class="sr-note">{E(note)}</span>'
+        mine = "".join(tag_h(t) for t in tags if t["stage"] == k and not t.get("note"))
+        cells.append(f'<div class="sr-st"><div class="sr-h {cls}"' + (f' title="{E(title)}"' if title else "") + f'><div class="sr-hr"><i class="sr-dot" aria-hidden="true"></i>'
+                     f'<span class="sr-n">{E(label)}</span></div>{note_h}</div>' + (f'<div class="sr-b">{mine or "<span class=sr-empty>–</span>"}</div>' if tags else "") + "</div>")
+    legend = ('<p class="sr-lg" aria-hidden="true"><span><i class="good"></i>fine</span><span><i class="next"></i>for next time</span>'
+              '<span><i class="warn"></i>touches the result</span><span><i class="notyet"></i>not yet</span>'
+              '<span><i class="never"></i>never checked</span><span><i class="failed"></i>review failed</span></p>') if tags else ""
+    block = (f'<div class="sr"><div class="sr-cap">Steps and reviews</div><div class="sr-grid{"" if tags else " bare"}">{"".join(cells)}</div>{legend}'
+             + ("".join(find_h(t) for t in tags) if tags else '<p class="sr-none">' + ("No reviews: this page is older than the reviews and the record of runs." if older
+                                                                                     else "No reviews yet: they start when the bars are written.") + "</p>") + "</div>")
+
+    # ---- the parts put together
+    when_t = (ln or {}).get("t") or rd.get("t")
+    date = eu_date(when_t) if when_t else eu_date(name[:10]) if re.match(r"\d{4}-\d\d-\d\d", name) else ""
+    where = (ln or {}).get("where") or rd.get("where")
+    if ln and st["ended"] and not pending:
+        dur = f"ran {f_dur(st['ended'] - ln['t'])}"
+    elif live:
+        dur = f"running for {f_dur(time.time() - ln['t'])}" + (f" of about {f_dur(ln['minutes'] * 60)}" if ln.get("minutes") else "")
+    elif rd.get("minutes") and pending:
+        dur = f"expected {f_dur(rd['minutes'] * 60)}"
+    else:
+        dur = ""
+    bits = [x for x in (xt_line_meta(name), E(date), (f'on {E(where)}' if where else ""), E(dur)) if x]
+    meta = '<div class="xt-meta">' + "".join(f"<span>{b}</span>" for b in bits) + "</div>"
+    head = (f'<section class="exp-head xt" data-exp="{E(name)}">{meta}<!--xt-prov--><div class="xt-row">{badge_h}</div>'
+            + "".join(act) + flags_up + back + ask + (f'<div class="reviews">{"".join(cards_up)}</div>' if cards_up else "") + block + "</section>")
+    rec = "".join(f'<p class="exp-note {cls}">{h}</p>' for cls, h in record) + flags_rec
+    return head, rec
 
 
-def exp_page(rel, body):
-    """The rendered page of an experiment with its header, placed under the title."""
+XT_PROV = re.compile(r'<p>\s*<(strong|em)>\s*(Prepared|Ran|Run|Moved|Written|Declared|Launched)\b.*?</p>\s*', re.S)
+XT_NOT_LAUNCHED = re.compile(r"\s*(?<=[>.]|\s)[^.<>]*\bnot (?:yet )?launched\b[^.<>]*\.?", re.I)   # "Declared ready, not launched."
+XT_WORDS = re.compile(r'(?:<h3[^>]*>\s*Words used on this page\.?\s*</h3>|<p>\s*Words used on this page\.?\s*</p>)\s*(?=<ul>)')
+
+
+def close_of(html_, i, tag):
+    """The index just past the tag that closes the one opened at i (nested ones counted)."""
+    depth, pat = 0, re.compile(rf"<(/?){tag}\b[^>]*>")
+    for m in pat.finditer(html_, i):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return m.end()
+    return len(html_)
+
+
+def xt_question(body):
+    """The Question section as the opening of the page: wrapped, so that it can be styled, with its list of words used
+    folded under one closed line."""
+    m = re.search(r'<h2 id="question">', body)
+    if not m:
+        return body
+    nxt = body.find("<h2", m.end())
+    nxt = len(body) if nxt < 0 else nxt
+    sec = body[m.start():nxt]
+    w = XT_WORDS.search(sec)
+    if w:
+        end = close_of(sec, w.end(), "ul")
+        lst = sec[w.end():end]
+        depth = n = 0
+        for x in re.finditer(r"<(/?)(ul|ol|li)\b", lst):   # the items of the list itself, not of lists inside it
+            if x.group(2) != "li":
+                depth += -1 if x.group(1) else 1
+            elif not x.group(1) and depth == 1:
+                n += 1
+        sec = sec[:w.start()] + f'<details class="xt-words"><summary>Words used on this page ({n})</summary>{lst}</details>' + sec[end:]
+    return body[:m.start()] + f'<section class="exp-q">{sec}</section>' + body[nxt:]
+
+
+def exp_page(rel, body, out=None):
+    """The rendered page of an experiment with its header placed under the title, the Question as its opening and the
+    run record at its end (or in its Record section). out, if given, receives an entry for the list "On this page"."""
     name = experiment.name_of(rel.replace(os.sep, "/"))
     if not name:
         return body
-    head = exp_header(name)
+    head, rec = exp_header(name)
     top, h2, rest = body.partition("<h2")
     top = LINE_ROW.sub("", top)   # the Line: and Also: rows are shown in the header, as links
-    body = top + h2 + rest
-    return body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
+    prov = ""
+    after = top.split("</h1>", 1)
+    if len(after) == 2:
+        m = XT_PROV.match(after[1].lstrip())
+        if m:
+            prov = '<p class="xt-prov">' + m.group(0).strip()[3:]
+            after[1] = after[1].lstrip()[m.end():]
+            st = experiment.status(name)
+            if st["launch"] and not st["pending"]:   # the records say it ran: a "not launched" of the page text is out of date
+                prov = XT_NOT_LAUNCHED.sub("", prov)
+                if not re.sub(r"<[^>]+>|\s", "", prov):
+                    prov = ""
+            top = after[0] + "</h1>" + after[1]
+    head = head.replace("<!--xt-prov-->", prov)
+    body = xt_question(top + h2 + rest)
+    body = body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
+    if rec:
+        box = f'<details class="exp-run xt-rr" id="run-record"><summary>Run record <span class="muted">· start command, launch and end, commit</span></summary>{rec}</details>'
+        m = re.search(r'<h2 id="record">[^<]*</h2>', body)
+        if m:
+            body = body[:m.end()] + box + body[m.end():]
+        else:
+            body += box
+            if out is not None:
+                out.setdefault("toc", []).append(("run-record", "Run record"))
+    return body
+
+
+# ------------------------------------------------------------------ the short page: what the owner reads first, with the full record folded under it
+# An experiment folder may hold short.md beside index.md: the owner's page, written twice, as a proposal at planning and
+# as the result after scoring (pages/guide/experiments.md, "The page"). Whenever it exists, the experiment's address
+# shows the header of the experiment, the short page as the body, and the full record (index.md, rendered as it always
+# is) in one closed fold under it, labelled by the stage. While the page waits for approval, the approval box is moved
+# under the short page and holds that fold above its controls (which are not changed), so the exact text is shown once. This is
+# display only: the Bars and Setup, the approval, the scoring, the audit and the page check read index.md, never this.
+SHORT_FILE = "short.md"
+FULL_ID = "full-record"
+FULL_LABEL = "The full record: every number, the setup and the bars as approved"
+PLAN_LABEL = "The exact bars and setup you approve, and the whole plan"   # before a launch: the fold holds the text the approval is given on
+
+
+def short_of(rel):
+    """The short page beside an experiment's full record (pages-relative), or None."""
+    name = experiment.name_of(rel.replace(os.sep, "/"))
+    if not name:
+        return None
+    s = f"experiments/{name}/{SHORT_FILE}"
+    return s if os.path.isfile(os.path.join(PAGES, s)) else None
+
+
+def exp_combined(rel, srel):
+    """The page at an experiment's address when it has a short page: (title, body, list "On this page"), or None
+    when the full record has no header to put on top."""
+    fbody, _, ftitle = render_md(rel)
+    full = page_extras(rel, fbody, {})   # the full record exactly as it is shown without a short page
+    i = full.find('<section class="exp-head xt"')
+    if i < 0:
+        return None
+    j = close_of(full, i, "section")
+    fh1, head, record = full[:i], full[i:j], full[j:]
+    sbody, stoc, stitle = render_md(srel)
+    sbody = audit_links(srel, sbody)
+    m = re.match(r"\s*<h1[^>]*>.*?</h1>", sbody, re.S)
+    sh1, sbody = (m.group(0), sbody[m.end():]) if m else (f"<h1>{E(ftitle)}</h1>", sbody)
+    top, h2, rest = sbody.partition("<h2")
+    sbody = LINE_ROW.sub("", top) + h2 + rest   # a Line: row is shown in the header already
+    # its links to the full record stay on this page: they open the fold (assets/app.js opens a fold that holds the target)
+    sbody = re.sub(r'href="(?:\./)?index\.md(#[^"]*)?"', lambda x: f'href="{x.group(1) or "#" + FULL_ID}"', sbody)
+    # an id the full record uses too (the list of words, a "Corrections") is renamed on the short page; the record keeps its own
+    taken = set(re.findall(r'\bid="([^"]+)"', record)) | {FULL_ID}
+    dup = {k for k in re.findall(r'\bid="([^"]+)"', sbody) if k in taken}
+    if dup:
+        sbody = re.sub(r'\b(id|href)="(#?)([^"]+)"', lambda x: f'{x.group(1)}="{x.group(2)}s-{x.group(3)}"' if x.group(3) in dup and (x.group(1) == "id" or x.group(2)) else x.group(0), sbody)
+        stoc = [("s-" + k if k in dup else k, n) for k, n in stoc]
+    rt, st = (re.sub(r"<[^>]+>", "", x).strip() for x in (fh1, sh1))
+    es = experiment.status(experiment.name_of(rel.replace(os.sep, "/")))
+    plan = not es["older"] and (not es["launch"] or es["pending"])   # not launched yet, or declared ready for a new launch
+    fold = (f'<details class="xs-full{" xs-plan" if plan else ""}" id="{FULL_ID}"><summary>{E(PLAN_LABEL if plan else FULL_LABEL)}</summary><div class="xs-body words-scope">'
+            + (f'<p class="xs-rt">{E(rt)}</p>' if rt and rt != st else "") + record + "</div></details>")
+    a = head.find('<div class="exp-ask">')
+    if a >= 0:   # waiting for the owner: the approval box goes under the short text and holds the exact text, folded, above its controls
+        b = close_of(head, a, "div")
+        box, head = head[a:b], head[:a] + head[b:]
+        c = box.find('<div class="cform-f">')
+        intro, controls = box[len('<div class="exp-ask">'):c], box[c:-len("</div>")]
+        h = re.match(r"\s*<h3>.*?</h3>", intro, re.S)
+        title, shown = (h.group(0), intro[h.end():]) if h else ("<h3>Needs your approval</h3>", intro)
+        shown = re.sub(r'<h4>Bars</h4>.*?(?=<h4>Start command</h4>|\Z)', "", shown, flags=re.S)   # the bars and setup are in the fold, shown once
+        cmd = shown.find("<h4>Start command</h4>")
+        before, after = (shown[:cmd], shown[cmd:]) if cmd >= 0 else (shown, "")
+        fold = (f'<div class="exp-ask xs-ask" id="approve-box">{title}<p class="xs-ask-lead">You approve the exact bars and setup below; the text above is a summary of them.</p>'
+                + before + fold + after + controls + "</div>")
+        k = head.find('<span class="xt-badge need">')
+        if k >= 0:   # the pill "Waiting for your approval" leads to the box
+            e = close_of(head, k, "span")
+            head = head[:k] + '<a class="xt-badge need" href="#approve-box">' + head[k + len('<span class="xt-badge need">'):e - len("</span>")] + "</a>" + head[e:]
+    return stitle, sh1 + head + f'<div class="xs-short words-scope">{sbody}</div>' + fold, list(stoc) + [(FULL_ID, "The exact bars and setup" if plan else "The full record")]
+
+
+# The two shapes of a short page (guide/experiments.md, "The page"), told apart by their headings: a proposal, written at
+# planning ("What we will run"), and a result, written after scoring ("The answer"). For each: its sections in their
+# fixed order, by a word of each heading, and its length in words.
+SHORT_SHAPES = {
+    "result": dict(mark="the answer", words=900, order=(("question", "the question"), ("answer", "the answer"), ("bars", "the bars"), ("what it means", "what it means"),
+                                                        ("what next", "what next"), ("words used", "the words used"))),
+    "proposal": dict(mark="what we will run", words=600, order=(("question", "the question"), ("what we will run", "what we will run"), ("what would count", "what would count as an answer"),
+                                                                ("what each answer", "what each answer would change"), ("cost", "the cost"), ("words used", "the words used")))}
+COUNT_WORDS = r"\b(?:\d+|no|none|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
+
+
+def short_warnings(srel):
+    """What a short page lacks of its fixed shape, as sentences; noticed by the page check, never counted as problems."""
+    text = read_text(os.path.join(PAGES, srel))
+    out, heads = [], [h.strip().lower() for h in re.findall(r"^## +(.+?)\s*$", text, re.M)]
+    kind = next((k for k, v in SHORT_SHAPES.items() if any(h.startswith(v["mark"]) for h in heads)), None)
+    if not kind:
+        return ["neither shape: no heading starting \"The answer\" (a result) or \"What we will run\" (a proposal)"]
+    shape = SHORT_SHAPES[kind]
+    at = [next((i for i, h in enumerate(heads) if key in h), None) for key, _ in shape["order"]]
+    miss = [name for (_, name), i in zip(shape["order"], at) if i is None]
+    if miss:
+        out.append(f"({kind}) no section for " + ", ".join(miss))
+    found = [i for i in at if i is not None]
+    if found != sorted(found):
+        out.append(f"({kind}) the sections are not in the fixed order (" + ", ".join(n for _, n in shape["order"]) + ")")
+    if not re.search(r"\]\((?:\./)?index\.md(?:#[^)]*)?\)", text):
+        out.append(f"({kind}) no link to the full record (index.md)")
+    plain = re.sub(r"\]\([^)]*\)", "]", re.sub(r"<[^>]+>", " ", SNIP.sub("", text)))
+    n = len(re.findall(r"[^\W_]\S*", plain))
+    if n > shape["words"]:
+        out.append(f"({kind}) {n} words, more than {shape['words']} (figure captions and the list of words counted)")
+    m = re.search(r"^## +[^\n]*\bbars\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I) if kind == "result" else None
+    if m:
+        paras = [p.strip() for p in re.split(r"\n\s*\n", re.sub(r"<figure.*?</figure>", "", m.group(1), flags=re.S)) if p.strip()]
+        last = paras[-1] if paras else ""
+        if not (re.fullmatch(r"(\*|_)[^*_].*[^*_]\1\.?", last, re.S) and re.search(COUNT_WORDS, last, re.I)):
+            out.append("(result) the bars section does not end with the count of the bars, in italics")
+    return out
 
 
 # ------------------------------------------------------------------ cards, and the audit mark after a link to an experiment
@@ -3367,10 +4362,12 @@ def card_page(rel, body):
     if d["flags"]:
         o.append('<table class="card-t"><tr><th>Flag</th><th>State</th><th>What, and where it was seen</th><th>How to recognize it elsewhere</th><th>Saves per run</th></tr>')
         for f in sorted(d["flags"], key=lambda f: (f.get("state") == "fixed", -(f.get("saving_min") or 0))):
-            state = pill_raw({"open": "warn", "fixed": "good"}.get(f.get("state"), "mid"), f.get("state") or "open") + (f'<div class="muted small">{E(f["reason"])}</div>' if f.get("reason") else "")
+            state = pill_raw({"open": "warn", "fixed": "good", "to fix": "bad"}.get(f.get("state"), "mid"), f.get("state") or "open") + (f'<div class="muted small">{E(f["reason"])}</div>' if f.get("reason") else "")
             where = (f'<div class="muted small"><code>{E(f["file"])}{"::" + E(f["function"]) if f.get("function") else ""}</code></div>' if f.get("file") else "")
             who = (castlib.registry().get(f.get("by")) or {}).get("name")
-            o.append(f'<tr><td class="mono">{E(f["id"])}</td><td>{state}</td><td>{E(f.get("what") or "")}<div class="muted small">Seen: {E(f.get("seen") or "")}{" · " + E(who) if who else ""}</div>{where}</td>'
+            tr = flag_track(f["id"])
+            o.append(f'<tr id="flag-{E(f["id"])}"><td class="mono"><a href="/flag/{E(f["id"])}">{E(f["id"])}</a></td><td>{state}</td><td>{E(f.get("what") or "")}<div class="muted small">Seen: {E(f.get("seen") or "")}{" · " + E(who) if who else ""}</div>{where}'
+                     + (f'<div class="small sr-tr">{E(tr)}</div>' if tr and f.get("state") != "fixed" else "") + '</td>'
                      f'<td>{E(f.get("recognize") or "")}</td><td class="num">{f.get("saving_min") or 0:g} min{f" ({f["share"]:.0%} of a run)" if f.get("share") else ""}</td></tr>')
         o.append("</table>")
     else:
@@ -3401,9 +4398,10 @@ def card_page(rel, body):
     return body + '<section class="card-auto">' + "".join(o) + "</section>"
 
 
-def page_extras(rel, body):
-    """What the server adds to a rendered page: the header of an experiment, the tables of a card, the audit marks."""
-    return audit_links(rel, card_page(rel, exp_page(rel, body)))
+def page_extras(rel, body, out=None):
+    """What the server adds to a rendered page: the header of an experiment, the tables of a card, the audit marks.
+    out, if given, receives what goes beside the page (see exp_page)."""
+    return notation_web.page_extras(rel, audit_links(rel, card_page(rel, exp_page(rel, body, out))))   # the notation page: its banner and the links to its log
 
 
 # ------------------------------------------------------------------ lines of inquiry: a page per line, and what the owner decides on it
@@ -3417,19 +4415,20 @@ def line_note(name):
         return None
     d = lines.load()
     L = {x["id"]: x for x in d["lines"]}
-    link = lambda lid: f'<a href="/line/{E(lid)}">{E(L[lid]["title"])}</a>' + (" " + pill_raw("mid", "proposed line") if L[lid]["state"] == "proposed" else "") + (" (closed)" if L[lid]["state"] == "closed" else "")  # noqa: E731
+    hue = q_hue(d)
+    link = lambda lid: f'<a class="qlink" href="/line/{E(lid)}" style="--qh: var(--q{hue[lid]})">{E(L[lid]["title"])}</a>' + (" " + pill_raw("mid", "suggested question") if L[lid]["state"] == "proposed" else "") + (" (closed)" if L[lid]["state"] == "closed" else "")  # noqa: E731
     parts = []
     if e["line"] in L:
-        parts.append("Line of inquiry: " + link(e["line"]))
+        parts.append("Part of the question: " + link(e["line"]))
     elif e["line_row"]:
-        parts.append(f"Line of inquiry: {E(e['line_row'])} " + pill_raw("warn", "no line of this name"))
+        parts.append(f"Part of the question: {E(e['line_row'])} " + pill_raw("warn", "no question of this name"))
     if e["also"] in L:
         parts.append("also " + link(e["also"]))
     prop = [(k, e[k]) for k in ("pline", "palso") if e[k] in L]
     if prop:
-        parts.append("proposed for " + " and ".join(link(v) + (" as its second line" if k == "palso" else "") for k, v in prop) + ", not yet confirmed")
+        parts.append("suggested for " + " and ".join(link(v) + (" as its second question" if k == "palso" else "") for k, v in prop) + ", not yet confirmed")
     if not parts:
-        return ("", 'Not in a line of inquiry yet. <a href="/line/">The lines</a>.')
+        return ("", 'Not part of a question yet. <a href="/line/">The questions</a>.')
     return ("", "; ".join(parts) + ".")
 
 
@@ -3494,6 +4493,181 @@ def line_threads(pages):
     return sorted(out, key=lambda x: -(x[1].get("updated") or 0))
 
 
+# ------------------------------------------------------------------ the Library: a card per paper, and a thread with the Librarian on each note
+LIBRARIAN = "citations"   # the Librarian's id in cast.json
+
+
+def lib_section(text, name):
+    m = re.search(rf"^## +{re.escape(name)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
+def lib_names(authors):
+    """'A, B and C' as written in a citation: the list of names; [] when it does not look like names."""
+    parts = [p.strip() for p in re.split(r",\s*(?:and\s+)?|\s+and\s+", authors) if p.strip()]
+    return parts if parts and all(len(p.split()) <= 5 and not re.search(r"\d", p) for p in parts) else []
+
+
+def lib_note(rel):
+    """What a card shows of one note, read from the note itself. A field that cannot be read is None, never guessed."""
+    text = read_text(os.path.join(PAGES, rel))
+    head = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), os.path.basename(rel)[:-3])
+    hm = re.match(r"(.+?)\s+((?:19|20)\d\d):\s*(.+)", head)
+    cit = " ".join(lib_section(text, "Citation").split())
+    cm = re.match(r"(.+?),\s*[\"“](.+?)[\"”][.,]?\s*(.*)", cit)
+    n = dict(rel=rel, url="/" + rel, key=os.path.basename(rel)[:-3], head=head, title=hm.group(3) if hm else head, year=hm.group(2) if hm else None,
+             names=[], venue=None, link=None, parsed=bool(hm and cm))
+    if cm:
+        n["names"] = lib_names(cm.group(1))
+        rest = re.sub(r"^(?:Presented at|Published in|In)\s+", "", cm.group(3).replace("*", ""))
+        if rest.startswith("arXiv"):
+            c = re.search(r"comment:\s*([^;)]+)", rest)
+            n["venue"] = "arXiv" + (", " + c.group(1).strip() if c else "")
+        else:
+            v = re.split(r",\s|;\s|\s\(", rest)[0]
+            v = re.sub(r"\s+\d+(?:\(\d+\))?(?::\d+[-–]\d+)?$", "", v)
+            v = re.sub(r"\s+(?:19|20)\d\d$", "", v).strip(" .")
+            n["venue"] = v or None
+        if not n["year"]:
+            y = re.search(r"\b(?:19|20)\d\d\b", cm.group(3))
+            n["year"] = y.group(0) if y else None
+        n["parsed"] = bool(n["names"] and n["year"])
+    r = re.search(r"[Rr]ead at\s+(https?://\S+)", cit)
+    d = re.search(r"\bDOI\s+(10\.\d{4,9}/[^\s,;()]+)", cit)
+    n["link"] = r.group(1).rstrip(".,;)") if r else ("https://doi.org/" + d.group(1).rstrip(".")) if d else None
+    does = lib_section(text, "What it does")
+    b = re.search(r"^[-*]\s+(.*?)(?=^[-*]\s|\Z)", does, re.M | re.S)
+    first = b.group(1) if b else re.split(r"\n\s*\n", does)[0]   # the first bullet, or the first paragraph where the note has no list
+    what = clip(re.sub(r"[*`]", "", first), 160)
+    k = what.rfind("\\(")
+    if k >= 0 and what.find("\\)", k) < 0:   # never cut inside a formula
+        what = what[:k].rstrip(" ,;:") + "…"
+    n["what"] = what
+    n["text"] = text
+    return n
+
+
+def lib_notes():
+    """Every note of the Library, newest year first, then first author."""
+    ns = [lib_note(u.lstrip("/")) for u, _ in section_pages("library") if u.endswith(".md") and not u.endswith("/index.md")]
+    return sorted(ns, key=lambda n: (-int(n["year"] or 0), (n["names"][0].split()[-1] if n["names"] else n["head"]).lower()))
+
+
+def lib_questions(notes):
+    """{key of a note: [ids of questions]} from real links only: a page of a question (its findings page, its experiments)
+    that links to the note, or a link (or a path in backticks) in the note to one of those pages."""
+    d, X = lines.load(), exp_index()
+    out = {n["key"]: [] for n in notes}
+    page_q = {}
+    for x in d["lines"]:
+        names = [k for k, e in X.items() if x["id"] in placed(e)[:2]]
+        for p in [X[k]["page"] for k in names] + ([x["findings"]] if x.get("findings") else []):
+            page_q.setdefault(p, []).append(x["id"])
+    for p, qs in page_q.items():
+        text = read_text(os.path.join(PAGES, p))
+        for n in notes:
+            if re.search(rf"library/{re.escape(n['key'])}(?:\.md)?\b", text):
+                out[n["key"]] += [q for q in qs if q not in out[n["key"]]]
+    for n in notes:
+        refs = re.findall(r"\]\(([^)\s]+)\)", n["text"]) + re.findall(r"`([^`\s]+)`", n["text"])
+        for r in refs:
+            r = re.sub(r"^(?:\.\./)+|^/|^(?:lab/)?pages/", "", r.split("#")[0])
+            m = re.match(r"(experiments/[^/]+)", r)
+            cands = ([f"{m.group(1)}/index.md"] if m else []) + [r]
+            for c in cands:
+                out[n["key"]] += [q for q in page_q.get(c, []) if q not in out[n["key"]]]
+    return out
+
+
+def lib_threads():
+    """{page of a note: its thread with the Librarian}."""
+    if LIBRARIAN not in castlib.advisors():
+        return {}
+    return {t["paper"]: t for t in adv_state(LIBRARIAN)["threads"] if t.get("paper")}
+
+
+def lib_authors(names):
+    return " and ".join(names) if len(names) <= 2 else ", ".join(names[:2]) + f" and {len(names) - 2} others" if len(names) > 3 else f"{names[0]}, {names[1]} and {names[2]}"
+
+
+SVG_TALK = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 3h11v7.5H7l-3 2.5v-2.5H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>'
+
+
+def library_front(body):
+    """The front page of the Library: a card per note, made from the notes; the hand-written index below, folded."""
+    notes = lib_notes()
+    qs, th = lib_questions(notes), lib_threads()
+    d = lines.load()
+    L, hue = {x["id"]: x for x in d["lines"]}, q_hue(d)
+    cards = []
+    for n in notes:
+        meta = [E(lib_authors(n["names"]))] if n["names"] else []
+        meta += [E(n["year"])] if n["year"] else []
+        meta += [E(n["venue"])] if n["venue"] else []
+        chips = "".join(f'<a class="lib-q" href="/line/{E(q)}" style="--qh: var(--q{hue[q]})" title="Question: {E(L[q]["question"])}"><i></i>{E(L[q]["title"])}</a>' for q in qs.get(n["key"], []) if q in L)
+        t = th.get(n["rel"])
+        talk = (f'<a class="lib-talk" href="{E(n["url"])}#discuss" title="{len(t["chat"])} message{"s" if len(t["chat"]) != 1 else ""} with the Librarian on this paper">{SVG_TALK}{len(t["chat"])}</a>') if t and t["chat"] else ""
+        title = E(n["title"]) if n["parsed"] else E(n["head"])
+        cards.append(f'<article class="lib-card" data-t="{E((n["head"] + " " + " ".join(n["names"]) + " " + (n["venue"] or "")).lower())}">'
+                     f'<h2 class="lib-t"><a href="{E(n["url"])}">{title}</a></h2>'
+                     + (f'<p class="lib-by">{" · ".join(meta)}</p>' if n["parsed"] and meta else "")
+                     + (f'<p class="lib-what">{E(n["what"])}</p>' if n["what"] else "")
+                     + (f'<div class="lib-qs">{chips}</div>' if chips else "")
+                     + f'<div class="lib-act"><a class="lib-read" href="{E(n["url"])}">Read the note</a>'
+                     + (f'<a class="lib-open" href="{E(n["link"])}" target="_blank" rel="noopener">Open the paper <span aria-hidden="true">↗</span></a>' if n["link"] else "")
+                     + f'{talk}</div></article>')
+    # the hand-written index: its title goes, its first paragraph stays as the lead, the rest under a fold
+    rest = re.sub(r"^\s*<h1[^>]*>.*?</h1>\s*", "", body, flags=re.S)
+    lead = ""
+    m = re.match(r"\s*(<p>.*?</p>)", rest, re.S)
+    if m:
+        lead, rest = m.group(1).replace("<p>", '<p class="lead">', 1), rest[m.end():]
+    return (f'<h1>Library</h1>{lead}<div class="lib-bar"><input type="search" id="lib-q" placeholder="Filter by title or author" autocomplete="off" aria-label="Filter the papers by title or author">'
+            f'<span class="muted small" id="lib-n">{len(notes)} paper{"s" if len(notes) != 1 else ""}</span></div>'
+            f'<div class="lib-grid">{"".join(cards)}</div><p class="muted small" id="lib-none" hidden>No paper matches.</p>'
+            f'<details class="lib-index"><summary>The Librarian’s index, by topic</summary><div class="lib-index-b">{rest}</div></details>')
+
+
+def paper_msgs(t, busy):
+    """The messages of a paper's thread, oldest first, as HTML (assets/app.js draws the same from the thread's JSON)."""
+    c = castlib.registry().get(LIBRARIAN) or {}
+    o = []
+    for i, m in enumerate((t or {}).get("chat") or []):
+        when = eu_when(m.get("t") or 0)
+        if m["role"] == "you":
+            o.append(f'<div class="pd-m you"><div class="pd-h"><b>You</b>{" · looked up again" if m.get("depth") == "search" else ""}<span>{E(when)}</span></div><div class="pd-b">{E(m["text"])}</div></div>')
+        else:
+            o.append(f'<div class="pd-m adv{" err" if m.get("error") else ""}">{pic(c.get("portrait", "librarian"), 30, FACE18)}<div><div class="pd-h"><b>{E(c.get("name", "The Librarian"))}</b><span>{E(when)}</span></div>'
+                     f'<div class="pd-b prose">{adv_html(m["text"], i)}</div></div></div>')
+    if busy:
+        o.append(f'<div class="pd-m adv busy">{pic(c.get("portrait", "librarian"), 30, FACE18)}<div class="pd-h"><i class="ring on"></i><b>{E(c.get("name", "The Librarian"))} is reading…</b></div></div>')
+    return "".join(o)
+
+
+def library_discussion(rel):
+    """At the end of a note: the thread with the Librarian on this paper, and the box for the owner's next message."""
+    if LIBRARIAN not in castlib.advisors():
+        return ""
+    t = lib_threads().get(rel)
+    busy = bool(t and adv_busy(t["id"]))
+    log = paper_msgs(t, busy) or '<p class="muted small pd-none">No messages yet. The Librarian answers from this note and the project’s files; choose “look it up again” to let him read the paper anew.</p>'
+    return (f'<section class="paper-disc" data-paper="{E(rel)}" data-thread="{E(t["id"]) if t else ""}" data-busy="{1 if busy else 0}">'
+            f'<h2 id="discuss">Discuss this paper with the Librarian</h2><div class="pd-log" aria-live="polite">{log}</div>'
+            f'<form class="pd-form"><textarea name="text" rows="3" placeholder="Your message to the Librarian about this paper" aria-label="Your message"></textarea>'
+            f'<div class="pd-f"><span class="pd-msg small"></span><label class="small">Depth <select name="depth"><option value="shelf">from the note</option><option value="search">look it up again</option></select></label>'
+            f'<button type="submit"{" disabled" if busy else ""}>Send</button></div></form></section>')
+
+
+def library_extras(rel, body, toc):
+    """The Library's pages: the front page made of cards; a note with its thread at the end."""
+    if rel == "library/index.md":
+        return library_front(body), []
+    if rel.startswith("library/") and rel.count("/") == 1:
+        disc = library_discussion(rel)
+        return body + disc, list(toc) + ([("discuss", "Discuss this paper")] if disc else [])
+    return body, toc
+
+
 def duelist_reports(names):
     """The Duelist's reports that name one of these experiment pages: (link, title, result) each."""
     out, seen = [], set()
@@ -3510,9 +4684,9 @@ def duelist_reports(names):
 
 def line_list_page():
     d, X = lines.load(), exp_index()
-    o = ['<h1>Lines of inquiry</h1><p class="lead">A line of inquiry is one question pursued over several experiments. The Archmage proposes a line when an experiment fits none, '
-         "and proposes closing one when its findings page has an answer; you confirm.</p>"]
-    for st, head in (("open", "Open"), ("proposed", "Proposed by the Archmage"), ("closed", "Closed")):
+    o = ['<h1>Questions</h1><p class="lead">A question is one thing the project is trying to find out, with its experiments grouped under it. The Archmage suggests a question when an experiment fits none, '
+         "and suggests closing one when its findings page has an answer; you confirm.</p>"]
+    for st, head in (("open", "Open"), ("proposed", "Suggested by the Archmage"), ("closed", "Closed")):
         xs = [x for x in d["lines"] if x["state"] == st]
         if not xs:
             continue
@@ -3523,10 +4697,10 @@ def line_list_page():
         o.append("</ul>")
     free = [e for e in X.values() if placed(e)[0] not in {x["id"] for x in d["lines"]}]
     if free:
-        o.append("<h2>Not in a line yet</h2><ul class=\"list\">" + "".join(f'<li><div><a href="{E(e["url"])}">{E(e["title"])}</a></div><span>{E(e["date"])}</span></li>' for e in [X[n] for n in exp_order([e["name"] for e in free], X)]) + "</ul>")
+        o.append("<h2>Not in a question yet</h2><ul class=\"list\">" + "".join(f'<li><div><a href="{E(e["url"])}">{E(e["title"])}</a></div><span>{E(eu_date(e["date"]))}</span></li>' for e in [X[n] for n in exp_order([e["name"] for e in free], X)]) + "</ul>")
     if not d["lines"]:
-        o.append(f'<p class="muted">No line yet. The Archmage proposes one with <code>python3 {E(LABREL)}/tools/line.py propose "&lt;title&gt;" --question "&lt;the question&gt;"</code>.</p>')
-    return shell("Lines of inquiry", "/line/", "\n".join(o))
+        o.append(f'<p class="muted">No question yet. The Archmage suggests one with <code>python3 {E(LABREL)}/tools/line.py propose "&lt;title&gt;" --question "&lt;the question&gt;"</code>.</p>')
+    return shell("Questions", "/line/", "\n".join(o))
 
 
 def line_page(lid):
@@ -3542,31 +4716,31 @@ def line_page(lid):
     names = mine + sec
     who = lambda by: {"archmage": "the Archmage", "you": "you", "worker": "a Hand"}.get(by, by or "the Archmage")  # noqa: E731
     o = [f'<div class="line-page" data-line="{E(lid)}"><h1>{E(x["title"])}</h1>']
-    meta = [pill_raw({"open": "good", "proposed": "mid", "closed": "warn"}[x["state"]], {"open": "open", "proposed": "proposed", "closed": "closed"}[x["state"]])]
-    meta.append(f"proposed {E(x.get('created') or '')} by {who(x.get('proposed_by'))}" if x.get("created") else "")
+    meta = [pill_raw({"open": "good", "proposed": "mid", "closed": "warn"}[x["state"]], {"open": "open", "proposed": "suggested", "closed": "closed"}[x["state"]])]
+    meta.append(f"{'on' if x['state'] == 'proposed' else 'suggested'} {E(eu_text(x.get('created') or ''))} by {who(x.get('proposed_by'))}" if x.get("created") else "")
     if x.get("opened"):
-        meta.append(f"confirmed {E(x['opened'])}")
+        meta.append(f"confirmed {E(eu_text(x['opened']))}")
     if x.get("closed"):
-        meta.append(f"closed {E(x['closed'])}")
+        meta.append(f"closed {E(eu_text(x['closed']))}")
     o.append('<p class="line-meta">' + " · ".join(m for m in meta if m) + "</p>")
     if x["state"] == "proposed":
         pages = [n for n in names if n in X]
-        o.append(f'<div class="line-ask"><h3>Proposed by {who(x.get("proposed_by"))}</h3><p>A new line of inquiry, with the question below'
-                 + (f" and {len(pages)} page{'s' if len(pages) != 1 else ''} put into it" if pages else "") + ". When you confirm it, it moves to the open lines and the Lab writes the "
-                 "<code>Line:</code> row into each of its pages. When you decline it, it disappears and its pages go back to “not in a line yet”.</p>"
+        o.append(f'<div class="line-ask"><h3>To confirm</h3><p>A new question, suggested by {who(x.get("proposed_by"))}'
+                 + (f", with {len(pages)} page{'s' if len(pages) != 1 else ''} put under it" if pages else "") + ". When you confirm it, it moves to the open questions and the Lab writes the "
+                 "<code>Line:</code> row into each of its pages. When you decline it, it disappears and its pages go back to “not in a question yet”.</p>"
                  + (f'<p class="muted small">{E(x["why"])}</p>' if x.get("why") else "")
                  + '<div class="cform-f"><button type="button" class="la go" data-act="confirm">Confirm</button><button type="button" class="la" data-act="decline">Decline</button><span class="form-msg muted small"></span></div></div>')
     if x.get("close_proposal"):
         cp = x["close_proposal"]
-        o.append(f'<div class="line-ask"><h3>{who(cp.get("by")).capitalize()} proposes closing this line</h3><p>{E(cp.get("reason") or "")}</p>'
-                 '<div class="cform-f"><button type="button" class="la go" data-act="close">Close this line</button><button type="button" class="la" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></div></div>')
+        o.append(f'<div class="line-ask"><h3>{who(cp.get("by")).capitalize()} suggests closing this question</h3><p>{E(cp.get("reason") or "")}</p>'
+                 '<div class="cform-f"><button type="button" class="la go" data-act="close">Close this question</button><button type="button" class="la" data-act="keep">Keep it open</button><span class="form-msg muted small"></span></div></div>')
     o.append(f'<h2>The question</h2><p class="line-q">{E(x["question"])}</p>')
     o.append("<h2>What we currently believe</h2>")
     if x.get("findings"):
         o.append(f'<div class="prose line-lead">{findings_lead(x["findings"])}</div><p class="small">From <a href="/{E(x["findings"])}">{E(title_of(os.path.join(PAGES, x["findings"])))}</a>'
                  + (f", {E(x['findings_note'])}" if x.get("findings_note") else "") + ".</p>")
     else:
-        o.append('<p class="muted">No findings page holds the answer of this line yet; what is known stands on the experiment pages below.</p>')
+        o.append('<p class="muted">No findings page holds the answer to this question yet; what is known stands on the experiment pages below.</p>')
     o.append("<h2>Experiments</h2>")
     if names:
         opens = [y for y in d["lines"] if y["state"] == "open"]
@@ -3575,42 +4749,59 @@ def line_page(lid):
             e = X[n]
             st = "older" if e["older"] else e["state"]
             aud = {"ok": AUDIT_MARK["ok"] + " audited", "none": AUDIT_MARK["none"], "bad": AUDIT_MARK["bad"], None: '<span class="muted">–</span>'}[e["audit"]]
-            role = "second line" if n in sec else ""
+            role = "second question" if n in sec else ""
             prop_here = x["state"] == "open" and ((n in mine and not e["line"]) or (n in sec and not e["also"]))
             act = ""
             if prop_here:
-                act = ('<div class="la-row"><span class="pill mid">proposed for this line</span> <button type="button" class="la small go" data-act="confirm-page" data-page="' + E(n) + '">Confirm</button>'
+                act = ('<div class="la-row"><span class="pill mid">suggested for this question</span> <button type="button" class="la small go" data-act="confirm-page" data-page="' + E(n) + '">Confirm</button>'
                        f'<button type="button" class="la small" data-act="decline-page" data-page="{E(n)}">Decline</button></div>')
             elif x["state"] == "open" and n in sec and e["also"] == lid:
-                act = f'<button type="button" class="la small" data-act="unassign" data-page="{E(n)}">Remove as second line</button>'
+                act = f'<button type="button" class="la small" data-act="unassign" data-page="{E(n)}">Remove as second question</button>'
             role_h = f' <span class="muted small">({role})</span>' if role else ""
             rep_h = f'<div class="muted small">repeats {E(e["repeats"])}</div>' if depth else ""
-            asked_h = f'<div class="muted small">{E(e["asked"])}</div>' if e["asked"] != e["title"] else ""
-            rows.append(f'<tr class="{"rep" if depth else ""}"><td><a href="{E(e["url"])}">{E(e["title"])}</a>{role_h}{rep_h}{asked_h}{act}</td>'
-                        f'<td class="small">{E(e["outcome"])}</td><td class="nowrap">{mark(st)} {E(STATE_SHORT[st])}</td><td class="nowrap">{aud}</td></tr>')
-        o.append('<table class="line-t"><tr><th>Experiment and what it asked</th><th>How it ended</th><th>State</th><th>Audit</th></tr>' + "".join(rows) + "</table>")
+            # one line each; the question and the whole outcome are on the linked page
+            rows.append(f'<tr class="{"rep" if depth else ""}"><td><a href="{E(e["url"])}" title="{E(e["asked"])}">{E(clip(e["title"], 120))}</a>{role_h}{rep_h}{act}</td>'
+                        f'<td class="small">{E(one_line(e["outcome"], 160))}</td><td class="nowrap">{mark(st)} {E(STATE_SHORT[st])}</td><td class="nowrap">{aud}</td></tr>')
+        o.append('<table class="line-t"><tr><th>Experiment</th><th>How it ended</th><th>State</th><th>Audit</th></tr>' + "".join(rows) + "</table>"
+                 '<p class="muted small">The question and the whole outcome of each are on its page.</p>')
     else:
-        o.append('<p class="muted">No experiment page is in this line yet.</p>')
+        o.append('<p class="muted">No experiment page is under this question yet.</p>')
     # what is open: in flight, open flags, open items
     inflight = [X[n] for n in names if X[n]["state"] in ("approval", "ready", "running", "ran") or X[n]["audit"] == "none"]
-    flags = []
+    flags = {}   # each distinct flag once: id -> (flag, [(experiment, the put-off record for it or None)])
     for n in names:
         for fid in X[n]["flags"]:
             f = cards.flag(fid)
             if f and f.get("state") != "fixed":
-                flags.append((n, f))
+                po = cards.put_off_for(f, n) or (dict(reason=f.get("reason")) if f.get("state") == "not now" and not f.get("put_off") else None)
+                if n not in [m for m, _ in flags.setdefault(fid, (f, []))[1]]:
+                    flags[fid][1].append((n, po))
     items = open_items_for(names, lid)
     o.append("<h2>What is open</h2>")
     if not (inflight or flags or items):
-        o.append('<p class="muted">Nothing: no experiment of this line is in flight, no flag on them is open, and the open items name none of its pages.</p>')
+        o.append('<p class="muted">Nothing: no experiment of this question is in flight, no flag on them is open, and the open items name none of its pages.</p>')
     if inflight:
         o.append("<ul>" + "".join(f'<li>{mark("older" if e["older"] else e["state"])} <a href="{E(e["url"])}">{E(e["title"])}</a>: {E(STATE_WORDS["older" if e["older"] else e["state"]])}'
                                   + (" (scored, not yet audited)" if e["audit"] == "none" and e["state"] != "scored" else "") + "</li>" for e in inflight) + "</ul>")
-    if flags:
-        o.append('<p class="small">Open flags on its experiments:</p><ul class="small">' + "".join(f'<li><a href="{E(cards.page_url(f["family"]))}">{E(f["id"])}</a> ({E(f.get("state") or "open")}) on '
-                                                                                         f'<a href="{E(X[n]["url"])}">{E(X[n]["title"])}</a>: {E(f.get("what") or "")}</li>' for n, f in flags) + "</ul>")
+    def flag_row(f, on):
+        """One flag on one line (id, title, on how many experiments); its text and its experiments open on a click."""
+        off = [(n, po) for n, po in on if po]
+        live = [n for n, po in on if not po]
+        cnt = f"on {len(on)} experiment{'s' if len(on) != 1 else ''}" + (f", put off on {len(off)}" if off and live else "")
+        exps = "".join(f'<li><a href="{E(X[n]["url"])}">{E(clip(X[n]["title"], 120))}</a>'
+                       + (f' {pill_raw("warn", "not now")} <span class="muted">{E(po.get("reason") or "")}</span>' if po else "") + "</li>" for n, po in on)
+        return (f'<details class="one"><summary><span class="mono">{E(f["id"])}</span> {E(one_line(f.get("what") or "", 120))} <span class="muted">· {cnt}</span></summary>'
+                f'<div class="one-b"><p>{E(f.get("what") or "")}</p><p class="small">State: {E(f.get("state") or "open")}. '
+                f'On <a href="{E(cards.page_url(f["family"]))}">the card of {E(f["family"])}</a>.</p><ul class="small">{exps}</ul></div></details>')
+    live_f = [(f, on) for f, on in flags.values() if any(not po for _, po in on)]
+    off_f = [(f, on) for f, on in flags.values() if all(po for _, po in on)]
+    if live_f:
+        o.append(f'<p class="small">Open flags on its experiments ({len(live_f)}):</p>' + "".join(flag_row(f, on) for f, on in live_f))
     if items:
-        o.append('<p class="small">From <a href="/open-items.md">the open items</a>:</p><ul class="small">' + "".join(f"<li><b>{E(t)}</b> {E(s)}</li>" for t, s in items) + "</ul>")
+        o.append('<p class="small">From <a href="/open-items.md">the open items</a>:</p>'
+                 + "".join(f'<details class="one"><summary>{E(clip(t, 120))}</summary><div class="one-b"><p>{E(t)}</p><p>{E(s)}</p></div></details>' for t, s in items))
+    if off_f:
+        o.append(f'<details class="one off"><summary>Flags put off for now ({len(off_f)})</summary><div class="one-b">' + "".join(flag_row(f, on) for f, on in off_f) + "</div></details>")
     # the discussions with the advisors, opened from one of its pages
     pages = {X[n]["page"] for n in names} | ({x["findings"]} if x.get("findings") else set())
     th = line_threads(pages)
@@ -3627,26 +4818,28 @@ def line_page(lid):
     duel = castlib.registry().get("skeptic") or {}
     o.append(f"<h2>What {E(duel.get('name', 'the Duelist').replace('The ', 'the '))} said</h2>")
     if du:
-        o.append('<ul class="list">' + "".join(f'<li><div><a href="{E(u)}">{E(t)}</a><p>{E(r)}</p></div><span>{E(f_when(w)) if w else ""}</span></li>' for u, t, r, w in du) + "</ul>")
+        o.append('<ul class="list said">' + "".join(f'<li><div><a href="{E(u)}">{E(t)}</a>{fold_text(r)}</div><span>{E(f_when(w)) if w else ""}</span></li>' for u, t, r, w in du) + "</ul>")
     else:
-        o.append('<p class="muted">No report of hers names a page of this line.</p>')
+        o.append('<p class="muted">No report of hers names a page of this question.</p>')
     pr = proposals_for(names)
     if pr:
-        o.append(f'<h3>Her proposals for runs</h3><ul class="list">' + "".join(f'<li><div><b>{E(i["question"])}</b><p class="small">Bar: {E(i["bar"])} · about {i["minutes"]:g} min</p></div>'
-                                                                     f'<span>{E(f_when(i.get("t")))}</span></li>' for i in pr) + '</ul><p class="muted small">All proposals are on <a href="/proposals">Proposals</a>. A proposal becomes an experiment only through a page, the Judge and your approval.</p>')
+        # each proposal by its question on one line; the whole question and its bar open on a click
+        o.append(f'<h3>Her proposals for runs ({len(pr)})</h3>' + "".join(
+            f'<details class="one"><summary>{E(one_line(i["question"], 160))} <span class="muted">· {E(f_when(i.get("t")))}</span></summary>'
+            f'<div class="one-b"><p>{E(i["question"])}</p><p class="small">Bar: {E(i["bar"])} · about {i["minutes"]:g} min</p></div></details>' for i in pr) + '<p class="muted small">All proposals are on <a href="/proposals">Proposals</a>. A proposal becomes an experiment only through a page, the Judge and your approval.</p>')
     # what the owner can change here
     if x["state"] != "proposed":
-        o.append('<h2>Change this line</h2><form class="cform line-ren"><label class="small muted">Title</label><input type="text" name="title" value="' + E(x["title"]) + '">'
+        o.append('<h2>Change this question</h2><form class="cform line-ren"><label class="small muted">Title</label><input type="text" name="title" value="' + E(x["title"]) + '">'
                  '<label class="small muted">The question</label><textarea name="question" rows="2">' + E(x["question"]) + '</textarea>'
-                 '<div class="cform-f"><button type="submit">Save</button>' + (f'<button type="button" class="la" data-act="close">Close this line</button>' if x["state"] == "open" and not x.get("close_proposal") else "")
+                 '<div class="cform-f"><button type="submit">Save</button>' + (f'<button type="button" class="la" data-act="close">Close this question</button>' if x["state"] == "open" and not x.get("close_proposal") else "")
                  + ('<button type="button" class="la" data-act="open">Open it again</button>' if x["state"] == "closed" else "") + '<span class="form-msg muted small"></span></div></form>')
         own = [n for n in mine if X[n]["line"] == lid]
         others = [y for y in d["lines"] if y["state"] == "open" and y["id"] != lid]
         if x["state"] == "open" and own and others:
-            o.append('<form class="cform line-mv"><label class="small muted">Move a page of this line to another line</label><div class="cform-f">'
+            o.append('<form class="cform line-mv"><label class="small muted">Move a page of this question to another question</label><div class="cform-f">'
                      '<select name="page">' + "".join(f'<option value="{E(n)}">{E(X[n]["title"])}</option>' for n in exp_order(own, X)) + "</select>"
                      '<select name="to">' + "".join(f'<option value="{E(y["id"])}">{E(y["title"])}</option>' for y in others) + '</select>'
-                     '<label class="small"><input type="checkbox" name="also"> as its second line</label><button type="submit">Move</button><span class="form-msg muted small"></span></div></form>')
+                     '<label class="small"><input type="checkbox" name="also"> as its second question</label><button type="submit">Move</button><span class="form-msg muted small"></span></div></form>')
     o.append("</div>")
     return shell(x["title"], f"/line/{lid}", "".join(o))
 
@@ -3848,8 +5041,8 @@ def item_html(it, extra=""):
     md = lambda t: markdown.markdown(str(t or ""), extensions=["tables"])  # noqa: E731
     s, until = chat.state_of(it)
     a = chat.age_days(it)
-    age = ("raised " + E(it.get("raised") or "") + (f", {a} day{'s' if a != 1 else ''} ago" if a is not None else "")) if it.get("raised") else ""
-    pills = (pill_raw("warn", "older than 7 days") if chat.is_old(it) else "") + (pill_raw("", f"kept until {until}") if s == "kept" else "") + (pill_raw("good", s) if s in ("done", "dropped") else "")
+    age = ("raised " + E(eu_text(it.get("raised") or "")) + (f", {a} day{'s' if a != 1 else ''} ago" if a is not None else "")) if it.get("raised") else ""
+    pills = (pill_raw("warn", "older than 7 days") if chat.is_old(it) else "") + (pill_raw("", f"kept until {eu_date(until)}") if s == "kept" else "") + (pill_raw("good", s) if s in ("done", "dropped") else "")
     return (f'<li class="oi" id="{E(it.get("id") or "")}"><div class="oi-h"><span class="mono small">{E(it.get("id") or "")}</span> {pills}</div><div class="oi-w">{md(it.get("what"))}</div>'
             f'<div class="oi-n"><b>Next:</b> {md(it.get("next"))}</div><div class="muted small oi-where">Where: {md(it.get("where"))}<span>{age}</span></div>{extra}</li>')
 
@@ -3885,7 +5078,7 @@ def open_items_page():
         if not rows:
             continue
         x = L.get(lid)
-        o.append(f'<section class="oi-line"><h2>' + (f'<a href="/line/{E(lid)}">{E(x["title"])}</a>' + (" <small>(proposed line)</small>" if x["state"] == "proposed" else "") if x else "Not in a line of inquiry") + "</h2>")
+        o.append(f'<section class="oi-line"><h2>' + (f'<a href="/line/{E(lid)}">{E(x["title"])}</a>' + (" <small>(suggested question)</small>" if x["state"] == "proposed" else "") if x else "Not part of a question") + "</h2>")
         for who in ("owner", "agent"):
             mine = sorted([it for it in rows if (it.get("who") == who) or (who == "agent" and it.get("who") != "owner")], key=key)
             if mine:
@@ -3911,7 +5104,7 @@ def old_items_page():
             continue
         done = ""
         if ch:
-            done = {"now": "Sent to the Archmage as a request.", "drop": "Dropped.", "keep": f"Kept until {ch.get('until')}."}.get(ch["act"], "")
+            done = {"now": "Sent to the Archmage as a request.", "drop": "Dropped.", "keep": f"Kept until {eu_text(ch.get('until'))}."}.get(ch["act"], "")
         later = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=14)).isoformat()
         rows.append(item_html(it, (f'<p class="oi-done">{pill_raw("good", "chosen")} {E(done)}</p>' if ch else
                                    f'<div class="oi-act" data-oi="{E(i)}"><button type="button" data-oi-act="now">Do it now</button><button type="button" data-oi-act="drop">Drop it</button>'
@@ -3919,7 +5112,7 @@ def old_items_page():
     body = ('<h1>Old open items</h1><p class="lead">Items open for more than seven days, put to you once a day. For each: do it now (it goes to the Archmage as a request in his chat, '
             'marked as coming from this page), drop it, or keep it with a date to look again.</p>'
             + (f'<ol class="oi-list">{"".join(rows)}</ol>' if rows else '<p class="muted">No item is older than seven days today.</p>')
-            + f'<p class="muted small">Batch of {E(b.get("day") or "")}. <a href="/open-items.md">All open items</a>.</p>')
+            + f'<p class="muted small">Batch of {E(eu_text(b.get("day") or ""))}. <a href="/open-items.md">All open items</a>.</p>')
     return shell("Old open items", "/open-items.md", f'<article class="prose oi-page">{body}</article>')
 
 
@@ -3931,8 +5124,8 @@ def briefing_page(day=None):
     text = read_text(os.path.join(chat.BRIEF_DIR, day + ".md"))
     st = chat.load().get("briefing") or {}
     by = "Written by the Herald from the Chatelaine's list and the records." if not text.lstrip().startswith("*The Herald could not") else "A plain list made by the Lab."
-    others = "".join(f'<a href="/briefing/{d}">{E(time.strftime("%-d %B", time.strptime(d, "%Y-%m-%d")))}</a> ' for d in days if d != day)[:4000]
-    body = (f'<h1>Briefing of {E(time.strftime("%-d %B %Y", time.strptime(day, "%Y-%m-%d")))}</h1><p class="muted small">{by} <a href="/">Home</a> · <a href="/open-items.md">Open items</a></p>'
+    others = "".join(f'<a href="/briefing/{d}">{E(eu_date(d))}</a> ' for d in days if d != day)[:4000]
+    body = (f'<h1>Briefing of {E(eu_date(day))}</h1><p class="muted small">{by} <a href="/">Home</a> · <a href="/open-items.md">Open items</a></p>'
             + markdown.markdown(text, extensions=["tables"]) + (f'<p class="muted small">Earlier briefings: {others}</p>' if others else ""))
     return shell("Briefing", "/briefing", f'<article class="prose">{body}</article>'), 200
 
@@ -3982,9 +5175,9 @@ def chat_briefing():
 
 def chat_log(day):
     try:
-        subprocess.run([sys.executable, WORK_TOOL, "start", "The daily log", "--who", "steward", "--no-log", "--sent-by", "rule", "--because", "the evening log", "--note", f"gathering what happened on {day}"], capture_output=True)
+        subprocess.run([sys.executable, WORK_TOOL, "start", "The daily log", "--who", "steward", "--no-log", "--sent-by", "rule", "--because", "the evening log", "--note", f"gathering what happened on {eu_date(day)}"], capture_output=True)
         path, words = chat.write_log(day)
-        subprocess.run([sys.executable, WORK_TOOL, "done", "The daily log", "--who", "steward", "--no-log", "--note", (f"the log of {day}: {words}" if path else words)]
+        subprocess.run([sys.executable, WORK_TOOL, "done", "The daily log", "--who", "steward", "--no-log", "--note", (f"the log of {eu_date(day)}: {words}" if path else words)]
                        + (["--link", "/log/" + day + ".md"] if path else []), capture_output=True)
         chat.change(lambda x: x.update(evening=dict(day=day, t=time.time(), page=os.path.relpath(path, ROOT) if path else None, note=words)))
     except Exception as e:  # noqa: BLE001
@@ -4110,11 +5303,27 @@ def lab_rel(path):
     return os.path.relpath(full, PAGES).replace(os.sep, "/") if inside(full, PAGES) else None
 
 
+def cut_words(text, n):
+    """The text in one line, at most n characters, cut after a whole word with an ellipsis when it is longer."""
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= n else t[:n - 1].rsplit(" ", 1)[0].rstrip(",;:\"'(") + "…"
+
+
+def short_note(say, n=200):
+    """The note of a list line: the whole text when it is short, else its first sentences that fit, else the words
+    that fit and an ellipsis, so that a line never ends in the middle of a sentence ("nothing was sent to")."""
+    say = " ".join(str(say or "").split())
+    if len(say) <= n:
+        return say
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s)", say[:n + 1])]
+    return say[:ends[-1]] if ends and ends[-1] >= n // 3 else say[:n - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def tell(who, name, say, link=None, page=None, ruling=None, reason=None, because=None):
     """A message from the Lab on behalf of a character, as an ended entry of the list of work: the Herald judges it by
     what matters to the owner, as every message. The name is not that of the character's own entry, so that entry
     is not closed by it."""
-    cmd = [sys.executable, WORK_TOOL, "done", name, "--no-log", "--sent-by", "rule", "--say", say[:1500], "--note", say[:200]]
+    cmd = [sys.executable, WORK_TOOL, "done", name, "--no-log", "--sent-by", "rule", "--say", say[:1500], "--note", short_note(say)]
     cmd += (["--who", who] if who in castlib.registry() else []) + (["--link", link] if link else []) + (["--page", page] if page else [])
     cmd += (["--ruling", ruling] if ruling else []) + (["--reason", reason[:300]] if reason else []) + (["--because", because] if because else [])
     subprocess.run(cmd, capture_output=True, env=child_env())
@@ -4178,7 +5387,7 @@ def text_request(c, n):
     name = f"Edit review: {os.path.basename(path) if not c.get('page') else c['page']}"
     pg = f" --page {c['page']}" if c.get("page") else ""
     close = (f"Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who editor --note \"...\"{pg}`"
-             f" and close the same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who editor --link /text/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"{pg}`"
+             f" and close the same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who editor --link /text/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --verdict \"<at most 6 words>\" --effect \"<one sentence, at most 25 words>\" --todo \"<at most 15 words, or Nothing.>\" --level fine|next|result --say \"<two or three sentences>\"{pg}`"
              ". Nobody reads your last message; what is kept is what you record, your ruling and its reason.")
     if n == 1:
         what = "Its mechanical fixes are applied to the page by the Lab" if c["apply"] else "This file leaves the Lab: nothing is applied to it; the Lab prepares your fixes as a change the owner applies with one button"
@@ -4424,7 +5633,7 @@ def proof_request(c):
             "Put each text in single quotes. Nothing you record is applied; the owner decides. "
             + ("After your check the Lab asks the ChatGPT model to derive each equation you recorded again, on its own, and shows the three side by side. " if c.get("report") else "")
             + f"Write no report page: the Lab writes it at /proof/{c['id']}. Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who proof --note \"...\"` and close the same entry with "
-            f"`python3 {LABREL}/tools/work.py done \"{name}\" --who proof --link /proof/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"`. "
+            f"`python3 {LABREL}/tools/work.py done \"{name}\" --who proof --link /proof/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --verdict \"<at most 6 words>\" --effect \"<one sentence, at most 25 words>\" --todo \"<at most 15 words, or Nothing.>\" --level fine|next|result --say \"<two or three sentences>\"`. "
             "Nobody reads your last message.")
 
 
@@ -4723,7 +5932,7 @@ def look_request(c, rnd):
                "For one that is fixed, record nothing. This is the last look: the Lab sends nothing back to a Hand again, and what still fails goes to the owner with its picture. ")
     script = f"The figure is made by the script {c['script']}. " if c.get("script") else ""
     return (head + rec + script + f"Write no report page: the Lab writes it at /look/{c['id']} with the pictures. Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who viewer --note \"...\"` and close the "
-            f"same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who viewer --link /look/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --say \"<two or three sentences>\"`. "
+            f"same entry with `python3 {LABREL}/tools/work.py done \"{name}\" --who viewer --link /look/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --verdict \"<at most 6 words>\" --effect \"<one sentence, at most 25 words>\" --todo \"<at most 15 words, or Nothing.>\" --level fine|next|result --say \"<two or three sentences>\"`. "
             "Nobody reads your last message.")
 
 
@@ -4804,7 +6013,7 @@ def tour_specs():
         pages.insert(1, ("/" + X[n]["page"], "an experiment page"))
     ls = lines.load()["lines"]
     if ls:
-        pages.append((f"/line/{ls[0]['id']}", "a line of inquiry"))
+        pages.append((f"/line/{ls[0]['id']}", "the page of a question"))
     specs = [dict(kind="page", ref=u, what=w, max_h=2200) for u, w in pages]
     drawers = ["archmage", "owl", "news", "work", "needs"] + ["adv:" + cid for cid in castlib.advisors()] + [m["name"] for m in machines_client()[:1]]
     for dr in drawers:
@@ -4850,7 +6059,7 @@ def duel_start(claims, because, page=None, file=None, left=0, surprises=()):
            + (f"({left} more changed statement{'s' if left != 1 else ''} were left out; the Lab gives you at most three at once.)\n" if left else "")
            + f"\nWrite your report as your brief says, and record each smallest run that would settle an untested rival with `python3 {LABREL}/tools/propose.py experiment ... --by skeptic`. "
            f"Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who skeptic --note \"...\"" + (f" --page {page}" if page else "")
-           + f"`, and close the same entry with `work.py done` with --link to your report, --ruling, --reason and --say" + (f" and --page {page}" if page else "") + ". Nobody reads your last message.")
+           + f"`, and close the same entry with `work.py done` with --link to your report, --ruling, --reason, the note for the owner (--verdict, --effect, --todo, --level, as in the common rules of the reviewers) and --say" + (f" and --page {page}" if page else "") + ". Nobody reads your last message.")
     return rules.put("skeptic", because, page, req, file=None if page else file)
 
 
@@ -5066,43 +6275,131 @@ def proof_page(cid):
     return shell("Proof check", "/proof/" + cid, "".join(o))
 
 
+def png_size(path):
+    """(width, height) of a PNG file from its header, or None."""
+    import struct
+    try:
+        with open(path or "", "rb") as fh:
+            hd = fh.read(24)
+    except OSError:
+        return None
+    return struct.unpack(">II", hd[16:24]) if hd[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def look_region(region, size):
+    """A finding's region as integers (x, y, w, h) in the picture's pixels, clamped to the picture; None when there is
+    none or it cannot be read. The region is stored as a list [x, y, w, h], in older checks also as the string
+    "[x, y, w, h]" or an object {x, y, w, h}."""
+    r = region
+    if isinstance(r, str):
+        r = re.findall(r"-?\d+(?:\.\d+)?", r)
+    elif isinstance(r, dict):
+        r = [r.get(k, r.get(k2)) for k, k2 in (("x", "left"), ("y", "top"), ("w", "width"), ("h", "height"))]
+    try:
+        x, y, w, h = (int(round(float(v))) for v in r)
+    except (TypeError, ValueError):
+        return None
+    if not size:
+        return None
+    W, H = size
+    x0, y0, x1, y1 = max(0, min(x, W)), max(0, min(y, H)), max(0, min(x + w, W)), max(0, min(y + h, H))
+    return (x0, y0, x1 - x0, y1 - y0) if x1 - x0 >= 2 and y1 - y0 >= 2 else None
+
+
+LOOK_MARGIN = 120   # pixels of context around a finding's region in its crop
+
+
 def look_page(cid):
     c = checklib.load(cid)
     if not c or c.get("kind") != "look":
         return None
-    pics = {p["name"]: p for p in c.get("pictures") or []}
+    pics = {p["name"]: p for p in c.get("pictures") or [] if p.get("name")}
+    for f in c.get("findings") or []:   # a finding may name a picture that the list does not hold (an older check)
+        if f.get("picture") and f["picture"] not in pics:
+            pics[f["picture"]] = dict(name=f["picture"], path=os.path.join(checklib.DIR, cid, f["picture"]), what="")
+    sizes = {n: png_size(p.get("path") or os.path.join(checklib.DIR, cid, n)) for n, p in pics.items()}
     title = {"tour": "Look review: the Lab's screens", "pdf": "Look review: the report's PDF"}.get(c.get("look"), "Look review")
-    o = ['<div class="check-page">', check_head(c, title)]
+    src = lambda n: f"/checks/{E(cid)}/{E(n)}"  # noqa: E731
+    reg = castlib.registry()
+    who = reg.get(c.get("who") or "viewer") or {}
+    fs = sorted(c.get("findings") or [], key=lambda f: (0 if f.get("kind") == "right" else 1, f.get("round") or 1, f.get("k") or 0))
+    nr, nj = sum(f.get("kind") == "right" for f in fs), sum(f.get("kind") != "right" for f in fs)
+    looked = ({"tour": "the Lab's screens (fixed tour)"}.get(c.get("look"))
+              or (f'<a href="/{E(c["page"])}">{E(c["page"])}</a>' if c.get("page") else f"<code>{E(c.get('target') or '')}</code>" if c.get("target") else "not recorded"))
+    rul = c.get("ruling")
+    st = c.get("state")
+    stat = lambda k, v, cls="": f'<div class="lk-stat {cls}"><span>{k}</span><b>{v}</b></div>'  # noqa: E731
+    o = ['<div class="check-page look-page">',
+         f'<p class="muted small"><a href="/cast/{E(c.get("who") or "viewer")}">{E(who.get("name", c.get("who") or "the Painter"))}</a> · check {E(cid)}'
+         + (f' · started by the rule \u201c{E(c["because"])}\u201d' if c.get("because") else "") + "</p>",
+         f"<h1>{E(title)}</h1>",
+         '<div class="lk-head">' + stat("Looked at", looked, "wide") + stat("When", E(eu_when(c.get("created"), year=True)) if c.get("created") else "not recorded")
+         + stat("Pictures", str(len(pics))) + stat("One right answer", str(nr), "right" if nr else "") + stat("Your judgment", str(nj), "judgment" if nj else "")
+         + stat("Ruling", E(rul) if rul else "none yet", "rul-" + RULING_CLS.get(rul, "mid") if rul else "")
+         + "</div>",
+         '<p class="lk-sub">' + pill_raw("good" if st == "closed" else "bad" if st == "failed" else "mid", CHECK_STATE.get(st, st or "state not recorded"))
+         + (f' <span>{E(c.get("reason") or "")}</span>' if c.get("reason") else "") + (f' <span class="small bad">{E(c.get("note") or "")}</span>' if c.get("note") else "") + "</p>"]
     for rnd, notes in sorted((c.get("picture_notes") or {}).items()):
         if notes:
             o.append(f'<p class="warn small">Pictures of round {E(rnd)} that could not be taken: {E("; ".join(notes))}</p>')
-    fs = c.get("findings") or []
-    words = {"right": "one right answer", "judgment": "needs your judgment"}
-    o.append("<h2>Findings</h2>" + ("" if fs else '<p class="muted">None.</p>'))
-    for f in fs:
-        p = pics.get(f["picture"]) or {}
-        size = None
-        try:
-            import struct
-            with open(p.get("path") or "", "rb") as fh:
-                hd = fh.read(24)
-            size = struct.unpack(">II", hd[16:24]) if hd[:8] == b"\x89PNG\r\n\x1a\n" else None
-        except OSError:
-            pass
-        x, y, w, h = f["region"]
-        box = f'<span class="look-box" style="left:{100 * x / size[0]:.2f}%;top:{100 * y / size[1]:.2f}%;width:{100 * w / size[0]:.2f}%;height:{100 * h / size[1]:.2f}%"></span>' if size else ""
-        st = f.get("status") or ("sent to a Hand" if f.get("sent") else "")
+    words = {"right": "one right answer", "judgment": "your judgment"}
+    data_f = []
+    o.append(f'<h2 id="findings">Findings</h2>' + ("" if fs else '<p class="muted">None.</p>'))
+    if fs:
+        o.append('<p class="muted small">Each finding shows the part of the picture it is about, outlined. Click it to see the whole picture.</p><div class="lk-list">')
+    for i, f in enumerate(fs):
+        n = f.get("picture") or ""
+        p, size = pics.get(n) or {}, sizes.get(n)
+        kind = "right" if f.get("kind") == "right" else "judgment"
+        r = look_region(f.get("region"), size)
+        data_f.append(dict(k=f.get("k"), kind=kind, picture=n, region=list(r) if r else None, what=f.get("what") or "", rule=f.get("rule") or ""))
+        if not size:
+            crop = f'<span class="lk-none">The picture {E(n)} is not kept.</span>'
+        elif r:
+            x, y, w, h = r
+            W, H = size
+            x0, y0 = max(0, x - LOOK_MARGIN), max(0, y - LOOK_MARGIN)
+            cw, ch = min(W, x + w + LOOK_MARGIN) - x0, min(H, y + h + LOOK_MARGIN) - y0
+            pc = lambda a, b: f"{100 * a / b:.3f}%"  # noqa: E731
+            crop = (f'<span class="lk-cv" style="aspect-ratio:{cw}/{ch};width:min(100%,{cw}px,calc(20rem*{cw / ch:.4f}))">'
+                    f'<img src="{src(n)}" alt="" loading="lazy" style="width:{pc(W, cw)};left:{pc(-x0, cw)};top:{pc(-y0, ch)}">'
+                    f'<span class="lk-box" style="left:{pc(x - x0, cw)};top:{pc(y - y0, ch)};width:{pc(w, cw)};height:{pc(h, ch)}"></span></span>')
+        else:
+            crop = f'<span class="lk-cv lk-full" style="aspect-ratio:{size[0]}/{size[1]}"><img src="{src(n)}" alt="" loading="lazy"></span><span class="lk-nor small">no region marked</span>'
+        stx = f.get("status") or ("sent to a Hand" if f.get("sent") else "")
         own = f.get("owner")
         btn = (f'<span class="pill {"good" if own == "agreed" else "warn"}">{E(own)}</span>' + (f' <span class="small">{E(f.get("owner_why") or "")}</span>' if f.get("owner_why") else "") if own else
-               f'<span class="look-v"><button type="button" class="chk-act" data-act="agreed" data-k="{f["k"]}">agreed</button><input class="look-why" type="text" placeholder="why it is not a problem (one line)" aria-label="Why it is not a problem"><button type="button" class="chk-act quiet" data-act="notproblem" data-k="{f["k"]}">not a problem</button></span>')
-        o.append(f'<section class="look-f"><a class="look-pic" href="/checks/{E(cid)}/{E(f["picture"])}" target="_blank"><img src="/checks/{E(cid)}/{E(f["picture"])}" alt="{E(p.get("what") or "")}">{box}</a>'
-                 f'<div><p><b>{E(f["what"])}</b></p><p class="small">{pill_raw("warn" if f["kind"] == "right" else "mid", words[f["kind"]])} round {f["round"]}'
-                 + (f" · rule: {E(f['rule'])}" if f.get("rule") else "") + (f" · of finding {f['of']}" if f.get("of") else "") + (f" · {pill_raw('good' if st == 'fixed' else 'bad' if st == 'still fails' else 'mid', st)}" if st else "")
-                 + f'</p><p class="small muted">{E(p.get("what") or f["picture"])}</p>{btn}</div></section>')
-    o.append("<h2>All pictures</h2><p class=\"muted small\">Kept with the check in the Lab's state, not in git.</p><div class=\"look-grid\">"
-             + "".join(f'<a href="/checks/{E(cid)}/{E(n)}" target="_blank"><img src="/checks/{E(cid)}/{E(n)}" alt="" loading="lazy"><span class="small">{E(n)}: {E(p["what"])}</span></a>' for n, p in pics.items()) + "</div>")
+               f'<span class="look-v"><button type="button" class="chk-act" data-act="agreed" data-k="{f.get("k")}">agreed</button><input class="look-why" type="text" placeholder="why it is not a problem (one line)" aria-label="Why it is not a problem"><button type="button" class="chk-act quiet" data-act="notproblem" data-k="{f.get("k")}">not a problem</button></span>')
+        meta = [f"{E(n)}" + (f": {E(p.get('what'))}" if p.get("what") else "")]
+        if (f.get("round") or 1) > 1:
+            meta.append(f"round {f['round']}")
+        if f.get("of"):
+            meta.append(f"of finding {f['of']}")
+        o.append(f'<article class="lk-card {kind}" id="finding-{E(str(f.get("k")))}"><button type="button" class="lk-crop" data-lb-f="{i}" aria-label="Open the whole picture {E(n)} for finding {E(str(f.get("k")))}">{crop}</button>'
+                 f'<div class="lk-txt"><p class="lk-tags"><span class="lk-tag {kind}">{words[kind]}</span>'
+                 + (f" {pill_raw('good' if stx == 'fixed' else 'bad' if stx == 'still fails' else 'mid', stx)}" if stx else "") + f'<span class="lk-k">#{E(str(f.get("k")))}</span></p>'
+                 f'<p class="lk-what">{E(f.get("what") or "")}</p>'
+                 + (f'<p class="lk-rule"><span>Rule</span> {E(f["rule"])}</p>' if f.get("rule") else "")
+                 + f'<p class="small muted">{" · ".join(meta)}</p>{btn}</div></article>')
+    if fs:
+        o.append("</div>")
+    marks = {}
+    for f in data_f:
+        marks.setdefault(f["picture"], []).append(f["kind"])
+    data_p = [dict(name=n, src=f"/checks/{cid}/{n}", what=p.get("what") or "", url=p.get("url"), w=(sizes.get(n) or (0, 0))[0], h=(sizes.get(n) or (0, 0))[1]) for n, p in pics.items()]
+    o.append('<h2 id="pictures">All pictures</h2><p class="muted small">' + f"{len(pics)} picture{'s' if len(pics) != 1 else ''}; a mark shows how many findings a picture has. "
+             "Kept with the check in the Lab's state, not in git.</p><div class=\"lk-grid\">")
+    for i, (n, p) in enumerate(pics.items()):
+        m = marks.get(n) or []
+        badge = (f'<span class="lk-badge {"right" if "right" in m else "judgment"}" title="{len(m)} finding{"s" if len(m) != 1 else ""}">{len(m)}</span>' if m else "")
+        o.append(f'<button type="button" class="lk-th{" has" if m else ""}" data-lb-p="{i}" aria-label="Open {E(n)}">'
+                 + (f'<img src="{src(n)}" alt="" loading="lazy">' if sizes.get(n) else '<span class="lk-none">not kept</span>')
+                 + f'{badge}<span class="small"><b>{E(n[:-4] if n.endswith(".png") else n)}</b> {E(p.get("what") or "")}</span></button>')
+    o.append("</div>")
     o.append('<p class="form-msg small" id="chk-msg"></p></div>')
-    return shell(title, "/look/" + cid, "".join(o), extra=f'<script>window.NB_CHECK = {json.dumps(dict(id=cid, kind="look"))};</script>')
+    look = json.dumps(dict(pics=data_p, finds=data_f)).replace("</", "<\\/")
+    return shell(title, "/look/" + cid, "".join(o), toc=[("findings", "Findings"), ("pictures", "All pictures")] if fs else (),
+                 extra=f'<script>window.NB_CHECK = {json.dumps(dict(id=cid, kind="look"))}; window.NB_LOOK = {look};</script>')
 
 
 def look_verdict(cid, k, v, why):
@@ -5118,7 +6415,7 @@ def look_verdict(cid, k, v, why):
     if v == "not a problem":
         if not why:
             return dict(error="Say in one line why it is not a problem.")
-        day = time.strftime("%Y-%m-%d")
+        day = eu_date(time.localtime())
         guide = os.path.join(PAGES, "guide", "figures.md")
         text = read_text(guide).rstrip("\n")
         line = f"- {day}: {why} (the Painter had flagged: {f['what'][:160].rstrip('.')})"
@@ -5172,6 +6469,36 @@ def checks_html(who):
                    f'<span class="muted small">{E(f_when(c.get("created")))} · {E(c.get("because") or "")}</span></li>' for c in cs)
     return ('<section><h2 id="checks">Checks</h2><p class="muted small">The checks the Lab started by a rule, newest first. Each page shows what was found and what the Lab did with it.</p>'
             + (f'<ul class="list threads">{rows}</ul>' if rows else '<p class="muted">None yet.</p>') + "</section>")
+
+
+def settings_page():
+    """/settings, the link at the bottom of the left panel: the Lab's own pages, which the panel does not list (the
+    cast, the rules and the guide, reviews and cards, open items)."""
+    ex = lambda rel: os.path.exists(os.path.join(PAGES, rel))  # noqa: E731
+
+    def items(pairs):
+        return '<ul class="set-l">' + "".join(f'<li><a href="{E(u)}">{E(t)}</a>' + (f' <span class="muted">{E(n)}</span>' if n else "") + "</li>" for u, t, n in pairs) + "</ul>"
+
+    def md_in(folder):
+        d = os.path.join(PAGES, folder)
+        return sorted(((f"/{folder}/{n}", title_of(os.path.join(d, n)), "") for n in os.listdir(d) if n.endswith(".md") and n != "index.md"), key=lambda x: x[1].lower()) if os.path.isdir(d) else []
+    reg = castlib.registry()
+    cast = [("/cast", "The cast", "every character, its portrait and lessons")] + ([("/guide/cast.md", "Who does what", "the guide's page on the cast")] if ex("guide/cast.md") else [])
+    cast += sorted(((f"/cast/{cid}", c["name"], "") for cid, c in reg.items()), key=lambda x: x[1].lower())
+    guide = ([("/guide/index.md", title_of(os.path.join(PAGES, "guide/index.md")), "the front page of the guide")] if ex("guide/index.md") else []) + md_in("guide")
+    o = ['<h1>Lab settings and manual</h1><p class="lead muted">The pages of the Lab itself: who works here, the rules they follow, what the reviewers wrote. The panel on the left keeps to the research.</p>']
+    o.append('<div class="set-grid"><section><h2 id="cast">The cast</h2>' + items(cast) + "</section>")
+    o.append('<section><h2 id="guide">Rules and guide</h2>' + items(guide) + "".join(f"<h3>{head}</h3>" + items(md_in(sub)) for sub, head in (("guide/briefs", "Briefs"), ("guide/lessons", "Lessons")) if md_in(sub)) + "</section>")
+    rv = ([("/reviews/index.md", "Reviews", "the front page")] if ex("reviews/index.md") else []) + [(u, t, "") for u, t in section_pages("reviews")]
+    cd = ([("/cards/index.md", "Cards", "the front page")] if ex("cards/index.md") else []) + [(u, t, "") for u, t in section_pages("cards")]
+    nflags = len(cards.open_flags())
+    o.append('<section><h2 id="reviews">Reviews and cards</h2>' + items(rv) + "<h3>Cards</h3>" + items(cd) + (f'<p class="muted small">{nflags} open flag{"s" if nflags != 1 else ""} on the cards.</p>' if nflags else "") + "</section>")
+    oi = ([("/open-items.md", "Open items", "what is still to be done")] if ex("open-items.md") else []) + [("/open-items/old", "Old items", "the owner's three choices"), ("/proposals", "Proposals", "runs proposed by the Duelist and others")]
+    o.append('<section><h2 id="open">Open items</h2>' + items(oi) + "</section>")
+    other = [("/experiments/index.md", "All experiments", ""), ("/findings/index.md", "Findings, front page", ""), ("/log/index.md", "The diary, front page", ""),
+             ("/line/", "All questions", ""), ("/notation/log", "Notation changes", "the log of the notation page"), ("/commit", "Commit", "proposed commits"), ("/machines", "Machines", "")]
+    o.append('<section><h2 id="other">Other pages of the Lab</h2>' + items([x for x in other if not x[0].endswith(".md") or ex(x[0].lstrip("/"))]) + "</section></div>")
+    return shell("Lab settings and manual", "/settings", '<div class="set-page">' + "".join(o) + "</div>")
 
 
 def proposals_page():
@@ -5320,6 +6647,22 @@ class H(BaseHTTPRequestHandler):
         v = re.fullmatch(r"/api/advisor/([a-z]+)/([a-z]+)", path)
         lp = re.fullmatch(r"/api/line/([a-z0-9-]+)/([a-z-]+)", path)
         ckp = re.fullmatch(r"/api/check/(text|look)/([a-z0-9]+)/([a-z]+)", path)
+        ncp = re.fullmatch(r"/api/notation/([a-z0-9-]{6,40})/([a-z]+)", path)
+        flp = re.fullmatch(r"/api/flag/([a-z0-9][a-z0-9_-]*-\d+)/(fix|putoff)", path)
+        if flp:   # the owner's two buttons on the page of a flag
+            try:
+                q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                r = flag_post(self, flp.group(1), flp.group(2), q if isinstance(q, dict) else {})
+            except Exception as e:  # noqa: BLE001
+                r = dict(error=repr(e)[:300])
+            return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
+        if ncp:   # the owner's buttons on the page of a notation change set: agree, decline, undo, write back to her
+            try:
+                q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                r = notation_web.post(self, ncp.group(1), ncp.group(2), q if isinstance(q, dict) else {})
+            except Exception as e:  # noqa: BLE001
+                r = dict(error=repr(e)[:300])
+            return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
         if ckp:   # the owner's buttons on the page of a check: undo a fix, apply the prepared change, agreed or not a problem
             try:
                 q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -5442,6 +6785,14 @@ class H(BaseHTTPRequestHandler):
                 if v.group(1) not in castlib.advisors():
                     return self.send(json.dumps(dict(error="There is no such advisor.")), "application/json", code=404)
                 return self.send(json.dumps(adv_thread_view(v.group(1), v.group(2)) if v.group(2) else adv_view(v.group(1))), "application/json")
+            if path.startswith("/notation"):   # a change set of the notation page (/notation/change/<id>) and their log (/notation/log)
+                got = notation_web.get(path, qs)
+                if got:
+                    return self.send(got[0], code=got[1])
+            fp = re.fullmatch(r"/flag/([a-z0-9][a-z0-9_-]*-\d+)/?", path)
+            if fp:   # the page of one flag of a card: what it is, what it cost, the owner's decision
+                page = flag_page(fp.group(1))
+                return self.send(page) if page else self.send(shell("Not found", "", "<h1>Not found</h1><p>No such flag.</p>"), code=404)
             if path == "/machines":
                 return self.send(machines())
             ck = re.fullmatch(r"/(text|proof|look)/([a-z0-9]+)/?", path)
@@ -5454,12 +6805,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(open(full, "rb").read(), "image/png") if os.path.isfile(full) else self.send("not found", code=404)
             if path.rstrip("/") == "/proposals":
                 return self.send(proposals_page())
+            if path.rstrip("/") == "/settings":
+                return self.send(settings_page())
             if path.rstrip("/") == "/line":
                 return self.send(line_list_page())
             lm = re.fullmatch(r"/line/([a-z0-9-]+)/?", path)
             if lm:
                 page = line_page(lm.group(1))
-                return self.send(page) if page else self.send(shell("Not found", "/line/", '<h1>Not found</h1><p>No such line. <a href="/line/">The lines of inquiry</a>.</p>'), code=404)
+                return self.send(page) if page else self.send(shell("Not found", "/line/", '<h1>Not found</h1><p>No such question. <a href="/line/">The questions</a>.</p>'), code=404)
             cm = re.fullmatch(r"/chat/([a-z]+)(?:/([a-z0-9]+))?/?", path)
             if cm:
                 cid, tid = cm.group(1), cm.group(2)
@@ -5520,11 +6873,22 @@ class H(BaseHTTPRequestHandler):
                 own = os.path.join(ASSETS, rel[7:])
                 if os.path.isfile(own) and inside(own, ASSETS) and (rel in APP_ONLY or not os.path.isfile(full)):
                     full = own
+            sm = re.fullmatch(r"(experiments/[^/]+)/short(?:\.md)?", rel.replace(os.sep, "/"))
+            if sm and short_of(sm.group(1) + "/index.md"):   # the short page is shown at the experiment's own address
+                self.send_response(302); self.send_header("Location", "/" + sm.group(1) + "/" + (("?" + u.query) if u.query else ""))
+                self.send_header("Content-Length", "0"); self.end_headers(); return
             if os.path.isdir(full):
                 rel = os.path.join(rel, "index.md"); full = os.path.join(PAGES, rel)
+            srel = short_of(rel) if rel.endswith(".md") and os.path.exists(full) else None
+            got = exp_combined(rel, srel) if srel else None
+            if got:
+                return self.send(shell(got[0], "/" + rel, f'<article class="prose xs">{got[1]}</article>', got[2]))
             if rel.endswith(".md") and os.path.exists(full):
                 body, toc, title = render_md(rel)
-                return self.send(shell(title, "/" + rel, f'<article class="prose">{page_extras(rel, body)}</article>', toc))
+                body, toc = library_extras(rel, body, toc)
+                out = {}
+                body = page_extras(rel, body, out)
+                return self.send(shell(title, "/" + rel, f'<article class="prose">{body}</article>', list(toc) + out.get("toc", [])))
             if os.path.isfile(full):
                 return self.send(open(full, "rb").read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
             return self.send(shell("Not found", "", "<h1>Not found</h1><p>No such page.</p>"), code=404)
@@ -5597,9 +6961,9 @@ def check():
         for n, e in exp_index().items():
             for k in ("line_row", "also_row"):
                 if e[k] and not e[k.split("_")[0]]:
-                    print(f"NOTE experiments/{n}: the {'Line' if k == 'line_row' else 'Also'} row names no line of lines.json: {e[k]}")
+                    print(f"NOTE experiments/{n}: the {'Line' if k == 'line_row' else 'Also'} row names no question of lines.json: {e[k]}")
     except Exception as e:  # noqa: BLE001
-        print(f"FAIL the pages of the lines of inquiry: {e!r}"); bad += 1
+        print(f"FAIL the pages of the questions: {e!r}"); bad += 1
     try:   # the Chatelaine's pages render too; an item not in the fixed form is noticed, not counted
         open_items_page(); briefing_page()
         for p in chat.problems() if "```item" in read_text(chat.PAGE) else []:
@@ -5612,12 +6976,27 @@ def check():
             print("NOTE " + line)
     except Exception as e:  # noqa: BLE001
         print(f"NOTE the Library could not be checked: {e!r}")
+    warned = 0
+    for rel in sorted(all_pages()):   # a short page: its view with the full record must render (counted); its shape is noticed (not counted)
+        if not rel.replace(os.sep, "/").endswith("/" + SHORT_FILE) or not experiment.name_of(os.path.dirname(rel).replace(os.sep, "/") + "/index.md"):
+            continue
+        full_rel = os.path.join(os.path.dirname(rel), "index.md")
+        if not os.path.isfile(os.path.join(PAGES, full_rel)):
+            print(f"WARN {rel}: a short page without a full record (index.md) beside it is shown as a page of its own"); warned += 1
+            continue
+        try:
+            if exp_combined(full_rel, rel) is None:
+                print(f"WARN {rel}: the full record beside it has no experiment header, so the short page is not shown at the experiment's address"); warned += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"FAIL {rel} shown with its full record: {e!r}"); bad += 1
+        for w in short_warnings(rel):
+            print(f"WARN {rel}: {w}"); warned += 1
     for name, rec in sorted(experiment.load().items()):   # noticed, not counted: a run that ended without the two reports
         if isinstance(rec, dict) and rec.get("launch") and rec.get("ended"):
             for f, who in (("time.md", "the Clockwright's report on time"), ("resources.md", "the Vaultwarden's report on resources")):
                 if not os.path.exists(os.path.join(PAGES, "experiments", name, f)):
                     print(f"NOTE experiments/{name}: the run ended and {who} ({f}) is not in its folder")
-    print(f"{sum(1 for _ in all_pages())} pages checked, {bad} problem{'s' if bad != 1 else ''}")
+    print(f"{sum(1 for _ in all_pages())} pages checked, {bad} problem{'s' if bad != 1 else ''}" + (f", {warned} warning{'s' if warned != 1 else ''} on short pages (not counted)" if warned else ""))
     return bad
 
 

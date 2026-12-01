@@ -8,7 +8,9 @@ reads it at every run.
 ## First, look
 
 1. Run `python3 {{LAB}}/tools/experiment.py status <folder>`. If the page is already scored, or its Scored section
-   already holds the scoring of this run, report that with `work.py done` and stop.
+   already holds the scoring of this run, report that with `work.py done` and stop. If `status` shows that further
+   attempts are still declared possible, or that a run started by the Lab is still running, do not score: say so
+   with `work.py done` and stop. `score` refuses in both cases.
 2. If the run ended with an error (the request says so, or the status shows a start command that ended with a code
    other than 0, or the log of the job ends with an error), do not score. Read the end of the output of the start
    command (`{{LAB}}/state/experiments/<folder>/run.log`) and the job's own log named in the page's Record section, and
@@ -28,12 +30,18 @@ reads it at every run.
    run did not produce that number). A run launched by the override, without the owner's approval, is scored against
    the bars it was launched on, which `approved` then prints; say under Scored that no approval was given.
 6. Say for each expectation written before the run whether it was right. For each bar whose outcome differs from
-   the expectation (expected to hold and failed, or the reverse), note it for step 9 as
+   the expectation (expected to hold and failed, or the reverse), note it for step 10 as
    `"<the bar, in its own words>: expected holds, failed"`.
 7. Write the Reading with the Writer
    (`python3 {{LAB}}/tools/write.py "<what to write>" --from <the page> <the result files> --out {{LAB}}/state/drafts/<folder>-reading.md`),
    check every number in it against the files, and place it.
-8. Anything found outside the bars is labeled "outside the bars".
+8. Have the Writer write the short page `short.md` beside `index.md` as the result, replacing the proposal written at
+   planning if there is one (`write.py`, `--from` the full record and the result files, `--out
+   {{LAB}}/state/drafts/<folder>-short.md`), following "The page" and "The bars on the short page" in [the experiments
+   guide](../experiments.md) and "Telling it to the owner" in the Writer's guide. Check every number in it against the
+   full record, place it, and run `{{LAB}}/lab check`. With several attempts, it tells the last; one sentence says the
+   earlier ones failed and are in the full record. A run that ended with an error gets no short page.
+9. Anything found outside the bars is labeled "outside the bars".
 
 ## Never
 
@@ -42,8 +50,8 @@ reads it at every run.
 
 ## At the end
 
-9. Run `python3 {{LAB}}/tools/experiment.py score <folder>`, with one `--surprise "<bar>: expected holds, failed"` for each bar of step 6 that
+10. Run `python3 {{LAB}}/tools/experiment.py score <folder>`, with one `--surprise "<bar>: expected holds, failed"` for each bar of step 6 that
    came out against its expectation; the Lab then starts the Judge and the Tracker, the Scribe on the Reading, and,
    for a surprise, the Duelist on the conclusion the Reading draws.
-10. End with `work.py done`, the note saying how many bars hold, fail and are not decidable (for example
+11. End with `work.py done`, the note saying how many bars hold, fail and are not decidable (for example
     "4 bars: 3 hold, 1 fails").

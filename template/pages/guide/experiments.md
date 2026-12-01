@@ -13,6 +13,10 @@ Every experiment follows the same protocol, and every experiment page has the sa
    not hold the conversation while a job runs.
 5. **Score against exactly those bars.** "Holds" or "fails" with the number. A bar is never reworded afterwards.
 6. **Anything found outside the bars is labelled as such** and becomes a hypothesis for the next experiment.
+7. **A repair (code fixed until it passes its bars) may need several attempts under the bars first approved.**
+   Declare it with `--attempts` on `ready` (or `experiment.py attempts <folder>` while it runs); an attempt's end
+   then starts no scoring. Start the next with `relaunch` (`ready` if the page changed); after the last,
+   `experiment.py complete <folder>` starts the scoring. Every attempt stays in the record, never overwritten.
 
 ## Starting an experiment
 
@@ -44,6 +48,14 @@ The command returns at once, and nobody waits. From there the Lab does the rest 
    launching it again saves at least 10 minutes; otherwise they flag what they found for the next run. A return is
    a message and stops nothing: for a run under an hour the Archmage decides, for a longer one the owner. A run
    that is launched again keeps its bars: `python3 {{LAB}}/tools/experiment.py relaunch <folder> -- <command>`.
+   A flag left for the next run is followed through. A later run of these scripts counts against it when its time or
+   resources review names the flag by its id; each such run is taken to have lost the flag's saving per run. (A run
+   whose review names a flag that was put off for that page makes the count uncertain, and then nothing is raised.)
+   The flag is raised to the owner, under "Needs you", when the minutes lost by these runs reach the estimated cost of
+   the fix (`flag add --fix <minutes>`), or, when no cost was estimated, at the second such run; after the owner puts
+   it off, only runs launched after that decision count. On the flag's page the owner chooses "Fix before the next
+   run" (the next launch of these scripts then waits until the flag is marked fixed, unless it is launched with
+   `--force` and a reason, and an open item asks an agent to fix it) or "Put off", with a reason.
 6. **After the run**, `experiment.py end <folder>` records its end (the Lab records it itself when `ready` was given
    `--until-exit`, for a command that runs as long as the experiment). The end starts a Hand by the rule "a run has
    ended", which scores the page by [its brief](briefs/scoring.md) and records `experiment.py score <folder>`; a run
@@ -73,7 +85,7 @@ time a job needs, not more. Rules that are particular to your machines belong in
 
 Each experiment has a folder `experiments/<date>-<short-name>/` with:
 
-- `index.md`: the page, with these sections in this order: **Question**, **What was known**, **What was compared**,
+- `index.md`: the full record, with these sections in this order: **Question**, **What was known**, **What was compared**,
   **Setup**, **Bars**, **Results**, **Scored**, **Reading**, **Limits**, **Record** (where the code, the logs and the
   full numbers are).
 - The **Setup** section is a short list in a fixed form, one `key: value` per line, with at least these keys:
@@ -81,15 +93,79 @@ Each experiment has a folder `experiments/<date>-<short-name>/` with:
   allowed.
 - A page that repeats an earlier experiment has the line `Repeats: <folder name of the earlier page>` under its
   title. A page is a record and is not rewritten, so a repeat is always a new page.
-- Every page names its line of inquiry, the question it belongs to, in a row under its title (and under `Repeats:`):
-  `Line: [<title of the line>](/line/<id>)`, as `python3 {{LAB}}/tools/line.py list` prints the open lines; rarely a
-  second line in a row `Also: ...`. When no open line fits, the Archmage proposes a new one and the owner confirms it;
-  the Lab then writes the row. The lines and their pages are in the left panel and on `/line/<id>`.
+- Every page names its question (one thing the project is trying to find out, with its experiments grouped under
+  it) in a row under its title (and under `Repeats:`): `Line: [<title of the question>](/line/<id>)`, as
+  `python3 {{LAB}}/tools/line.py list` prints the open questions; rarely a second question in a row `Also: ...`. The
+  row keeps the name `Line:`, since it is not the page's own section "Question". When no open question fits, the
+  Archmage suggests a new one and the owner confirms it; the Lab then writes the row. The questions and their pages are
+  in the left panel and on `/line/<id>`.
 - `fig.py`: makes the figures. `data/`: the numbers they use. `fig/`: the figures.
+- **The short page**, `short.md` beside the full record `index.md`, is the owner's page (a trial shape of 30.11.2026
+  that the owner is still judging). It is written twice by the Writer: first as a proposal at planning, then rewritten
+  as the result after scoring; every number in it is checked against the full record. `index.md` holds the exact bars
+  and setup and is what is fingerprinted and approved. The proposal has a shape of its own, on trial and not yet fixed
+  here. The result has these limits: about 700 words, at most 900; at most 10 numbers in the text; no formula; figures
+  first, and they carry the numbers the text leaves out. Its fixed order: the question; the answer; the bars (shaped
+  as below); what it means and what it does not show; what next; a link to the full record (`index.md`); the words
+  used. The text follows "Telling it to the owner" in [the Writer's guide](writer.md). Whenever `short.md` exists, the
+  experiment's address shows the header and "Steps and reviews", then the short page, then the full record in one
+  closed fold that its link to `index.md` opens; while the page waits for approval, that fold sits inside the approval
+  box, above its button. Without `short.md`, the full record as before. The bars, the setup, the approval, the scoring
+  and the audit always use `index.md`. `{{LAB}}/lab check` only warns about a short page: a missing section, more than
+  900 words (600 for a proposal), or no count line at the end of the result's bars.
+- Write each definition once, in a list at the end of the page under a heading that starts with "Words used": one
+  item per term, the term in bold, a colon, then the definition. The app marks the first use of each term in every
+  section with a dotted underline and shows its definition in a small pop-up when a reader hovers over it, moves to
+  it with the keyboard, or taps it on a phone. The list is folded at the end of the page and opens when the page is
+  printed. Authors add no other markup.
+
+### The bars on the short page
+
+The section asks the questions the bars were built to answer and answers each one. The bars themselves stay word
+for word in `index.md` and are scored exactly as written; the short page only regroups them. Approval and scoring do
+not change.
+
+- **Each question in bold, in everyday words**, with no bar labels (no "G1"). Its answer starts with one word:
+  Yes, No, Partly or Not settled. At most two short, plain sentences follow, with at most one number, and only if
+  the answer rests on it. The words "held" and "missed" are not used in the answers.
+- **A bar and its opposite are one question.** A "yes" bar and the "no" bar written against it get one answer.
+- **Checks of the run itself come first, as one question**: "Can we trust this run?" This covers every bar that only
+  checks the run (files match, a reference case is reproduced, the processes finished). If one of them missed, one
+  sentence says so, and says what it affects and what it does not.
+- **Three to five questions** is typical.
+- **One figure, where the bars share a scale**: a single axis with the "yes" zone and the "no" line marked as
+  approved, and one dot per thing tested, so the reader sees where each result fell. The caption, at most 25 words,
+  says what to look at.
+- **The count closes the section, in italics, and is never left out**: "*Eight tests were written down before the
+  run: four held, four missed. The exact list is in [the full record](index.md).*"
+- **Limits:** about 120 words, at most 160, not counting the caption. The page totals above still apply.
+
+Why: "held" and "missed" describe the test, not the news. For a bar that says "no effect", a miss is good news, so
+the reader had to flip the meaning line by line. A question split into a "yes" bar and a "no" bar (right for scoring,
+since it leaves room for "partly") read as the same thing twice. Checks of the run had the same weight as the
+findings. A bar written as a condition needs several terms before it means anything, and a list of them then needed
+a paragraph to say what it meant.
+
+An example, on an invented subject. It shows the shape only; do not reuse its wording.
+
+> **Can we trust this run?** Yes. All joints came from one batch, and the old glue broke at the same load as last
+> winter.
+>
+> **Does the new glue hold in the cold?** Partly. It held every joint down to −10 °C; colder than that, some joints
+> came apart.
+>
+> **Is it weaker in warm weather?** No. At room temperature it held as well as the old glue.
+>
+> **Does a thicker layer help?** Not settled. The two thicknesses differed by less than single joints differ from
+> each other.
+>
+> *Seven tests were written down before the run: four held, three missed. The exact list is in the full record.*
 
 The page is not rewritten after scoring. If later work changes what the result means, that goes on a
 [findings](../findings/index.md) page, with a link back.
 
 ## Names
 
-Dates are written year, month, day: `2025-03-14`. An experiment folder starts with its date, so the newest sorts first.
+In the text of a page, dates are written 28.11.2026, or 28.11. where the year is clear (see
+[the writing guide](writing.md)). Folder and file names write them `2026-11-28`, so that the newest sorts first.
+An experiment folder starts with its date in that form.

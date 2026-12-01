@@ -23,6 +23,12 @@ from its page). A review ends with a ruling and one sentence of reason:
 
     python <Lab folder>/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "Three bars, each with a number."
 
+A review also leaves a note for the owner, three short lines and a level (tools/ownernote.py has the limits; a note
+that breaks them is refused with what to shorten):
+
+    ... --verdict "Let it finish." --effect "<one sentence: what was found, and whether the result is affected>" \
+        --todo "<at most 15 words, or Nothing.>" --level <fine|next|result>
+
 The rulings are fine, flag and return; before a launch the Judge rules "may launch" or "not yet". With a ruling
 on an experiment page, marks of the page's Bars and Setup sections are stored too: experiment.py compares them at
 the launch. A reviewer that returns a running experiment adds `--saves <minutes>`, the time that stopping, fixing and
@@ -44,6 +50,7 @@ import time
 
 import cast
 import experiment
+import ownernote
 from project import STATE
 
 PATH = os.path.join(STATE, "work.json")
@@ -91,10 +98,23 @@ if __name__ == "__main__":
     ap.add_argument("--page", default=None, help="the page it concerns: the folder name of an experiment, or a path under pages/")
     ap.add_argument("--ruling", default=None, choices=list(experiment.RULINGS), help="how a review ends; \"may launch\" and \"not yet\" are the Judge's, before a launch")
     ap.add_argument("--reason", default=None, help="one sentence of reason for the ruling")
+    ap.add_argument("--verdict", default=None, help="the note for the owner, line 1: at most 6 plain words")
+    ap.add_argument("--effect", default=None, help="line 2: one sentence, at most 25 words and 2 numbers: what was found and whether the result is affected")
+    ap.add_argument("--todo", default=None, help="line 3: at most 15 words, or exactly \"Nothing.\"")
+    ap.add_argument("--level", default=None, choices=list(ownernote.LEVELS), help="fine: nothing found, or settled with nothing left to do; next: the result stands, do something differently later; result: bears on a result or conclusion and is still open (change it later with ownernote.py level)")
+    ap.add_argument("--flag", action="append", default=None, metavar="ID", help="with the note: the id of a flag on the family's card that the note is about (may be given twice)")
     ap.add_argument("--saves", type=float, default=None, metavar="MINUTES", help="with the ruling return on a running experiment: the minutes that stopping, fixing and relaunching saves")
     a = ap.parse_args()
     if a.ruling in experiment.BEFORE and a.who != "referee":
         ap.error(f"only the Judge (--who referee) rules \"{a.ruling}\"")
+    note = None
+    if any(x is not None for x in (a.verdict, a.effect, a.todo, a.level)):
+        note = ownernote.make(a.verdict, a.effect, a.todo, a.level, a.flag)
+        bad = ownernote.problems(note)
+        if bad:
+            ap.error("the note for the owner is not kept:\n  " + "\n  ".join(bad))
+    elif a.ruling is not None and a.verb == "done":
+        print("(note: a ruling without --verdict, --effect, --todo and --level; the page shows the reason in their place. See tools/ownernote.py.)")
     if a.page is not None:
         page = experiment.page_of(a.page)
         if page is None or experiment.page_text(page) is None:
@@ -130,6 +150,8 @@ if __name__ == "__main__":
             cur[k] = v
     if a.saves is not None:
         cur["saving_min"] = a.saves
+    if note is not None:
+        cur["owner_note"] = note
     if a.ruling is not None and experiment.name_of(cur.get("page")):   # the Bars the ruling was given on
         cur.update(experiment.marks_of(cur["page"]))
     cur.setdefault("run", cast.new_run())
@@ -139,7 +161,7 @@ if __name__ == "__main__":
             new = dict(run=cur["run"], who=cur["who"], name=cur["name"], asked=cur.get("asked"), started=cur["started"], ended=cur["ended"], status=cur["status"],
                        result=cur.get("result") or cur.get("say") or (cur.get("note") if cur["ended"] else None), link=cur.get("link"), model=cur.get("model"),
                        tokens_in=cur.get("tokens_in"), tokens_out=cur.get("tokens_out"), tokens_total=cur.get("tokens_total"), cost_usd=cur.get("cost_usd"), blocked=cur.get("blocked"),
-                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min", "usage_scope", "session")})
+                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min", "usage_scope", "session", "owner_note")})
             cast.log_change(cur["who"], cur["run"], lambda old: cast.record(**dict({k: v for k, v in (old or {}).items() if v is not None}, **{k: v for k, v in new.items() if v is not None or k in ("ended",)})), add=True)
         except Exception as e:  # noqa: BLE001  the list of work must not fail because the log could not be written
             print(f"(log not written: {e!r})")

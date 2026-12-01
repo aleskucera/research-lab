@@ -49,15 +49,17 @@ put to the owner on the page `/open-items/old`.
 
 - `id`: `oi-` and a number. A new item takes the next free number, and a number is never used twice.
 - `raised`: the date it was raised. Write `about 2026-11-07` when only roughly known, and `unknown` when not known.
+  The fields `raised` and `kept until` keep this form, which the Lab reads; dates elsewhere, outside the item
+  blocks, are written 28.11.2026.
 - `who`: `owner` when it needs the owner's decision, `agent` when an agent can simply do it.
-- `line`: the id of the line of inquiry it belongs to (`python3 {{LAB}}/tools/line.py list`), or empty.
+- `line`: the id of the question it belongs to (`python3 {{LAB}}/tools/line.py list`), or empty.
 - `state`: `open`, or `done` when the records show it is done (say where, in `next`). Never write `dropped` or
   `kept until <date>`: those are the owner's choices, and the Lab writes them.
 - A value may go on over more lines that start with two spaces.
 
 Keep every item that is still open, add what is new, mark done what the records show done, and leave the owner's
 choices as they are. Before you finish, run `python3 {{LAB}}/tools/chatelaine.py check` and fix what it names. The
-Lab shows the page grouped by line of inquiry and by who must act.
+Lab shows the page grouped by question and by who must act.
 
 ## The other thing you may change
 

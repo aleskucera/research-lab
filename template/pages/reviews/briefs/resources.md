@@ -51,7 +51,7 @@ under "Without an experiment".
 
 A flag that should hold the next launch of a similar script until it is dealt with is recorded in the card:
 
-    python3 {{LAB}}/tools/experiment.py flag add --family <family> --by resources --what "<what is wrong with the request>" --seen "<the experiment>" --recognize "<how to recognize it elsewhere>" --saving <minutes saved per run>
+    python3 {{LAB}}/tools/experiment.py flag add --family <family> --by resources --what "<what is wrong with the request>" --seen "<the experiment>" --recognize "<how to recognize it elsewhere>" --saving <minutes saved per run> [--fix <minutes the fix would take, if you can estimate it>] [--plain "<what it is, in one plain sentence for the owner>"]
 
 ## The report
 
@@ -77,7 +77,7 @@ card `{{LAB}}/pages/cards/<family>.md`; the table of needs under its text is add
 
 Close with the page and the report:
 
-    python3 {{LAB}}/tools/work.py done "Resource review" --who resources --page experiments/<folder> --link /experiments/<folder>/resources.md --ruling <fine|flag|return> --reason "<one or two sentences>" [--saves <minutes>] --say "<message>"
+    python3 {{LAB}}/tools/work.py done "Resource review" --who resources --page experiments/<folder> --link /experiments/<folder>/resources.md --ruling <fine|flag|return> --reason "<one or two sentences>" [--saves <minutes>] --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> [--flag <id of the flag on the card that the note is about>] --say "<message>"
 
 ## Without an experiment
 

@@ -18,8 +18,9 @@ known, or the check itself fails, the call is refused.
                              <Lab>/pages/library/, the Lab's tools (work.py, ask.py, discuss.py, library.py) and the
                              read-only git, ls and pwd. Calls of his helpers: reading, searching files and the web.
     arithmancer              her own calls: reading and searching files (also with grep, rg, find, cat, head, tail, wc), the Lab's tools (work.py, ask.py,
-                             discuss.py, edit.py, which records what she finds in a check and changes no text), the read-only git, ls and pwd.
-                             No edits, no web, no helpers.
+                             discuss.py, edit.py, which records what she finds in a check and changes no text, and notation.py, which
+                             stores a change set of the notation page for the owner), the read-only git, ls and pwd; writing Markdown
+                             drafts inside <Lab>/state/drafts/notation/ only. No other edits, no web, no helpers.
     duelist                  her own calls: reading and searching files (also with grep, rg, find, cat, head, tail, wc), the Lab's tools (work.py, ask.py,
                              discuss.py, propose.py), the read-only git, ls and pwd. No edits, no web, no helpers.
     librarian-check, arithmancer-check, duelist-check
@@ -125,7 +126,7 @@ def bash(cmd, cwd, root, labrel):
         tools = os.path.join(root, labrel, "tools")
         tool = os.path.realpath(os.path.join(cwd, w[1]))
         if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py")), os.path.realpath(os.path.join(tools, "line.py"))):
-            return None   # ask.py: a question to an advisor; line.py: proposals about lines of inquiry, which the owner confirms (it writes no page)
+            return None   # ask.py: a question to an advisor; line.py: suggested questions (lines in the code), which the owner confirms (it writes no page)
         if tool == os.path.realpath(os.path.join(tools, "write.py")):
             drafts = os.path.join(root, labrel, "state", "drafts")
             for i, a in enumerate(w[2:], 2):
@@ -177,8 +178,8 @@ SEARCH = {"grep", "rg", "find", "cat", "head", "tail", "wc"}
 SEARCH_BAD = {"find": ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"), "rg": ("--pre", "--pre-glob", "--hostname-bin")}
 # "web-fetch" is the helper through which Claude Code 2.1.3xx opens a web page for a session; its WebFetch call is read like any other.
 ADVISOR = {"librarian": dict(name="the Librarian", does="he reads, searches and keeps the Library", web=True, helpers={"searcher", "web-fetch"}, write=("library",), tools=("work.py", "ask.py", "discuss.py", "library.py")),
-           "arithmancer": dict(name="the Arithmancer", does="she reads, derives and proposes; the notation page is written by the Lab when the owner presses Adopt", web=False, helpers=set(), write=(),
-                               tools=("work.py", "ask.py", "discuss.py", "edit.py")),
+           "arithmancer": dict(name="the Arithmancer", does="she reads, derives and proposes; the notation page is written by the Lab when the owner presses Adopt or Agree", web=False, helpers=set(), write=(),
+                               drafts="state/drafts/notation", tools=("work.py", "ask.py", "discuss.py", "edit.py", "notation.py")),
            "duelist": dict(name="the Duelist", does="she reads, tests a claim and proposes the smallest run that would settle a rival; she changes no file and starts nothing", web=False,
                            helpers=set(), write=(), tools=("work.py", "ask.py", "discuss.py", "propose.py"))}
 SEP = r"(?:\s|[+_.\-/]|%20)+"
@@ -280,9 +281,11 @@ def judge_advisor(d, root, labrel, profile):
         path = str(inp.get("file_path") or inp.get("notebook_path") or "")
         full = os.path.join(str(d.get("cwd") or root), path)
         folders = [os.path.join(root, labrel, "pages", f) for f in p["write"] + (("reviews",) if check else ())]
+        if p.get("drafts"):   # the Arithmancer's drafts of the notation page, which tools/notation.py turns into a change set for the owner
+            folders.append(os.path.join(root, labrel, p["drafts"]))
         if path and full.endswith(".md") and "." not in os.path.basename(full)[:-3] and any(inside(full, f) for f in folders):
             return "allow", "", ""
-        where = " or ".join(f"{labrel}/pages/{f}/" for f in p["write"] + (("reviews",) if check else ()))
+        where = " or ".join([f"{labrel}/pages/{f}/" for f in p["write"] + (("reviews",) if check else ())] + ([f"{labrel}/{p['drafts']}/"] if p.get("drafts") else []))
         return "refuse", (f"only Markdown files inside {where} may be written, with no decimal point in the name" if where else "no file may be changed"), ""
     if name == "Bash":
         why = bash_advisor(str(inp.get("command") or ""), str(d.get("cwd") or root), root, labrel, p, check)

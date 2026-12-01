@@ -1,5 +1,14 @@
 // Bar status (machine dots, background work), the side drawer, the chats, search key. Runs on every page.
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+// Stored prose in a short line (a note, a reason): escaped, with `code`, **bold** and *italics* shown as the chat shows them; ISO dates as 28.11.2026 outside code and paths.
+const euText = s => s.replace(/(^|[^\w/.\\-])(\d{4})-(\d\d)-(\d\d)(?![\w/\\-]|\.\w)/g, (m, a, y, mo, d) => `${a}${+d}.${+mo}.${y}`);
+const mdi = s => String(s == null ? "" : s).split(/(`[^`\n]+`)/).map((p, i) => i % 2 ? `<code>${esc(p.slice(1, -1))}</code>`
+  : esc(euText(p)).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "<b>$1</b>").replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, "$1<i>$2</i>").replace(/\*\*/g, "")).join("");
+// A note the Lab cut at 200 characters before 30.11.2026 ends mid-word: show that it goes on.
+const noteOf = n => n.length >= 200 && !/[.!?…]$/.test(n) ? n.replace(/\s+\S*$/, "") + " …" : n;
+// Dates as a person reads them (tools/dates.py): 28.11.2026, or 28.11. without the year; with a time 28.11.2026, 15:27.
+const euDate = (d, year = true) => `${d.getDate()}.${d.getMonth() + 1}.${year ? d.getFullYear() : ""}`;
+const euWhen = (d, year = true) => euDate(d, year) + ", " + d.toTimeString().slice(0, 5);
 const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
 const bar = (f, cls) => `<span class="meter"><i class="${cls || ""}" style="width:${Math.min(100, Math.max(0, f * 100)).toFixed(0)}%"></i></span>`;
 const WORDS = {free: "free", mine: "my work", other: "others", down: "not reachable", unknown: "not checked yet"};
@@ -17,14 +26,14 @@ function pic(name, px, attrs) {
   return `<img src="${url(a)}"${b !== a ? ` srcset="${url(a)} 1x, ${url(b)} 2x"` : ""}` + rest;
 }
 
-// Keys: "/" the search of the bar, "f" the filter of the left panel, Alt+W the size of the drawer (narrow, half, full),
-// Escape: from full back to the size before, else the drawer closes.
+// Keys: "/" and "f" the search of the left panel, "[" the left panel, "]" the chat, "\\" both (reading), Alt+W the size of the drawer (narrow, half, full), Escape: from full back to the size before, else the drawer closes.
 addEventListener("keydown", e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
-  if (e.key === "/" && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); $("q").focus(); }
-  if (e.key === "f" && !typing && !e.ctrlKey && !e.altKey && !e.metaKey && $("nav-q")) { e.preventDefault(); peekSide(true); $("nav-q").focus(); }
+  if ((e.key === "/" || e.key === "f") && !typing && !e.ctrlKey && !e.altKey && !e.metaKey && $("nav-q")) { e.preventDefault(); openFind(); }
   if (e.altKey && !e.ctrlKey && (e.code === "KeyW" || e.key === "w" || e.key === "W") && OPEN) { e.preventDefault(); stepSize(); }
-  if (e.key === "Escape" && document.activeElement === $("nav-q")) { $("nav-q").value = ""; navFilter(""); $("nav-q").blur(); return; }
+  if (e.key === "Escape" && document.activeElement === $("nav-q")) { $("nav-q").value = ""; navFilter(""); $("nav-q").blur(); closeFind(); return; }
+  if (e.key === "Enter" && document.activeElement === $("nav-q") && $("nav-q").value.trim()) { e.preventDefault(); location.href = "/search?q=" + encodeURIComponent($("nav-q").value.trim()); }
+  if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && !PAGE_CHAT && (e.key === "[" || e.key === "]" || e.key === "\\")) { e.preventDefault(); if (e.key === "[") toggleSide(); else if (e.key === "]") showChat(!OPEN); else reading(); return; }
   if (e.key === "Escape" && OPEN && !PAGE_CHAT) { if (sizeOf(OPEN) === "full") setSize(OPEN, PREV_SIZE[OPEN] && PREV_SIZE[OPEN] !== "full" ? PREV_SIZE[OPEN] : "half"); else openDrawer(null); }
 });
 addEventListener("load", () => { if (window.renderMathInElement) renderMathInElement(document.body, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]}); });
@@ -104,7 +113,7 @@ function item(w) {
   const name = w.link ? `<a href="${esc(w.link)}">${esc(w.name)}</a>` : esc(w.name);
   const face = CAST[w.who] ? `<button type="button" class="face" data-say="${esc(sayKey(w))}" title="${esc(CAST[w.who].name)}${w.say ? ": hear the message again" : ""}">${pic(faceOf(w), 36)}</button>` : "";
   return `<li>${face}<div class="w-h">${sentMark(w)}<span class="tag">${w.kind}</span><span class="mono w-n">${name}</span><span class="pill ${cls}">${esc(w.status)}</span></div>
-    <div class="muted small">${esc(w.where || "")}${w.since ? " · " + esc(w.since) : ""}${w.note ? " · " + esc(w.note) : ""}</div>${sentWords(w) ? `<div class="why">${esc(sentWords(w))}</div>` : ""}
+    <div class="muted small">${esc(w.where || "")}${w.since ? " · " + esc(w.since) : ""}${w.note ? " · " + mdi(noteOf(w.note)) : ""}</div>${sentWords(w) ? `<div class="why">${mdi(sentWords(w))}</div>` : ""}
     ${(w.flags || []).length ? `<div class="flags">${w.flags.map(f => `<span class="pill warn">${esc(f)}</span>`).join(" ")}</div>` : ""}</li>`;
 }
 function workDetail() {
@@ -199,7 +208,7 @@ function traceRow(r, adv) {
     const name = r.who === "worker" ? "A Hand" : c ? c.name : "A helper of the type " + (r.sub || "?"), what = r.desc || r.name || "";
     const st = r.status || "", cls = /running|working/.test(st) ? "mid" : /done|completed/.test(st) ? "good" : /waiting|still/.test(st) ? "warn" : "bad";
     const pills = (r.ruling ? `<span class="pill ${RULING[r.ruling] || "mid"}">${esc(r.ruling)}</span> ` : "") + (st ? `<span class="pill ${cls}">${esc(st === "running" ? "working" : st)}${r.seconds != null ? ", " + secs(r.seconds) : ""}</span>` : "");
-    return li(r.k === "started" ? "started" : "sent", face, `${esc(name)}${what ? ": " + esc(what) : ""} ${pills}${r.doing ? `<span class="why">${esc(r.doing)}</span>` : ""}${r.reason ? `<span class="why">${esc(r.reason)}</span>` : ""}<span class="why">${traceWhy(r)}${r.link ? ` · <a href="${esc(r.link)}">report</a>` : ""}</span>`);
+    return li(r.k === "started" ? "started" : "sent", face, `${esc(name)}${what ? ": " + esc(what) : ""} ${pills}${r.doing ? `<span class="why">${mdi(r.doing)}</span>` : ""}${r.reason ? `<span class="why">${mdi(r.reason)}</span>` : ""}<span class="why">${traceWhy(r)}${r.link ? ` · <a href="${esc(r.link)}">report</a>` : ""}</span>`);
   }
   if (r.k === "ran") return li("ran", ico("›"), mono(r.what || ""));
   return li("did", ico("·"), esc(r.tool || "") + (r.what ? " " + mono(r.what) : ""));
@@ -259,12 +268,12 @@ function advOpen(id, tid) {
   if (OPEN !== "adv:" + id) openDrawer("adv:" + id); else { $("drawer-b").innerHTML = ""; advBuild(id); applySize(); }
 }
 const advFull = () => !!OPEN && sizeOf(OPEN) === "full";
-const dayOf = t => { const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : d.toLocaleDateString("en-US", {day: "numeric", month: "short"}); };
+const dayOf = t => { const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : euDate(d, d.getFullYear() !== n.getFullYear()); };
 function advListHtml(id) {
   const a = advSt(id), L = a.list, c = CAST[id]; if (!L) return '<p class="muted">Loading…</p>';
   const row = t => `<li><button type="button" class="th" data-thread="${esc(t.id)}"><b>${esc(t.title)}</b><span class="muted small">${t.busy ? '<i class="ring on"></i> working · ' : ""}${dayOf(t.updated)} · ${plural(t.n, "message")}</span></button></li>`;
   const live = L.threads.filter(t => !t.archived), old = L.threads.filter(t => t.archived);
-  return `<form id="adv-new" class="adv-new"><input type="text" id="adv-new-in" placeholder="New thread: its topic" autocomplete="off"><button type="submit">New thread</button></form>
+  return `<form id="adv-new" class="adv-new"><input type="text" id="adv-new-in" placeholder="Topic of a new thread" autocomplete="off"><button type="submit">New thread</button></form>
     ${L.discuss.length ? `<h3>${plural(L.discuss.length, "thing")} to discuss</h3><ul class="adv-disc">${L.discuss.map(i => `<li><button type="button" class="th" data-discuss="${esc(i.id)}"><b>${esc(i.title)}</b><span class="muted small">${esc(i.when)}${i.page ? " · " + esc(i.page) : ""}</span></button></li>`).join("")}</ul>` : ""}
     <h3>Threads</h3>${live.length ? `<ul class="adv-threads">${live.map(row).join("")}</ul>` : `<p class="muted small">No thread yet. Name a topic above, or select a passage on a page and choose ${esc(c.name.replace(/^T/, "t"))} under it.</p>`}
     ${old.length ? `<details><summary>${plural(old.length, "archived thread")}</summary><ul class="adv-threads">${old.map(row).join("")}</ul></details>` : ""}
@@ -369,20 +378,58 @@ function stepSize() { if (!OPEN || PAGE_CHAT) return; const cur = sizeOf(OPEN); 
 const chatUrl = k => k === "archmage" || k === "owl" ? "/chat/" + k : k && k.startsWith("adv:") ? "/chat/" + k.slice(4) + (advSt(k.slice(4)).tid ? "/" + advSt(k.slice(4)).tid : "") : null;
 function applySize() {
   const s = OPEN ? sizeOf(OPEN) : null, b = document.body;
-  SIZES.forEach(x => b.classList.toggle("dw-" + x, s === x)); b.classList.toggle("side-strip", !!s && s !== "narrow" && !PAGE_CHAT);
+  SIZES.forEach(x => b.classList.toggle("dw-" + x, s === x)); b.classList.toggle("side-strip", !!s && s !== "narrow" && !PAGE_CHAT && !sideClosed());
   const sb = $("drawer-size"); if (sb) { const nx = s ? SIZES[(SIZES.indexOf(s) + 1) % SIZES.length] : "half"; sb.hidden = !!PAGE_CHAT; sb.innerHTML = `${SIZE_WORDS[nx]}<kbd>Alt W</kbd>`; sb.title = `Size: ${s || "narrow"}. Press for ${nx} (Alt+W steps through narrow, half and full; Escape leaves full).`; }
   const tb = $("drawer-tab"), u = chatUrl(OPEN); if (tb) { tb.hidden = !u || !!PAGE_CHAT; if (u) tb.href = u; }
   if ($("drawer-x")) $("drawer-x").hidden = !!PAGE_CHAT;
 }
 function openDrawer(what) {
   if (PAGE_CHAT && what !== PAGE_CHAT) { if (what) window.open(chatUrl(what) || "/#" + encodeURIComponent(what), "_blank"); return; }   // the chat of this page stays; another opens in its own tab
+  const prev = OPEN; let back = false;
   OPEN = what === OPEN ? null : what;
-  if (!OPEN || !OPEN.startsWith("adv:") || !document.querySelector(`[data-adv-panel="${OPEN.slice(4)}"]`)) $("drawer-b").innerHTML = "";   // each drawer builds its own content
+  if (!OPEN) { if (prev) { KEPT = prev; KEPT_SCROLL = [...$("drawer").querySelectorAll("*")].concat($("drawer")).filter(x => x.scrollTop).map(x => [x, x.scrollTop]); if ($("drawer").contains(document.activeElement)) KEPT_SCROLL.focus = document.activeElement; } }   // hidden, not emptied: shown again as it was
+  else { back = OPEN === KEPT && !!$("drawer-b").firstChild; KEPT = null;
+    if (!back && (!OPEN.startsWith("adv:") || !document.querySelector(`[data-adv-panel="${OPEN.slice(4)}"]`))) $("drawer-b").innerHTML = ""; }   // each drawer builds its own content
   $("drawer").hidden = !OPEN; document.body.classList.toggle("drawer-open", !!OPEN);
   document.querySelectorAll(".bar [data-open]").forEach(b => b.classList.toggle("on", b.dataset.open === OPEN));
-  if (!PAGE_CHAT) try { OPEN ? sessionStorage.setItem("nb-drawer", OPEN) : sessionStorage.removeItem("nb-drawer"); } catch (e) {}
+  if (!PAGE_CHAT) objPut("nb-chat", {open: OPEN, last: OPEN || prev || objGet("nb-chat").last || null});
+  if (!OPEN && KEPT_SCROLL && KEPT_SCROLL.focus && $("chat-handle")) $("chat-handle").focus({preventScroll: true});   // the focus does not stay in a hidden drawer
   applySize(); renderDrawer();
+  if (back) { const k = KEPT_SCROLL || []; k.forEach(([x, t]) => { x.scrollTop = t; }); if (k.focus && document.contains(k.focus)) k.focus.focus({preventScroll: true}); KEPT_SCROLL = null;
+    if (OPEN === "archmage") archLoad(); else if (advOf()) advLoad(advOf()); }
 }
+// ---- reading: the left panel and the chat each hide and show with one toggle (and the keys [ and ]); "\\" hides both and
+// brings back what was open. Remembered in this browser: nb-side (open or closed), nb-chat (the drawer open, the last one).
+let KEPT = null, KEPT_SCROLL = null;   // the drawer last hidden, kept as it was (a half-typed message, the place in the thread)
+const sideClosed = () => document.documentElement.getAttribute("data-side") === "closed";
+const wideScreen = () => !matchMedia("(max-width: 760px)").matches;
+function togAnim() { const d = document.documentElement; d.classList.add("tog-anim"); clearTimeout(togAnim.t); togAnim.t = setTimeout(() => d.classList.remove("tog-anim"), 260); }
+function sideMarks() { const c = sideClosed(); document.querySelectorAll("[data-side-tog]").forEach(b => { b.title = c ? "Show the panel ([)" : "Hide the panel ([)"; b.setAttribute("aria-label", c ? "Show the panel" : "Hide the panel"); b.setAttribute("aria-expanded", c ? "false" : "true"); }); }
+function setSide(open) {
+  const side = $("side"); if (!side || PAGE_CHAT || open === !sideClosed()) return;
+  const inside = side.contains(document.activeElement);
+  togAnim(); side.classList.remove("peek");
+  if (open) document.documentElement.removeAttribute("data-side"); else document.documentElement.setAttribute("data-side", "closed");
+  try { localStorage.setItem("nb-side", open ? "open" : "closed"); } catch (e) {}
+  sideMarks(); applySize();
+  if (!open && inside) { const t = side.querySelector(".strip-i [data-side-tog]"); if (t) t.focus({preventScroll: true}); }
+}
+function toggleSide() { if (wideScreen()) setSide(sideClosed()); }
+const drawerOk = k => !!k && (k.startsWith("adv:") ? isAdvisor(k.slice(4)) : k.startsWith("m:") ? !!mOf(k) : ["work", "owl", "archmage", "news", "needs"].includes(k));
+function showChat(on) {
+  if (PAGE_CHAT || on === !!OPEN) return;
+  togAnim();
+  if (!on) return openDrawer(null);
+  const last = KEPT || objGet("nb-chat").last; openDrawer(drawerOk(last) ? last : "archmage");
+}
+function reading() {
+  const s = wideScreen() && !sideClosed() && !!$("side"), c = !!OPEN;
+  if (s || c) { objPut("nb-read", {side: s, chat: c}); if (s) setSide(false); if (c) showChat(false); }
+  else { const w = objGet("nb-read"), side = w.side !== false, chat = !!w.chat; if (side) setSide(true); if (chat) showChat(true); }
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-side-tog]")) { e.preventDefault(); setSide(sideClosed()); } });
+if ($("chat-handle")) $("chat-handle").addEventListener("click", () => showChat(true));
+sideMarks();
 // ---- the party bar: who needs you, who is working, when the next job ends, news, the Archmage, the owl
 const hms = s => { if (!s) return 0; let d = 0; if (s.includes("-")) { d = +s.split("-")[0]; s = s.split("-")[1]; } const p = s.split(":").map(Number); while (p.length < 3) p.unshift(0); return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2]; };
 const span = s => s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
@@ -395,12 +442,12 @@ function needs() {
     if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", title: `${j.name} on ${m.label}`, what: j.state.replace(/_/g, " "), why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key, local: true, t: S.now}); }
   return out.sort((x, y) => (x.old ? 1 : 0) - (y.old ? 1 : 0) || (x.level === "bad" ? 0 : 1) - (y.level === "bad" ? 0 : 1) || (y.t || 0) - (x.t || 0));
 }
-const whenWords = t => { if (!t) return ""; const d = new Date(t * 1000), n = new Date(); return (d.toDateString() === n.toDateString() ? "today " : d.toLocaleDateString("en-US", {day: "numeric", month: "short"}) + " ") + d.toTimeString().slice(0, 5); };
+const whenWords = t => { if (!t) return ""; const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? "today " + d.toTimeString().slice(0, 5) : euWhen(d, d.getFullYear() !== n.getFullYear()); };
 const leadsTo = x => x.open && x.open.startsWith("page:") ? `<a href="${esc(x.open.slice(5))}">${esc(x.open.slice(5).replace(/^\//, ""))}</a>` : x.open === "news" ? '<a href="#" data-goto="news">the Herald\'s news</a>' : x.open === "archmage" ? '<a href="#" data-goto="archmage">the Archmage</a>' : '<a href="#" data-goto="work">background work</a>';
 function needsDetail() {
   const nd = needs(), fresh = nd.filter(x => !x.old), old = nd.filter(x => x.old);
-  const row = x => { const c = CAST[x.who] || CAST.herald; return `<li data-need-key="${esc(x.key || "")}"><span class="face">${pic(c.img, 36)}</span><div class="w-h"><b>${esc(x.title || c.name)}</b><span class="pill ${x.level === "bad" ? "bad" : "warn"}">${x.level === "bad" ? "did not finish" : "waits for you"}</span></div>
-    <div class="small">${esc(x.what || "")}</div><div class="muted small">${esc(c.name)} · ${esc(whenWords(x.t))} · leads to ${leadsTo(x)}${x.key ? ` · <button type="button" class="quiet nd-x" data-dismiss="${esc(x.key)}"${x.local ? ' data-local="1"' : ""}>Dismiss</button>` : ""}</div></li>`; };
+  const row = x => { const c = CAST[x.who] || CAST.herald; return `<li data-need-key="${esc(x.key || "")}"><span class="face">${pic(c.img, 36)}</span><div class="w-h"><b>${x.open && x.open.startsWith("page:") ? `<a href="${esc(x.open.slice(5))}">${esc(x.title || c.name)}</a>` : esc(x.title || c.name)}</b><span class="pill ${x.level === "bad" ? "bad" : "warn"}">${x.level === "bad" ? "did not finish" : "waits for you"}</span></div>
+    <div class="small">${esc(x.what || "")}</div><div class="muted small">${esc(c.name)} · ${esc(whenWords(x.t))} · ${x.open && x.open.startsWith("page:") ? `<a class="nd-go" href="${esc(x.open.slice(5))}">Open the report →</a>` : "leads to " + leadsTo(x)}${x.key ? ` · <button type="button" class="quiet nd-x" data-dismiss="${esc(x.key)}"${x.local ? ' data-local="1"' : ""}>Dismiss</button>` : ""}</div></li>`; };
   return (fresh.length ? `<ul class="work">${fresh.map(row).join("")}</ul>` : '<p class="muted">Nothing new waits for you.</p>')
     + (old.length ? `<details><summary>${plural(old.length, "item")} older than a day</summary><ul class="work">${old.map(row).join("")}</ul></details>` : "")
     + '<p class="muted small">Dismiss takes an item off this list for you; it does not approve or decide anything.</p>';
@@ -480,7 +527,7 @@ $("drawer-x").addEventListener("click", () => openDrawer(null));
 $("drawer-size").addEventListener("click", stepSize);
 if ($("refresh")) $("refresh").addEventListener("click", () => load(true));
 if (PAGE_CHAT) { const cp = $("chat-page"); if (PAGE_CHAT.startsWith("adv:") && cp && cp.dataset.thread) advSt(PAGE_CHAT.slice(4)).tid = cp.dataset.thread; else if (PAGE_CHAT.startsWith("adv:")) advSt(PAGE_CHAT.slice(4)).tid = null; openDrawer(PAGE_CHAT); }
-else try { const h = decodeURIComponent(location.hash.slice(1)), saved = sessionStorage.getItem("nb-drawer");
+else try { const h = decodeURIComponent(location.hash.slice(1)), qs0 = new URLSearchParams(location.search), saved = qs0.has("shot") || qs0.get("chat") === "closed" ? null : objGet("nb-chat").open || null;
   const av = /^adv:([a-z]+)(?::([a-z0-9]+))?$/.exec(h); if (av && isAdvisor(av[1]) && av[2]) advSt(av[1]).tid = av[2];
   const d = av && isAdvisor(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news", "needs"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isAdvisor(saved.slice(4)) ? null : saved);
   const qz = new URLSearchParams(location.search).get("size");   // ?size=narrow|half|full with a drawer in the address: the size it opens at (the Painter's pictures of the drawers use it)
@@ -492,7 +539,8 @@ document.addEventListener("click", e => { const f = e.target.closest(".face[data
 // ---- the character pages (/cast and /cast/<id>): what each is doing now, verdicts, lessons, instruction, settings, summon
 function castNow() {
   const N = S && S.cast_now; if (!N) return;
-  document.querySelectorAll("[data-now]").forEach(el => { const it = N[el.dataset.now] || []; el.textContent = it.length ? it.map(i => i.what + ", for " + mins(i.since)).join("; ") : "idle"; });
+  document.querySelectorAll("[data-now]").forEach(el => { const it = N[el.dataset.now] || []; el.textContent = it.length ? it.map(i => i.what + ", for " + mins(i.since)).join("; ") : "idle";
+    const cn = el.closest(".cc-now"); if (cn && cn.dataset.busy !== (it.length ? "1" : "0")) { cn.dataset.busy = it.length ? "1" : "0"; const m = cn.nextElementSibling; if (m) m.textContent = (it.length ? "" : "idle · ") + m.textContent.replace(/^idle · /, ""); } });
 }
 const CP = document.querySelector("[data-cast]");
 if (CP) {
@@ -520,6 +568,30 @@ if ($("exp-approve")) $("exp-approve").addEventListener("click", async e => {
   try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, setup_hash: b.dataset.setup, token: b.dataset.token})})).json();
     if (d.error) { m.textContent = d.error; m.classList.add("bad"); b.disabled = false; } else location.reload();
   } catch (err) { m.textContent = "The Lab's server did not answer."; m.classList.add("bad"); b.disabled = false; }
+});
+// ---- an experiment page, "Steps and reviews": a tag (or the note of a stage) opens its finding under the block, one at
+// a time, and closes it on a second click; ?review=<key> opens one on load (numbers-traced, time, ...)
+document.querySelectorAll(".sr").forEach(sr => {
+  const show = k => {
+    sr.querySelectorAll("button[data-k]").forEach(b => b.setAttribute("aria-expanded", b.dataset.k === k ? "true" : "false"));
+    sr.querySelectorAll(".sr-f").forEach(f => { f.hidden = f.dataset.k !== k; });
+  };
+  sr.addEventListener("click", e => {
+    const go = e.target.closest(".sr-go button");
+    if (go) {   // the owner sends a reviewer on this page: the Summon of the character (the Archmage sends it)
+      const m = go.parentNode.querySelector(".form-msg"); go.disabled = true; m.textContent = "Sending…";
+      fetch(`/api/cast/${go.dataset.who}/summon`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: go.dataset.text})})
+        .then(r => r.json()).then(r => { m.textContent = r.error || "Sent to the Archmage; he sends the reviewer."; if (r.error) go.disabled = false; })
+        .catch(() => { m.textContent = "The Lab's server did not answer."; go.disabled = false; });
+      return;
+    }
+    const b = e.target.closest("button[data-k]");
+    if (b) return show(b.getAttribute("aria-expanded") === "true" ? "" : b.dataset.k);
+    const a = e.target.closest('a[href="#run-record"]'), rr = $("run-record");
+    if (a && rr) rr.open = true;
+  });
+  let q = null; try { q = new URLSearchParams(location.search).get("review"); } catch (e) {}
+  if (q && [...sr.querySelectorAll(".sr-f")].some(f => f.dataset.k === q)) show(q);
 });
 // ---- the commit page: tick files, edit the message, press Commit; then, as its own step, Push
 if ($("cm-form") || $("cm-push")) {
@@ -554,7 +626,7 @@ if ($("cm-form") || $("cm-push")) {
   });
   const bl = $("cm-builder"); if (bl && /waiting|running/.test(bl.dataset.state)) { const poll = async () => { try { const r = await (await fetch("/api/commit/builder")).json(); const n = document.createElement("div"); n.innerHTML = r.html; const nb = n.firstElementChild; if (nb) { $("cm-builder").replaceWith(nb); if (/waiting|running/.test(nb.dataset.state)) setTimeout(poll, 8000); } } catch (e) { setTimeout(poll, 15000); } }; setTimeout(poll, 8000); }
 }
-// ---- the left panel: a filter, folds remembered in this browser, the marks of what you have not seen, the strip
+// ---- the left panel: the one search, the tabs, folds remembered in this browser, the marks of what you have not seen, the strip
 const SIDE = $("side");
 let FILTER_WAS = null;
 function seenBase() { try { let b = +localStorage.getItem("nb-seen-base"); if (!b) { b = Math.floor(Date.now() / 1000); localStorage.setItem("nb-seen-base", b); } return b; } catch (e) { return 0; } }
@@ -572,8 +644,6 @@ function navMarks() {
     const inner = [...d.querySelectorAll(":scope > .lb .u")].filter(x => !x.hidden), p = inner.some(x => x.classList.contains("p"));
     u.hidden = d.open || !inner.length; u.classList.toggle("p", p); u.title = inner.length ? `${inner.length} page${inner.length > 1 ? "s" : ""} changed since you last opened ${inner.length > 1 ? "them" : "it"}` + (p ? ", a reviewer ruled flag or return" : "") : "";
   });
-  const rv = SIDE.querySelector('[data-unseen="reviews"]');
-  if (rv) { const n = [...SIDE.querySelectorAll('details[data-k="sec:reviews"] a[data-ch]')].filter(a => +a.dataset.ch > (seen[a.getAttribute("href")] || base)).length; rv.textContent = n ? n + " new" : ""; }
 }
 if (SIDE) {
   // opening a page marks it seen, with the time of its last change as the server gave it
@@ -581,14 +651,34 @@ if (SIDE) {
   if (mine) { seenBase(); const sn = objGet("nb-seen"); sn[mine.getAttribute("href")] = Math.max(+mine.dataset.ch, +(mine.dataset.pb || 0), sn[mine.getAttribute("href")] || 0); objPut("nb-seen", sn); }
   navMarks();
   SIDE.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details[data-k]")) return; if (d.dataset.prog) { delete d.dataset.prog; return; } const f = objGet("nb-fold"); f[d.dataset.k] = d.open; objPut("nb-fold", f); navMarks(); }, true);
-  const cur = SIDE.querySelector(".r.on"); if (cur) cur.scrollIntoView({block: "nearest"});
+  const showCur = () => { const vis = sel => [...SIDE.querySelectorAll(sel)].find(x => x.offsetParent), c = vis(".r.on") || vis(".side-full .tab-on details[data-cur] > summary"); if (c) c.scrollIntoView({block: "nearest"}); };   // the current page's row in the tab shown
+  showCur();
   const q = $("nav-q"); if (q) q.addEventListener("input", () => navFilter(q.value));
-  SIDE.addEventListener("click", e => { const b = e.target.closest("[data-strip]"); if (!b) return; peekSide(true); const t = $(b.dataset.strip); if (b.dataset.strip === "nav-q") t.focus(); else if (t) t.scrollIntoView({block: "start"}); });
+  // the tabs of the sections: a click, or the arrow keys, Home and End in the row; a chosen tab ends a search
+  SIDE.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b && window.nbTab) { if (SIDE.classList.contains("filtering")) closeFind(); window.nbTab(b.dataset.tab, true); showCur(); } });
+  SIDE.addEventListener("keydown", e => {
+    const b = e.target.closest("[data-tab]"); if (!b || !window.nbTab) return;
+    const all = [...SIDE.querySelectorAll(".pv-tabs [data-tab]")], i = all.indexOf(b);
+    const j = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1}[e.key]; if (j === undefined) return;
+    e.preventDefault(); const t = all[(j + all.length) % all.length]; window.nbTab(t.dataset.tab, true); t.focus(); showCur();
+  });
+  SIDE.addEventListener("click", e => { const b = e.target.closest("[data-strip]"); if (!b) return; if (sideClosed() && wideScreen()) setSide(true); else peekSide(true); const t = $(b.dataset.strip); if (t && t.dataset.sec && window.nbTab) window.nbTab(t.dataset.sec, true); if (b.dataset.strip === "nav-q") openFind(); else if (t) t.scrollIntoView({block: "start"}); });
   document.addEventListener("click", e => { if (!e.target.closest("#side")) peekSide(false); });
   const hook = new URLSearchParams(location.search).get("filter"); if (hook && q) { q.value = hook; navFilter(hook); }   // ?filter=<text>: the filter as typed (also a test hook)
+  const find = new URLSearchParams(location.search).get("find"); if (find !== null && q) { openFind(); q.value = find; navFilter(find); }   // ?find=<text>: the search opened and typed into (also a test hook)
 }
-function peekSide(on) { if (SIDE) SIDE.classList.toggle("peek", !!on && (document.body.classList.contains("side-strip") || matchMedia("(max-width: 760px)").matches)); }
+function peekSide(on) { if (SIDE) SIDE.classList.toggle("peek", !!on && (document.body.classList.contains("side-strip") || sideClosed() || matchMedia("(max-width: 760px)").matches)); }
+// the one search: opened by the keys / and f and by the magnifier of the strip; Escape or a chosen tab clears it
+function openFind() { if (!SIDE || !$("nav-q")) return; peekSide(true); $("nav-q").focus(); }
+function closeFind() { if ($("nav-q") && $("nav-q").value) { $("nav-q").value = ""; navFilter(""); } }
+// the last row of the results: the same words searched inside every page
+function findAll(text) {
+  const a = $("nav-all"); if (!a) return; const t = text.trim(), s = a.querySelector(".t");
+  a.href = t ? "/search?q=" + encodeURIComponent(t) : "/search";
+  s.textContent = t ? `Search inside all pages for “${t}”` : "Type to filter the titles; Enter searches inside all pages";
+}
 function navFilter(text) {
+  findAll(text);
   const q = text.trim().toLowerCase(), full = SIDE.querySelector(".side-full"), dets = [...full.querySelectorAll("details")];
   if (q && !FILTER_WAS) FILTER_WAS = new Map(dets.map(d => [d, d.open]));
   SIDE.classList.toggle("filtering", !!q);
@@ -596,10 +686,10 @@ function navFilter(text) {
   if (!q) { if (FILTER_WAS) { FILTER_WAS.forEach((o, d) => { if (d.open !== o) { d.dataset.prog = 1; d.open = o; } }); FILTER_WAS = null; } return; }
   dets.forEach(d => { if (!d.open) { d.dataset.prog = 1; d.open = true; } });
   const hit = el => (el.dataset.t || el.textContent).toLowerCase().includes(q);
-  full.querySelectorAll(".r").forEach(r => { if (!hit(r)) r.setAttribute("data-hide", ""); });
+  full.querySelectorAll(".r").forEach(r => { if (!hit(r) || r.classList.contains("dup")) r.setAttribute("data-hide", ""); });   // dup: an experiment of the tab Experiments, found under its question
   [...full.querySelectorAll("details.lg")].reverse().forEach(d => {   // inner groups first
     const t = d.querySelector(":scope > summary .t"), any = d.querySelector(":scope > .lb > .r:not([data-hide]), :scope > .lb > details:not([data-hide])");
-    if (t && hit(t)) d.querySelectorAll(":scope > .lb > .r").forEach(r => r.removeAttribute("data-hide")); else if (!any) d.setAttribute("data-hide", "");
+    if (t && hit(t)) d.querySelectorAll(":scope > .lb > .r:not(.dup)").forEach(r => r.removeAttribute("data-hide")); else if (!any) d.setAttribute("data-hide", "");
   });
   full.querySelectorAll(".ng").forEach(g => { if (!g.querySelector(".r:not([data-hide]), details:not([data-hide]) > summary")) g.setAttribute("data-hide", ""); else if (!g.querySelector(":scope > .r:not([data-hide]), :scope > details:not([data-hide])")) g.setAttribute("data-hide", ""); });
   full.querySelectorAll(".nav-none").forEach(x => x.setAttribute("data-hide", ""));
@@ -640,3 +730,331 @@ document.addEventListener("click", async e => {
     if (d.error) { b.disabled = false; if (msg) { msg.textContent = d.error; msg.className = "form-msg small bad"; } } else location.reload(); }
   catch (x) { b.disabled = false; if (msg) msg.textContent = "The Lab's server did not answer."; }
 });
+
+// ---- the Library: the filter of the front page, and the thread with the Librarian at the end of each note
+(() => {
+  const q = $("lib-q"); if (!q) return;
+  q.addEventListener("input", () => { const w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let n = 0;
+    document.querySelectorAll(".lib-card").forEach(c => { const on = w.every(x => c.dataset.t.includes(x)); c.hidden = !on; n += on; });
+    $("lib-n").textContent = plural(n, "paper"); $("lib-none").hidden = n > 0; });
+})();
+(() => {
+  const box = document.querySelector(".paper-disc"); if (!box) return;
+  const log = box.querySelector(".pd-log"), form = box.querySelector(".pd-form"), msg = box.querySelector(".pd-msg"), send = form.querySelector("button[type=submit]");
+  const c = CAST.citations || {name: "The Librarian", img: "librarian"}; let T = null;
+  const when = t => euWhen(new Date(t * 1000));   // the same as eu_when in server.py
+  const draw = d => {   // the same markup as paper_msgs in server.py
+    const face = pic(c.img, 30, 'class="cface" alt=""');
+    log.innerHTML = d.chat.map(m => m.role === "you"
+      ? `<div class="pd-m you"><div class="pd-h"><b>You</b>${m.depth === "search" ? " · looked up again" : ""}<span>${when(m.t)}</span></div><div class="pd-b">${esc(m.text)}</div></div>`
+      : `<div class="pd-m adv${m.error ? " err" : ""}">${face}<div><div class="pd-h"><b>${esc(c.name)}</b><span>${m.t ? when(m.t) : ""}</span></div><div class="pd-b prose">${m.html || esc(m.text)}</div></div></div>`).join("")
+      + (d.busy ? `<div class="pd-m adv busy">${face}<div class="pd-h"><i class="ring on"></i><b>${esc(c.name)} is reading…</b></div></div>` : "");
+    if (window.renderMathInElement) renderMathInElement(log, MATH_D);
+    send.disabled = !!d.busy; box.dataset.busy = d.busy ? 1 : 0;
+  };
+  const poll = async () => { const tid = box.dataset.thread; if (!tid) return;
+    try { const d = await (await fetch(`/api/advisor/citations/thread/${tid}`)).json(); if (d.error) return; const was = T && T.busy; T = d; draw(d); if (d.busy) setTimeout(poll, 1500); else if (was) msg.textContent = ""; }
+    catch (e) { setTimeout(poll, 5000); } };
+  form.addEventListener("submit", async e => { e.preventDefault(); const ta = form.querySelector("textarea"), text = ta.value.trim(); if (!text || send.disabled) return;
+    send.disabled = true; msg.textContent = "Sending…";
+    const d = await advPost("citations", "paper", {page: box.dataset.paper, text, depth: form.querySelector("select").value});
+    if (d.error) { msg.textContent = d.error; send.disabled = false; return; }
+    ta.value = ""; msg.textContent = ""; box.dataset.thread = d.thread; poll(); });
+  form.querySelector("textarea").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
+  if (box.dataset.busy === "1") setTimeout(poll, 1500);
+})();
+
+// ==================================================================== notation change sets (app/notation_web.py)
+// The table: only the changes, or the whole table. The decision: Agree, Decline, Undo and writing back to the
+// Arithmancer are the owner's clicks; each carries the token the page was served with, and the page is loaded again.
+(function () {
+  const tbl = document.getElementById("nc-table");
+  document.querySelectorAll("[data-ncview]").forEach(b => b.addEventListener("click", () => {
+    if (!tbl) return; const only = b.dataset.ncview === "changes"; tbl.classList.toggle("only", only);
+    document.querySelectorAll("[data-ncview]").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.ncview === "changes") === only)));
+    try { const u = new URL(location.href); u.searchParams.set("view", only ? "changes" : "all"); history.replaceState(null, "", u); } catch (e) {} }));
+  const box = document.querySelector(".nc-decide[data-id]"); if (!box) return;
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const act = b.dataset.act, ta = document.getElementById("nc-text"), text = ta ? ta.value.trim() : "", msg = b.parentNode.querySelector(".form-msg") || box.querySelector(".form-msg");
+    if (act === "write" && !text) { if (msg) msg.textContent = "Write something first."; return; }
+    if (act === "agree" && !confirm("Apply this change to the notation page" + (document.querySelector(".nc-pg") ? " and the pages listed" : "") + "?")) return;
+    box.querySelectorAll("button").forEach(x => x.disabled = true); if (msg) msg.textContent = "…";
+    let d = {};
+    try { d = await (await fetch(`/api/notation/${box.dataset.id}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token: box.dataset.token, text})})).json(); }
+    catch (err) { d = {error: "The Lab's server did not answer."}; }
+    if (d.token) box.dataset.token = d.token;
+    if (d.error && !d.reload) { if (msg) msg.textContent = d.error; else alert(d.error); box.querySelectorAll("button").forEach(x => x.disabled = false); return; }
+    location.reload();
+  });
+})();
+
+// ---- a long request in a history (the cast pages): shown on whole lines, with "Show all" when it is longer
+function runMore() {
+  document.querySelectorAll(".run-a.md-l").forEach(a => { const b = a.nextElementSibling; if (!b || !b.classList.contains("run-more") || a.classList.contains("open")) return; b.hidden = a.scrollHeight <= a.clientHeight + 2; });
+}
+document.addEventListener("click", e => { const b = e.target.closest(".run-more"); if (!b) return; const a = b.previousElementSibling, open = a.classList.toggle("open"); b.textContent = open ? "Show less" : "Show all"; b.setAttribute("aria-expanded", open); });
+runMore(); window.addEventListener("resize", runMore); window.addEventListener("load", runMore);
+
+// ---- the page of a look check (/look/<id>): every picture opens in a pop-up over the page, with the regions of its
+// findings outlined. From a finding, the arrows step through the findings of the check; from a picture of the grid,
+// through the pictures. "Fit" shows the whole picture in the window; "100 %" shows it at its own size, to scroll or drag.
+if (window.NB_LOOK) (function () {
+  const L = window.NB_LOOK, P = L.pics, F = L.finds, byName = Object.fromEntries(P.map(p => [p.name, p]));
+  const dlg = document.createElement("dialog"); dlg.className = "lb"; dlg.setAttribute("aria-label", "Picture of the check");
+  dlg.innerHTML = `<div class="lb-bar"><span class="lb-pos" aria-live="polite"></span><span class="lb-name"></span><span class="lb-sp"></span>
+    <button type="button" data-lb="prev" aria-label="Previous">←</button><button type="button" data-lb="next" aria-label="Next">→</button>
+    <button type="button" data-lb="zoom" aria-pressed="false" title="Fit the window, or the picture at its own size">100 %</button><button type="button" data-lb="close" aria-label="Close">×</button></div>
+    <div class="lb-stage" tabindex="-1"><div class="lb-fig"><img alt=""></div></div><div class="lb-cap"></div>`;
+  document.body.appendChild(dlg);
+  const stage = dlg.querySelector(".lb-stage"), fig = dlg.querySelector(".lb-fig"), img = fig.querySelector("img"), cap = dlg.querySelector(".lb-cap");
+  let mode = "f", idx = 0, full = false, back = null;
+  const cur = () => mode === "f" ? byName[F[idx].picture] : P[idx];
+  function size() {
+    const p = cur(); if (!p || !p.w) { fig.style.width = fig.style.height = ""; return; }
+    const s = full ? 1 : Math.min(1, (stage.clientWidth - 24) / p.w, (stage.clientHeight - 24) / p.h);
+    fig.style.width = Math.round(p.w * s) + "px"; fig.style.height = Math.round(p.h * s) + "px";
+  }
+  function focusBox() {
+    const b = fig.querySelector(".lb-box.on"); if (!b || !full) { stage.scrollTo(0, 0); return; }
+    const p = cur(), r = F[idx].region, s = fig.clientWidth / p.w;
+    stage.scrollTo({left: Math.max(0, fig.offsetLeft + (r[0] + r[2] / 2) * s - stage.clientWidth / 2), top: Math.max(0, fig.offsetTop + (r[1] + r[3] / 2) * s - stage.clientHeight / 2)});
+  }
+  function draw() {
+    const p = cur(), f = mode === "f" ? F[idx] : null;
+    img.src = p ? p.src : ""; img.alt = p ? p.what : "";
+    const own = F.map((x, i) => [x, i]).filter(([x]) => x.picture === (p && p.name) && x.region);
+    fig.querySelectorAll(".lb-box").forEach(b => b.remove());
+    own.forEach(([x, i]) => { const b = document.createElement("button"); b.type = "button"; b.className = "lb-box " + x.kind + (mode === "f" && i === idx ? " on" : "");
+      b.setAttribute("aria-label", "Finding " + x.k); b.dataset.i = i; const r = x.region;
+      Object.assign(b.style, {left: 100 * r[0] / p.w + "%", top: 100 * r[1] / p.h + "%", width: 100 * r[2] / p.w + "%", height: 100 * r[3] / p.h + "%"}); fig.appendChild(b); });
+    fig.classList.toggle("dim", !!(f && f.region));
+    dlg.querySelector(".lb-pos").textContent = mode === "f" ? `Finding ${idx + 1} of ${F.length}` : `Picture ${idx + 1} of ${P.length}`;
+    dlg.querySelector(".lb-name").textContent = p ? p.name.replace(/\.png$/, "") + (p.what ? " · " + p.what : "") : "";
+    const tag = x => `<span class="lk-tag ${x.kind}">${x.kind === "right" ? "one right answer" : "your judgment"}</span>`;
+    cap.innerHTML = f ? `<p>${tag(f)} <b>#${esc(f.k)}</b> ${esc(f.what)}${f.region ? "" : ' <span class="muted">(no region marked)</span>'}</p>${f.rule ? `<p class="lb-rule">Rule: ${esc(f.rule)}</p>` : ""}`
+      : own.length ? `<p>${own.length === 1 ? "One finding" : own.length + " findings"} on this picture: ${own.map(([x]) => `${tag(x)} <b>#${esc(x.k)}</b> ${esc(x.what)}`).join(" ")}</p>` : `<p class="muted">No finding on this picture.</p>`;
+    const zb = dlg.querySelector("[data-lb=zoom]"); zb.textContent = full ? "Fit" : "100 %"; zb.setAttribute("aria-pressed", full);
+    stage.classList.toggle("full", full);
+    size(); if (img.complete) focusBox(); else img.onload = () => { size(); focusBox(); };
+  }
+  function open(m, i) {
+    mode = m; idx = i; full = false; back = document.activeElement;
+    document.documentElement.classList.add("lb-lock"); if (!dlg.open) dlg.showModal(); draw(); dlg.querySelector("[data-lb=close]").focus();
+  }
+  function step(d) { const n = mode === "f" ? F.length : P.length; if (!n) return; idx = (idx + d + n) % n; draw(); }
+  dlg.addEventListener("close", () => { document.documentElement.classList.remove("lb-lock"); if (back && back.focus) back.focus(); });
+  dlg.addEventListener("click", e => {
+    const b = e.target.closest("[data-lb]"), box = e.target.closest(".lb-box");
+    if (box) { mode = "f"; idx = +box.dataset.i; draw(); return; }
+    if (b) { const a = b.dataset.lb; if (a === "close") dlg.close(); else if (a === "prev") step(-1); else if (a === "next") step(1); else if (a === "zoom") { full = !full; draw(); } return; }
+    if (e.target === dlg || e.target === stage) dlg.close();   // the dark backdrop around the picture
+  });
+  dlg.addEventListener("keydown", e => {
+    e.stopPropagation();   // the keys of the app (search, panels) stay out of the pop-up
+    if (e.key === "ArrowRight") { e.preventDefault(); step(1); } else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+    else if (e.key === "Tab") {   // keep the focus inside the pop-up
+      const fs = [...dlg.querySelectorAll("button")].filter(x => x.offsetParent), a = fs[0], z = fs[fs.length - 1];
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+    }
+  });
+  let drag = null;   // at 100 %, drag the picture to pan
+  stage.addEventListener("pointerdown", e => { if (!full || e.target.closest(".lb-box") || e.button) return; drag = [e.clientX, e.clientY, stage.scrollLeft, stage.scrollTop]; stage.setPointerCapture(e.pointerId); stage.classList.add("drag"); });
+  stage.addEventListener("pointermove", e => { if (drag) { stage.scrollLeft = drag[2] - (e.clientX - drag[0]); stage.scrollTop = drag[3] - (e.clientY - drag[1]); } });
+  stage.addEventListener("pointerup", () => { drag = null; stage.classList.remove("drag"); });
+  window.addEventListener("resize", () => { if (dlg.open) size(); });
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-lb-f], [data-lb-p]"); if (!t || dlg.contains(t)) return; e.preventDefault();
+    t.dataset.lbF != null ? open("f", +t.dataset.lbF) : open("p", +t.dataset.lbP);
+  });
+})();
+
+// ---- "On this page": the entry of the section being read. Current = the last heading whose top has passed a line
+// a little below the sticky top bar (the scroll padding the page already uses, plus 12 % of the window, at least 48 px); above the first heading,
+// none; at the very bottom of the page, the last entry. A click marks its entry at once and holds it while the
+// smooth scroll runs (and, when the page cannot scroll the heading up to the line, until the reader scrolls again).
+(function () {
+  const nav = document.querySelector("nav.toc"); if (!nav) return;
+  const links = [...nav.querySelectorAll('a[href^="#"]')], heads = links.map(a => document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1))));
+  if (!links.length) return;
+  links.forEach((a, i) => { const h = heads[i]; if (h && /^H[3-6]$/.test(h.tagName)) a.classList.add("toc-sub"); });   // a list with nested levels
+  let cur = -1, held = -1, settling = false, frame = 0, timer = 0;
+  const line = () => (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + Math.max(48, window.innerHeight * .12);
+  function mark(i) {
+    if (i === cur) return; cur = i;
+    links.forEach((a, k) => { const on = k === i; a.classList.toggle("toc-cur", on); if (on) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current"); a.classList.remove("toc-in"); });
+    const a = links[i]; if (!a) return;
+    if (a.classList.contains("toc-sub")) for (let k = i - 1; k >= 0; k--) if (!links[k].classList.contains("toc-sub")) { links[k].classList.add("toc-in"); break; }
+    if (nav.scrollHeight > nav.clientHeight + 1) {   // keep it in view inside the list, without moving the page
+      const t = a.offsetTop - nav.offsetTop, b = t + a.offsetHeight;
+      if (t < nav.scrollTop) nav.scrollTop = t - 8; else if (b > nav.scrollTop + nav.clientHeight) nav.scrollTop = b - nav.clientHeight + 8;
+    }
+  }
+  function compute() {
+    frame = 0; if (settling) return; if (held >= 0) { mark(held); return; }
+    const y = line(); let i = -1;
+    for (let k = 0; k < heads.length; k++) { const h = heads[k]; if (!h || !h.offsetParent) continue; if (h.getBoundingClientRect().top <= y + 1) i = k; else break; }
+    const doc = document.scrollingElement || document.documentElement;
+    if (window.scrollY > 0 && Math.ceil(window.scrollY + window.innerHeight) >= doc.scrollHeight - 2) for (let k = heads.length - 1; k >= 0; k--) if (heads[k] && heads[k].offsetParent) { i = k; break; }
+    mark(i);
+  }
+  const later = () => { if (!frame) frame = requestAnimationFrame(compute); };
+  function settled() { settling = false; clearTimeout(timer); later(); }
+  window.addEventListener("scroll", () => { if (!settling) held = -1; later(); }, {passive: true});
+  window.addEventListener("scrollend", () => { if (settling) settled(); });
+  nav.addEventListener("click", e => { const a = e.target.closest("a"); const i = links.indexOf(a); if (i < 0) return;
+    held = i; settling = true; mark(i); clearTimeout(timer); timer = setTimeout(settled, 1500); });
+  window.addEventListener("resize", later); window.addEventListener("load", later);
+  document.addEventListener("toggle", later, true); document.addEventListener("load", later, true);   // folds, images
+  const main = heads.find(Boolean); const box = main && (main.closest("main, .main, article") || document.body);
+  if (window.ResizeObserver && box) new ResizeObserver(later).observe(box);   // formulas typeset, panel or chat toggled
+  new MutationObserver(later).observe(document.documentElement, {attributes: true, attributeFilter: ["data-side", "class"]});
+  new MutationObserver(later).observe(document.body, {attributes: true, attributeFilter: ["class"]});
+  later();
+})();
+
+// ---- the page of a flag of a card (/flag/<id>): the owner's two buttons, "Fix before the next run" and "Put off"
+(function () {
+  const box = document.querySelector(".fl-decide[data-flag]"); if (!box) return;
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const act = b.dataset.act, r = document.getElementById("fl-reason"), reason = r ? r.value.trim() : "", msg = box.querySelector(".form-msg");
+    if (act === "putoff" && !reason) { msg.textContent = "Say in a few words why it can wait."; return; }
+    box.querySelectorAll("button").forEach(x => x.disabled = true); msg.textContent = "…";
+    let d = {};
+    try { d = await (await fetch(`/api/flag/${box.dataset.flag}/${act}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token: box.dataset.token, reason})})).json(); }
+    catch (err) { d = {error: "The Lab's server did not answer."}; }
+    if (d.error) { msg.textContent = d.error; box.querySelectorAll("button").forEach(x => x.disabled = false); return; }
+    location.reload();
+  });
+})();
+
+// ==================================================================== words at the term (the list "Words used on this page")
+// The server folds the list at the end of a page into <details class="words"> (server.py, words_fold). Here each item
+// (a bold term, then its definition) becomes a quiet mark on the first use of the term in every section of the page
+// above it; hovering, focusing or tapping the mark shows the definition in a small pop-up.
+addEventListener("load", () => {
+  // A page that shows a short page with the full record folded under it (server.py, exp_combined) has two parts, each
+  // with its own list: a term is marked, and defined, by the list of the part it stands in.
+  const art = document.querySelector("article.prose"); if (!art) return;
+  const scopes = art.querySelectorAll(".words-scope").length ? [...art.querySelectorAll(".words-scope")] : [art];
+  const words = [], boxes = [];
+  const part = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  const SKIP = "h1,h2,h3,h4,h5,h6,a,code,pre,kbd,figure,figcaption,svg,script,style,button,input,select,textarea,label,summary,nav,header,aside,details.words,.katex,.term,.exp-head";
+  for (const scope of scopes) {
+    const box = scope.querySelector("details.words");
+    if (!box) continue;
+    boxes.push(box);
+    const mine = [];
+    box.querySelectorAll(":scope > ul > li").forEach(li => {
+      const b = li.querySelector(":scope > strong, :scope > b");
+      if (!b) return;
+      // "Push, input" or "Drift (bias)": each name before a comma or a slash is matched, without what is in brackets
+      const term = b.textContent.replace(/[:.\s]+$/, "").trim();
+      const names = term.replace(/\([^)]*\)/g, "").split(/\s*[,/]\s*/).map(x => x.trim()).filter(x => x.length > 1);
+      if (!names.length) return;
+      const def = li.cloneNode(true); def.querySelector(":scope > strong, :scope > b").remove();
+      const first = def.firstChild; if (first && first.nodeType === 3) first.textContent = first.textContent.replace(/^\s*[:—–-]?\s*/, "");
+      names.forEach(name => { mine.push(words.length); words.push({name, term, def: def.innerHTML}); });
+    });
+    if (!mine.length) continue;
+    const order = mine.slice().sort((a, b) => words[b].name.length - words[a].name.length);
+    const re = new RegExp("(?<![\\p{L}\\p{N}_-])(?:" + order.map(i => "(" + part(words[i].name) + "(?:e?s)?(?:['’]s?)?)").join("|") + ")(?![\\p{L}\\p{N}_-])", "giu");
+    const items = [], walk = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {acceptNode: n =>
+      n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : /^H[1-3]$/.test(n.tagName) ? (items.push(null), NodeFilter.FILTER_REJECT) : n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP});
+    while (walk.nextNode()) items.push(walk.currentNode);
+    let used = new Set();
+    for (const node of items) {
+      if (!node) { used = new Set(); continue; }   // a heading starts a new section
+      let n = node; re.lastIndex = 0;
+      for (let m; n && (m = re.exec(n.textContent));) {
+        const w = order[m.slice(1).findIndex(g => g !== undefined)];
+        if (used.has(words[w].term)) continue;   // one mark per item of the list, whichever of its names comes first
+        used.add(words[w].term);
+        const hit = n.splitText(m.index), rest = hit.splitText(m[0].length), s = document.createElement("span");
+        s.className = "term"; s.tabIndex = 0; s.dataset.w = w; s.textContent = m[0];
+        hit.replaceWith(s); n = rest; re.lastIndex = 0;
+      }
+    }
+  }
+  if (!words.length) return;
+  const pop = document.createElement("div");
+  pop.id = "term-pop"; pop.setAttribute("role", "tooltip"); pop.hidden = true; document.body.appendChild(pop);
+  let cur = null;
+  const place = () => {
+    if (!cur) return;
+    // inside what the reader sees (the visual viewport, which on a phone can be smaller than the page's width)
+    const v = window.visualViewport || {offsetLeft: 0, offsetTop: 0, width: document.documentElement.clientWidth, height: innerHeight};
+    const r = cur.getClientRects()[0] || cur.getBoundingClientRect();
+    pop.style.maxWidth = Math.min(352, v.width - 16) + "px";
+    const w = pop.offsetWidth, h = pop.offsetHeight, x0 = v.offsetLeft + 8, x1 = v.offsetLeft + v.width - 8, y1 = v.offsetTop + v.height - 8;
+    let top = r.bottom + 6; if (top + h > y1 && r.top - h - 6 > v.offsetTop + 8) top = r.top - h - 6;
+    pop.style.left = Math.max(x0, Math.min(r.left + r.width / 2 - w / 2, x1 - w)) + "px"; pop.style.top = top + "px";
+  };
+  const show = el => {
+    if (cur === el && !pop.hidden) return;
+    if (cur) { cur.classList.remove("on"); cur.removeAttribute("aria-describedby"); }
+    const wd = words[+el.dataset.w]; cur = el;
+    pop.innerHTML = `<b>${esc(wd.term)}:</b> ${wd.def}`; pop.hidden = false; pop.style.left = "0px"; pop.style.top = "0px";
+    el.classList.add("on"); el.setAttribute("aria-describedby", "term-pop"); place();
+  };
+  const hide = () => { if (cur) { cur.classList.remove("on"); cur.removeAttribute("aria-describedby"); } cur = null; pop.hidden = true; };
+  art.addEventListener("pointerover", e => { const t = e.target.closest(".term"); if (t && e.pointerType === "mouse") show(t); });
+  art.addEventListener("pointerout", e => { const t = e.target.closest(".term"); if (t && t === cur && e.pointerType === "mouse" && !t.contains(e.relatedTarget) && document.activeElement !== t) hide(); });
+  art.addEventListener("focusin", e => { if (e.target.classList && e.target.classList.contains("term")) show(e.target); });
+  art.addEventListener("focusout", e => { if (e.target === cur && !cur.matches(":hover")) hide(); });
+  art.addEventListener("click", e => { const t = e.target.closest(".term"); if (t) { show(t); if (document.activeElement !== t) t.focus({preventScroll: true}); } });
+  document.addEventListener("pointerdown", e => { if (cur && !e.target.closest(".term, #term-pop")) { const c = cur; hide(); if (document.activeElement === c) c.blur(); } });
+  addEventListener("keydown", e => { if (e.key === "Escape" && cur) hide(); });
+  addEventListener("scroll", place, {capture: true, passive: true}); addEventListener("resize", place);
+  addEventListener("beforeprint", () => { boxes.forEach(b => { b.open = true; }); });
+});
+
+// ==================================================================== a link to a place inside a closed fold
+// The full record under a short page is one closed fold (server.py, exp_combined); a link to it, or to a heading in
+// it ("On this page", a link from another page to index.md#bars), opens every fold around the target and goes there.
+(() => {
+  const reveal = (id, jump) => {
+    let t = null; try { t = id && document.getElementById(decodeURIComponent(id)); } catch (e) { t = null; }
+    if (!t) return false;
+    let shut = false;
+    for (let d = t.tagName === "DETAILS" ? t : t.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) if (!d.open) { d.open = true; shut = true; }
+    if (shut || jump) t.scrollIntoView({block: "start"});
+    return true;
+  };
+  document.addEventListener("click", e => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || e.defaultPrevented || a.getAttribute("href").length < 2) return;
+    reveal(a.getAttribute("href").slice(1), false);   // opened before the browser scrolls to it
+  });
+  addEventListener("hashchange", () => reveal(location.hash.slice(1), false));
+  if (location.hash.length > 1) addEventListener("load", () => reveal(location.hash.slice(1), false));
+})();
+
+// ==================================================================== the top bar fits the window (app.css, "the top bar never makes the page wider")
+(() => {
+  const bar = document.querySelector("header.bar"), mt = document.getElementById("bar-mt"), more = document.getElementById("bar-more");
+  if (!bar || !mt || !more) return;
+  const STEPS = ["fit-names", "fit-menu", "fit-proj", "fit-small", "fit-tiny"];
+  let busy = false, queued = false;
+  const fits = () => bar.scrollWidth <= bar.clientWidth + 1;
+  const fit = () => {
+    queued = false; busy = true;
+    bar.classList.remove(...STEPS);
+    for (const s of STEPS) { if (fits()) break; bar.classList.add(s); }
+    const menu = bar.classList.contains("fit-menu");
+    if (mt.hidden !== !menu) mt.hidden = !menu;
+    if (!menu && bar.classList.contains("more-open")) { bar.classList.remove("more-open"); mt.setAttribute("aria-expanded", "false"); }
+    busy = false;
+  };
+  const later = () => { if (!busy && !queued) { queued = true; requestAnimationFrame(fit); } };
+  fit();
+  addEventListener("resize", later);
+  new MutationObserver(later).observe(bar, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"]});
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
+  const shut = () => { bar.classList.remove("more-open"); mt.setAttribute("aria-expanded", "false"); };
+  mt.addEventListener("click", e => { e.stopPropagation(); const on = !bar.classList.contains("more-open"); bar.classList.toggle("more-open", on); mt.setAttribute("aria-expanded", on ? "true" : "false"); });
+  more.addEventListener("click", e => { if (e.target.closest("button")) shut(); });   // a choice in the menu opens its chat; the menu closes
+  document.addEventListener("pointerdown", e => { if (bar.classList.contains("more-open") && !e.target.closest("#bar-more, #bar-mt")) shut(); });
+  addEventListener("keydown", e => { if (e.key === "Escape" && bar.classList.contains("more-open")) { shut(); mt.focus(); } });
+})();

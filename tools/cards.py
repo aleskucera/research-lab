@@ -8,7 +8,10 @@ runs took, where the time goes, what was tried. Beside it lies <family>.json wit
      "flags": [{"id": "<family>-1", "state": "open" | "fixed" | "not now", "reason": "...", "by": "speed",
                 "what": "...", "seen": "where it was seen", "recognize": "how to recognize it elsewhere, one sentence",
                 "saving_min": 15, "share": 0.3, "file": "path/from/the/project/root.py", "function": "name",
-                "put_off": [{"page": "<experiment folder>", "reason": "...", "t": ...}], "t": ...}]}
+                "plain": "what it is, in one plain sentence for the owner (optional)",
+                "fix_min": 45,   (optional: what fixing it would cost, in minutes, as the reviewer estimated it)
+                "put_off": [{"page": "<experiment folder>", "reason": "...", "t": ...}], "t": ...,
+                "decisions": [{"what": "fix" | "put off", "by": "owner", "t": ..., "reason": "...", "item": "oi-31"}]}]}
 
 The json file is written only through experiment.py (`flag add`, `flag <id> fixed|notnow`, `needs`, `family`), so that
 it always holds this form. This file is the library behind those verbs:
@@ -35,7 +38,7 @@ from project import LABREL, PAGES, ROOT, STATE
 
 DIR = os.path.join(PAGES, "cards")
 FAMILY = re.compile(r"[a-z0-9][a-z0-9_-]{0,60}")
-STATES = ("open", "fixed", "not now")
+STATES = ("open", "fixed", "not now", "to fix")   # "to fix": the owner asked for it to be fixed before the next run of the family
 BLOCKS_MIN = 10          # a flag that would save this many minutes on the run blocks its launch
 TWICE = 2.0              # a request above this many times the card's need is shown
 SKELETON = """# Card: {family}
@@ -92,11 +95,11 @@ def flag(fid):
     return next((f for f in all_flags() if f.get("id") == fid), None)
 
 
-def flag_add(family, by, what, seen, recognize, saving_min, share=None, file=None, function=None):
+def flag_add(family, by, what, seen, recognize, saving_min, share=None, file=None, function=None, fix_min=None, plain=None):
     d = load(family)
     n = 1 + max([int(m.group(1)) for f in d["flags"] for m in [re.search(r"-(\d+)$", f.get("id", ""))] if m] or [0])
     f = dict(id=f"{family}-{n}", state="open", reason=None, by=by, what=what, seen=seen, recognize=recognize, saving_min=saving_min, share=share,
-             file=rel(file) if file else None, function=function or None, put_off=[], t=time.time())
+             file=rel(file) if file else None, function=function or None, fix_min=fix_min, plain=plain, put_off=[], t=time.time())
     d["flags"].append(f); save(d)
     return f
 
@@ -117,8 +120,28 @@ def flag_set(fid, state, reason, pages=()):
     return None
 
 
+def flag_decide(fid, what, reason, by="owner", item=None):
+    """The owner's decision on a flag that was raised to them: "fix" (it must be fixed before the next run of the
+    family; the state becomes "to fix") or "put off" (it stays open; it is raised again only by runs after this).
+    Returns the flag, or None when there is none."""
+    for fam in families():
+        d = load(fam)
+        for f in d["flags"]:
+            if f.get("id") == fid:
+                f.setdefault("decisions", []).append(dict(what=what, by=by, t=time.time(), reason=reason or None, item=item))
+                if what == "fix":
+                    f["state"] = "to fix"
+                save(d)
+                return dict(f, family=fam)
+    return None
+
+
+def last_decision(f, what=None):
+    return next((x for x in reversed(f.get("decisions") or []) if what is None or x.get("what") == what), None)
+
+
 def flag_edit(fid, changes, by=None):
-    """Change fields of a recorded flag (what, seen, recognize, saving_min, share, file, function). The earlier values
+    """Change fields of a recorded flag (what, seen, recognize, saving_min, share, file, function, fix_min). The earlier values
     are kept in the flag's list "edits". Returns the flag with the names of the fields that changed, or None."""
     for fam in families():
         d = load(fam)
