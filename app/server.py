@@ -3493,7 +3493,8 @@ def xt_path(name):
     x = L[main]
     sep = '<span class="xp-sep" aria-hidden="true">›</span>'
     tag = ("suggested" if x["state"] == "proposed" else "closed" if x["state"] == "closed" else "not yet confirmed" if prop else "")
-    o = [f'<span class="xp-step"><a class="qlink xp-inv" href="/line/{E(main)}" style="--qh: var(--q{hue[main]})" title="The investigation this experiment belongs to">{E(x["title"])}</a>'
+    sug = lambda lid: " proposed" if L[lid]["state"] == "proposed" else ""   # noqa: E731  a suggested one: hollow square, as in the panel
+    o = [f'<span class="xp-step"><a class="qlink xp-inv{sug(main)}" href="/line/{E(main)}" style="--qh: var(--q{hue[main]})" title="The investigation this experiment belongs to">{E(x["title"])}</a>'
          + (f' <span class="xt-tag">{tag}</span>' if tag else "") + "</span>"]
     places = [(n, p) for n, p in inv_map_places(main) if n in X]
     idx = {n: i for i, (n, _) in enumerate(places)}
@@ -3502,7 +3503,7 @@ def xt_path(name):
         o.append(f'<span class="xp-step">{sep}<a href="/line/{E(main)}#{E(p["anchor"])}" title="This place on the investigation\'s map">{E(p["step"])}</a></span>')
         o.append(f'<span class="xp-step">{sep}<span class="xp-chip">{E(p["chip"])}</span></span>')
     if also in L and also != main:
-        o.append(f'<span class="xp-step xp-also">also <a class="qlink" href="/line/{E(also)}" style="--qh: var(--q{hue[also]})">{E(L[also]["title"])}</a></span>')
+        o.append(f'<span class="xp-step xp-also">also <a class="qlink{sug(also)}" href="/line/{E(also)}" style="--qh: var(--q{hue[also]})">{E(L[also]["title"])}</a></span>')
     if name in idx and len(places) > 1:
         i = idx[name]
 
@@ -4316,10 +4317,15 @@ def short_warnings(srel):
         out.append(f"({kind}) the sections are not in the fixed order (" + ", ".join(n for _, n in shape["order"]) + ")")
     if not re.search(r"\]\((?:\./)?index\.md(?:#[^)]*)?\)", text):
         out.append(f"({kind}) no link to the full record (index.md)")
-    plain = re.sub(r"\]\([^)]*\)", "]", re.sub(r"<[^>]+>", " ", SNIP.sub("", text)))
+    body = text
+    if kind == "proposal":   # the guide's proposal limit counts the text only: no figure captions, no list of words
+        body = re.sub(r"<figure\b.*?</figure>", " ", body, flags=re.S | re.I)
+        body = re.sub(r"^## +Words used\b.*?(?=^## |\Z)", "", body, flags=re.M | re.S | re.I)
+    plain = re.sub(r"\]\([^)]*\)", "]", re.sub(r"<[^>]+>", " ", SNIP.sub("", body)))
     n = len(re.findall(r"[^\W_]\S*", plain))
     if n > shape["words"]:
-        out.append(f"({kind}) {n} words, more than {shape['words']} (figure captions and the list of words counted)")
+        what = "figure captions and the list of words not counted" if kind == "proposal" else "figure captions and the list of words counted"
+        out.append(f"({kind}) {n} words, more than {shape['words']} ({what})")
     m = re.search(r"^## +[^\n]*\bbars\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I) if kind == "result" else None
     if m:
         paras = [p.strip() for p in re.split(r"\n\s*\n", re.sub(r"<figure.*?</figure>", "", m.group(1), flags=re.S)) if p.strip()]
@@ -5304,7 +5310,7 @@ def plan_post(handler, lid, q):
         item = chat.item_add(f"**Have this planned: {one(o['title'])}.** The owner pressed “Have this planned” on the page of the investigation “{one(x['title'])}”: {one(o.get('do'))}"
                              + (f" It aims at: {one(o.get('closes'))}." if o.get("closes") else ""),
                              f"[the investigation's page](/line/{lid}#opt-{key}), the option “{one(o['title'])}”, from the owner's button",
-                             f"Have a proposal written as for any experiment: a page with its question, bars and setup, the Judge, then `experiment.py ready`. Then add the line "
+                             f"Have a proposal written as for any experiment: a page with its question, bars and setup, the short proposal `short.md` written through the Writer and checked against `index.md`, the Judge, then `experiment.py ready`. Then add the line "
                              f"`experiment: <its folder>` to this option in {LABREL}/pages/investigations/{lid}.md. Nothing is launched without the owner's approval on the experiment page.",
                              who="agent", line=lid)
         d.setdefault(lid, {})[key] = dict(t=time.time(), title=o["title"], item=item)

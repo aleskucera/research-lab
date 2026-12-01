@@ -22,7 +22,10 @@ looking things up, `figure` for a figure or a page, `other` for anything else.
 Use `fail` in place of `done` if you could not do it, and `wait` if you need a decision before you can go on, with
 the question in the note.
 
-An experiment is started by the Lab, not by you. Write its page with the Bars and Setup sections, then declare it
+An experiment is started by the Lab, not by you. Write its page with the Bars and Setup sections. Once they are
+final, have the Writer write `short.md` beside it as the proposal the owner reads before approving ("The short
+proposal" in `{{LAB}}/pages/guide/experiments.md`), check it against `index.md`, and list in your report which bar sits
+under which question. Then declare it
 ready with the exact command that starts the run, from the top of the project:
 
     python3 {{LAB}}/tools/experiment.py ready <folder of its page> --where <machine> --minutes <expected length> -- <the command that starts the run>

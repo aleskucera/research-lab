@@ -690,6 +690,7 @@ details.exp-run > *:not(summary) { margin-left: .8rem !important; margin-right: 
 .xt-path a { color: var(--fg2); } .xt-path a:hover { color: var(--fg); }
 .xt-path a.qlink { font-weight: 600; }
 .xt-path a.qlink::before { content: ""; display: inline-block; width: .7em; height: .7em; border-radius: 2px; background: var(--qh); margin-right: .45em; vertical-align: .02em; }
+.xt-path a.qlink.proposed::before { background: none; box-shadow: inset 0 0 0 1.5px var(--qh); }   /* a suggested investigation: hollow, as in the panel */
 .xt-path .xp-sep { color: var(--fg3); opacity: .8; }
 .xt-path .xp-chip { color: var(--fg); font-weight: 500; }
 .xt-path .xp-also a.qlink { font-weight: 500; }

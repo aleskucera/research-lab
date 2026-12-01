@@ -103,8 +103,8 @@ Each experiment has a folder `experiments/<date>-<short-name>/` with:
 - **The short page**, `short.md` beside the full record `index.md`, is the owner's page (a trial shape of 30.11.2026
   that the owner is still judging). It is written twice by the Writer: first as a proposal at planning, then rewritten
   as the result after scoring; every number in it is checked against the full record. `index.md` holds the exact bars
-  and setup and is what is fingerprinted and approved. The proposal has a shape of its own, on trial and not yet fixed
-  here. The result has these limits: about 700 words, at most 900; at most 10 numbers in the text; no formula; figures
+  and setup and is what is fingerprinted and approved. The proposal has the shape under "The short proposal" below.
+  The result has these limits: about 700 words, at most 900; at most 10 numbers in the text; no formula; figures
   first, and they carry the numbers the text leaves out. Its fixed order: the question; the answer; the bars (shaped
   as below); what it means and what it does not show; what next; a link to the full record (`index.md`); the words
   used. The text follows "Telling it to the owner" in [the Writer's guide](writer.md). Whenever `short.md` exists, the
@@ -112,12 +112,49 @@ Each experiment has a folder `experiments/<date>-<short-name>/` with:
   closed fold that its link to `index.md` opens; while the page waits for approval, that fold sits inside the approval
   box, above its button. Without `short.md`, the full record as before. The bars, the setup, the approval, the scoring
   and the audit always use `index.md`. `{{LAB}}/lab check` only warns about a short page: a missing section, more than
-  900 words (600 for a proposal), or no count line at the end of the result's bars.
+  900 words (600 for a proposal, without captions and the list of words), or no count line at the end of the
+  result's bars.
 - Write each definition once, in a list at the end of the page under a heading that starts with "Words used": one
   item per term, the term in bold, a colon, then the definition. The app marks the first use of each term in every
   section with a dotted underline and shows its definition in a small pop-up when a reader hovers over it, moves to
   it with the keyboard, or taps it on a phone. The list is folded at the end of the page and opens when the page is
   printed. Authors add no other markup.
+
+### The short proposal
+
+The proposal is the first version of `short.md`, written by the Writer at planning once the bars and setup in
+`index.md` are final; the author checks it against `index.md` before declaring the experiment ready. It was tried
+once, on 1.12.2026, and the owner approved the run from it. Its parts, in this order:
+
+1. **The question** (at most 110 words): what we found before, the doubt or gap this run settles, and why it matters
+   now.
+2. **What we will run** (at most 90 words, after a figure): a drawing that shows what is compared with what, so the
+   reader sees what differs.
+3. **What would count as an answer** (at most 150 words): the bars as questions, each in bold, then in plain words
+   which outcome means yes and which means no. Anything between is "not settled", said once on top. "Can we trust
+   the run?" comes first. Each question has at most one number, rounded, with its meaning. It ends with an italic
+   line counting the tests written down, linked to the exact list in `index.md`.
+4. **What each answer would change** (at most 110 words): what each main outcome means for the decision at hand, and
+   which outcome we expect, if expectations were written down.
+5. **Cost** (at most 50 words): how long, which machine, what it reuses, and what the Judge ruled.
+6. A closing link to `index.md`: "The exact bars and setup you approve".
+7. **Words used on this page**: the definitions.
+
+Limits for the whole page:
+
+- The text has about 450 words, at most 600, not counting figure captions and the list of words.
+- Captions have at most 25 words each. Figures come first.
+- The running text has at most 6 numbers, no bar labels and no formula.
+- `{{LAB}}/lab check` warns above 600 words, counted the same way, and never fails.
+
+Lessons from the trial:
+
+- Every exact bar in `index.md` has a home under one question; when placing the page, the author lists in the report
+  which bar went where.
+- Conditions dropped for brevity, such as "in both random draws", stay exact in `index.md`; the short text does not
+  contradict them.
+- Figures show what is not yet known as empty or question-marked marks.
+- The approval box follows the short text and holds the exact bars folded, above its button.
 
 ### The bars on the short page
 

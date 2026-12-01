@@ -126,7 +126,7 @@ def bash(cmd, cwd, root, labrel):
         tools = os.path.join(root, labrel, "tools")
         tool = os.path.realpath(os.path.join(cwd, w[1]))
         if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py")), os.path.realpath(os.path.join(tools, "line.py"))):
-            return None   # ask.py: a question to an advisor; line.py: suggested questions (lines in the code), which the owner confirms (it writes no page)
+            return None   # ask.py: a question to an advisor; line.py: suggestions on investigations (lines in the code), which the owner confirms; its only page write is merge moving the `Line:` row off a suggested one it folds away (it refuses confirmed ones)
         if tool == os.path.realpath(os.path.join(tools, "write.py")):
             drafts = os.path.join(root, labrel, "state", "drafts")
             for i, a in enumerate(w[2:], 2):
@@ -763,7 +763,7 @@ def main():
     print(f"Refused by the Lab: in the Lab's chat the Archmage does not do the work himself; {why}. "
           f"Do not try another way. For any change or any command, send a Hand (subagent type \"hand\") with a complete brief; for text, use the Writer. "
           f"What you may run yourself, as one plain command each: python3 {labrel}/tools/work.py ..., python3 {labrel}/tools/write.py ... "
-          f"(--out only under {labrel}/state/drafts/), python3 {labrel}/tools/ask.py librarian|arithmancer \"<question>\", python3 {labrel}/tools/line.py list|propose|assign|close-proposal ..., "
+          f"(--out only under {labrel}/state/drafts/), python3 {labrel}/tools/ask.py librarian|arithmancer \"<question>\", python3 {labrel}/tools/line.py list|propose|assign|close-proposal|merge ..., "
           "git status, git log, git diff, git show, ls, pwd.", file=sys.stderr)
     return 2
 
