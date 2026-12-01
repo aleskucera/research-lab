@@ -35,6 +35,8 @@ reads it at every run.
 7. Write the Reading with the Writer
    (`python3 {{LAB}}/tools/write.py "<what to write>" --from <the page> <the result files> --out {{LAB}}/state/drafts/<folder>-reading.md`),
    check every number in it against the files, and place it.
+   A line in square brackets at the top of a draft, such as "[Not yet audited: ...]", is a note for you and does not
+   go on the page; the draft takes the place of what the Reading held, so no paragraph stands on the page twice.
 8. Have the Writer write the short page `short.md` beside `index.md` as the result, replacing the proposal written at
    planning if there is one (`write.py`, `--from` the full record and the result files, `--out
    {{LAB}}/state/drafts/<folder>-short.md`), following "The page" and "The bars on the short page" in [the experiments

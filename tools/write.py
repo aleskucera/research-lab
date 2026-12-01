@@ -21,7 +21,8 @@ Its model and thinking effort are set on its page of the Lab (/cast/writer, kept
 <Lab folder>/state/log/writer.jsonl with its time and tokens.
 
 When a file named with --from is an experiment page that has been scored and not yet audited by the Tracker, the
-returned text begins with one line that names those pages, and the tool says so on standard error.
+returned text begins with one line that names those pages, and the tool says so on standard error. That line is a note
+to whoever places the text: it is taken off before the text goes on a page (strip_mark), and --no-mark leaves it out.
 
 With --out, the task and the --from files are kept beside the draft in <Lab folder>/state/writer_sources.json, so that a
 passage of it that the Scribe sends back can go to the Writer again with the material it was written from.
@@ -99,6 +100,17 @@ def unaudited(sources):
     return "[" + " ".join(parts) + "]" if parts else ""
 
 
+# The line above that names unaudited sources, in either of its forms. It is a note to whoever places the text, never
+# text for a page: whoever places a draft takes it off first (strip_mark), and the page check warns when one is left.
+MARK = re.compile(r"\[(?:Not yet audited: [^\]\n]*?|The audit found problems in: [^\]\n]*?)\]")
+
+
+def strip_mark(text):
+    """The text without the note on unaudited sources, wherever it stands, and without the blank lines it leaves."""
+    text = re.sub(r"(?m)^[ \t]*" + MARK.pattern + r"[ \t]*(?:\n[ \t]*\n|\n|$)", "", text)   # a note on a line of its own, with the blank line after it
+    return re.sub(r"[ \t]*" + MARK.pattern, "", text).strip()   # a note left after a sentence
+
+
 SOURCES = os.path.join(LAB, "state", "writer_sources.json")   # for each draft written with --out: the task and the --from files
 
 
@@ -131,6 +143,7 @@ if __name__ == "__main__":
     ap.add_argument("--words", type=int, default=None)
     ap.add_argument("--effort", default=None, choices=["low", "medium", "high"], help="thinking effort for this call; the default is the setting on /cast/writer")
     ap.add_argument("--quiet", action="store_true", help="do not show in the Lab's list of work")
+    ap.add_argument("--no-mark", action="store_true", help="leave out the line on unaudited sources (the note is printed on standard error only)")
     ap.add_argument("--by", default=None, choices=["chatgpt", "opus"], help="who writes for this call: Claude Opus through the claude command line, or the ChatGPT model through Codex; "
                     "the default follows the family of the Writer in cast.json")
     a = ap.parse_args()
@@ -181,9 +194,12 @@ if __name__ == "__main__":
                 sys.exit("The Writer returned nothing: " + cast.codex_error(r.stdout, r.stderr))
             print(f"(written by {model})", file=sys.stderr)
         mark = unaudited(a.src)
-        if mark:   # the text is built on pages the Tracker has not walked: it says so at its top
+        text = strip_mark(text)   # the Writer may copy a note it found in a source page; it is never text for a page
+        if mark and a.no_mark:
+            print("Note: " + mark[1:-1], file=sys.stderr)
+        elif mark:   # the text is built on pages the Tracker has not walked: it says so at its top, for whoever places it
             text = mark + "\n\n" + text
-            print("Note: " + mark[1:-1] + " The text begins with a line that says so.", file=sys.stderr)
+            print("Note: " + mark[1:-1] + " The text begins with a line that says so; take that line off before placing the text.", file=sys.stderr)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             open(a.out, "w", encoding="utf-8").write(text + "\n"); print(f"written to {a.out} ({len(text.split())} words)")

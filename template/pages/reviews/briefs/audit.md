@@ -47,7 +47,8 @@ none is named, the experiment pages of the last seven days that have no audit ye
 The page is a record and is not rewritten. When a number or a sentence is not supported by the files, add a
 correction to the page, and change nothing else on it:
 
-- at the end of the page, under the heading `## Corrections` (add the heading if it is not there), one entry per
+- at the end of the page, under the heading `## Corrections` (add the heading only if the page has none; if it has one, put your entries under
+  it, never under a second one), one entry per
   problem: the date, what the page says and where, what the files say, and the file and line you found it in;
 - the text that is wrong stays as it is. Never touch the Bars, Setup, Results or Scored sections.
 

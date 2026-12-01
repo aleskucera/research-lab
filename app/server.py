@@ -4324,6 +4324,33 @@ def short_warnings(srel):
     return out
 
 
+def leftover_warnings(rel):
+    """What a placing step left behind on an experiment page, as sentences; noticed by the page check, never counted as
+    problems: a note of the Writer on unaudited sources ("[The audit found problems in: ...]"), a paragraph of 30 words
+    or more that stands twice, a sentence of 15 words or more that stands twice, and more than one Corrections heading."""
+    text = re.sub(r"^(```|~~~).*?^\1", "", read_text(os.path.join(PAGES, rel)), flags=re.M | re.S)   # code is not prose
+    out = []
+    n = len(writelib.MARK.findall(text))
+    if n:
+        out.append(f"{n} leftover note{'s' if n != 1 else ''} of the Writer on unaudited sources (\u201c[The audit found problems in: \u2026]\u201d or \u201c[Not yet audited: \u2026]\u201d)")
+    flat = lambda t: " ".join(writelib.strip_mark(t).split())
+    paras = [flat(p) for p in re.split(r"\n[ \t]*\n", text) if p.strip() and not re.match(r"\s*(\||<|#|!\[)", p)]
+    seen, twice = set(), []
+    for p in paras:
+        if len(p.split()) >= 30:
+            (twice.append(p) if p in seen and p not in twice else seen.add(p))
+    for p in twice:
+        out.append(f"the same paragraph stands {paras.count(p)} times (\u201c{' '.join(p.split()[:10])} \u2026\u201d)")
+    sents = [x for p in paras for x in re.split(r"(?<=[.!?])\s+(?=[A-Z*])", p.lstrip("-* ")) if len(x.split()) >= 15]
+    again = [x for x in dict.fromkeys(sents) if sents.count(x) > 1 and not any(x in p for p in twice)]
+    for x in again:
+        out.append(f"the same sentence stands {sents.count(x)} times (\u201c{' '.join(x.split()[:10])} \u2026\u201d)")
+    k = len(re.findall(r"^## +Corrections?\s*$", text, re.M))
+    if k > 1:
+        out.append(f"{k} headings \u201cCorrections\u201d; their entries belong under one")
+    return out
+
+
 # ------------------------------------------------------------------ cards, and the audit mark after a link to an experiment
 A_TAG = re.compile(r'<a\b[^>]*?\bhref="([^"#?]+)[^"]*"[^>]*>.*?</a>', re.S)
 EXP_LINK = re.compile(r"experiments/([^/]+)(?:/(?:index\.md)?)?")
@@ -5221,6 +5248,7 @@ def open_items_post(handler, q):
 # her for one second look. There is no step in the program that opens a third round: what still fails is shown to
 # the owner on the report page of the check (/text/<id>, /proof/<id>, /look/<id>) and raised as a quiet item.
 import checks as checklib  # noqa: E402  the checks in rounds (tools/checks.py)
+import write as writelib  # noqa: E402  the Writer's tool: its note on unaudited sources, taken off before text is placed (tools/write.py)
 
 RULE_FINDINGS = "a findings page was changed"
 RULE_WATCHED = "a watched file was changed"
@@ -5556,13 +5584,14 @@ def text_writer(cid):
             continue
         task0, src = writer_sources(p["where"])
         task = (f"Rewrite one passage of the file {c['target']} so that it meets the note below. Change only what the note names: keep every other sentence, every number, unit, "
-                f"symbol, citation and piece of markup as it is. Return only the rewritten passage, in the {markup} of the file, ready to put in its place.\n\nThe passage:\n<<<\n{p['where']}\n>>>\n\n"
+                f"symbol, citation and piece of markup as it is. Return only the rewritten passage, in the {markup} of the file, ready to put in its place. "
+                "The passage sits inside a longer text that stays as it is around it: return only what replaces these exact words, with no blank line in it unless the passage has one, "
+                "and do not repeat what the sentences before or after it already say.\n\nThe passage:\n<<<\n{p['where']}\n>>>\n\n"
                 f"The note of the Scribe, who reads texts against the writing guide: the rule \u201c{p['rule']}\u201d is broken; a rewrite must achieve: {p['aim']}\n\n"
                 + (f"The passage was written for this task: {task0[:1500]}\nIts sources are named with --from." if task0 else "Its sources are not known; use the file itself."))
         out = os.path.join(d, f"rewrite-{p['k']}.md")
-        r = subprocess.run([sys.executable, WRITE_TOOL, task, "--from", c["target"], *src, "--out", out], capture_output=True, text=True, timeout=1000, cwd=ROOT, env=child_env())
-        text = read_text(out).strip() if r.returncode == 0 else ""
-        text = re.sub(r"^\[Not yet audited[^\]]*\]\s*", "", text)
+        r = subprocess.run([sys.executable, WRITE_TOOL, task, "--from", c["target"], *src, "--out", out, "--no-mark"], capture_output=True, text=True, timeout=1000, cwd=ROOT, env=child_env())
+        text = writelib.strip_mark(read_text(out)) if r.returncode == 0 else ""   # the note on unaudited sources is never text for the page
         checklib.change(cid, lambda dd, k=p["k"], text=text, err=(r.stderr or r.stdout).strip()[-300:], src=src: next(x for x in dd["passages"] if x["k"] == k).update(
             rewrite=text or None, error=None if text else ("the Writer returned nothing: " + err), sources=src))
     c = checklib.load(cid)
@@ -5570,6 +5599,23 @@ def text_writer(cid):
         check_open_round(c, 2, RULE_REWRITE, text_request(c, 2))
     else:
         text_close(cid)
+
+
+def rewrite_problem(page, where, new):
+    """Why a rewrite that passed the second look must still not be placed in place of `where`, or "": it would split the
+    paragraph the passage sits in, it is far longer than the passage (it restates the text around it), or it repeats
+    a sentence that is already on the page outside the passage."""
+    if re.search(r"\n[ \t]*\n", new.strip()) and not re.search(r"\n[ \t]*\n", where):
+        return "not placed: the rewrite is several paragraphs, where the passage was part of one"
+    nw, ow = len(new.split()), len(where.split())
+    if nw > max(3 * ow, ow + 60):
+        return f"not placed: the rewrite has {nw} words for a passage of {ow}, so it likely restates the text around the passage"
+    flat = lambda t: " ".join(t.split())
+    rest = flat(page.replace(where, " ", 1))
+    for sent in re.split(r"(?<=[.!?])\s+", flat(new)):
+        if len(sent.split()) >= 10 and sent not in flat(where) and sent in rest:
+            return f"not placed: the rewrite repeats a sentence that is already on the page (\u201c{sent[:80]}\u2026\u201d)"
+    return ""
 
 
 def text_round2(c):
@@ -5597,7 +5643,10 @@ def text_round2(c):
         cur = checklib.load(c["id"])
         now = read_text(os.path.join(ROOT, cur["target"]))
         now = now if cur.get("apply") else proposed_text(cur, now)[0]
-        st, why = text_change(cur, p["where"] if checklib.occurrences(now, p["where"]) == 1 else where, final, "rewrite", p["k"])
+        old = p["where"] if checklib.occurrences(now, p["where"]) == 1 else where
+        final = writelib.strip_mark(final)
+        why = rewrite_problem(now, old, final)
+        st, why = ("refused", why) if why else text_change(cur, old, final, "rewrite", p["k"])
         checklib.change(c["id"], lambda d, k=p["k"], st=st, why=why, final=final: next(x for x in d["passages"] if x["k"] == k).update(passed=True, final=final, status=st, why=why))
     text_close(c["id"])
 
@@ -5607,11 +5656,11 @@ def text_close(cid):
         d.update(state="closed", round=None, closed=time.time())
     checklib.change(cid, put)
     c = checklib.load(cid)
-    still = [p for p in c.get("passages") or [] if p.get("passed") is False or p.get("error")]
+    still = [p for p in c.get("passages") or [] if p.get("passed") is False or p.get("error") or p.get("status") == "refused"]
     if still:
         n = len(still)
         tell("editor", f"After one round: {os.path.basename(c['target'])}",
-             f"{n} passage{'s' if n != 1 else ''} of {c['target']} still {'break' if n != 1 else 'breaks'} the writing guide after one round with the Writer. "
+             f"{n} passage{'s' if n != 1 else ''} of {c['target']} still {'break' if n != 1 else 'breaks'} the writing guide, or {'were' if n != 1 else 'was'} not placed, after one round with the Writer. "
              f"The Lab sends nothing back again; the passage, both versions and the Scribe's notes are on the page of the check for you to decide.", link=f"/text/{cid}", page=c.get("page"))
 
 
@@ -6991,12 +7040,17 @@ def check():
             print(f"FAIL {rel} shown with its full record: {e!r}"); bad += 1
         for w in short_warnings(rel):
             print(f"WARN {rel}: {w}"); warned += 1
+    for rel in sorted(all_pages()):   # an experiment's full record: what a placing step left behind is noticed, not counted
+        r = rel.replace(os.sep, "/")
+        if r.startswith("experiments/") and r.endswith("/index.md"):
+            for w in leftover_warnings(rel):
+                print(f"WARN {rel}: {w}"); warned += 1
     for name, rec in sorted(experiment.load().items()):   # noticed, not counted: a run that ended without the two reports
         if isinstance(rec, dict) and rec.get("launch") and rec.get("ended"):
             for f, who in (("time.md", "the Clockwright's report on time"), ("resources.md", "the Vaultwarden's report on resources")):
                 if not os.path.exists(os.path.join(PAGES, "experiments", name, f)):
                     print(f"NOTE experiments/{name}: the run ended and {who} ({f}) is not in its folder")
-    print(f"{sum(1 for _ in all_pages())} pages checked, {bad} problem{'s' if bad != 1 else ''}" + (f", {warned} warning{'s' if warned != 1 else ''} on short pages (not counted)" if warned else ""))
+    print(f"{sum(1 for _ in all_pages())} pages checked, {bad} problem{'s' if bad != 1 else ''}" + (f", {warned} warning{'s' if warned != 1 else ''} (not counted)" if warned else ""))
     return bad
 
 
