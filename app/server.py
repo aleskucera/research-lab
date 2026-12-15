@@ -34,6 +34,7 @@ import cast as castlib  # noqa: E402  the registry of characters, their lessons 
 import cards  # noqa: E402  the cards of families of scripts and their flags (tools/cards.py)
 import experiment  # noqa: E402  the state of an experiment and what a launch needs (tools/experiment.py)
 import rules  # noqa: E402  the queue of rule runs (tools/rules.py)
+import send as joblib  # noqa: E402  the jobs the Archmage hands to the Lab (tools/send.py)
 import line as lines  # noqa: E402  lines of inquiry: lines.json and the Line: rows of experiment pages (tools/line.py)
 import commit as commitlib  # noqa: E402  the changes of the project's repository, the proposal, the two buttons (tools/commit.py)
 import chatelaine as chat  # noqa: E402  the open items, her daily looks, the briefing and the daily log (tools/chatelaine.py)
@@ -42,6 +43,7 @@ from dates import eu_date, eu_text, eu_when  # noqa: E402  dates as a person rea
 from project import LABREL, PAGES, ROOT, STATE  # noqa: E402
 import ownernote  # noqa: E402  the note for the owner that closes a review: verdict, effect, todo, level (tools/ownernote.py)
 import notation_web  # noqa: E402  the change sets of the notation page: their pages, the log, the owner's buttons (app/notation_web.py, tools/notation.py)
+import findings_web  # noqa: E402  the findings: a page per finding, their list, the owner's confirmation of a level (app/findings_web.py)
 
 ASSETS = os.path.join(HERE, "assets")
 WORK_TOOL = os.path.join(APP, "tools", "work.py")
@@ -674,8 +676,9 @@ def research_tabs(X, L, hue, cur, cur_name):
     for x in L.values():
         if x.get("findings"):
             of.setdefault("/" + x["findings"], []).append(x["id"])
-    rows = []
-    for u, t in section_pages("findings"):
+    rows = findings_web.nav_rows(cur) or []
+    fd_on = bool(rows)
+    for u, t in section_pages("findings") if not fd_on else [(u, t) for u, t in section_pages("findings") if not findings_web.read(u.rsplit("/", 1)[-1][:-3]) and not u.endswith("/order.md")]:
         qs = of.get(u, [])
         tip = (" · investigation: " + "; ".join(L[q]["title"] for q in qs)) if qs else ""
         sub = (E(L[qs[0]]["title"]) + (f" +{len(qs) - 1}" if len(qs) > 1 else "")) if qs else ""
@@ -764,7 +767,7 @@ def nav_html(cur):
     strip += f'<a class="strip-gear" href="/settings" title="Lab settings and manual" aria-label="Lab settings and manual">{mark("gear")}</a>'
     if cur_name in X:
         cur_sec = "@qe"   # Questions or Experiments, whichever the reader used last
-    elif cur.startswith("/findings/"):
+    elif cur.startswith(("/findings/", "/finding/")):
         cur_sec = "findings"
     elif cur.startswith("/library/"):
         cur_sec = "library"
@@ -935,7 +938,7 @@ def shell(title, cur, body, toc=(), extra="", chat=None):
     adv = castlib.advisors()
     short = lambda c: c["name"][4:] if c["name"].startswith("The ") else c["name"]  # noqa: E731
     advisors_bar = "".join(f'<button class="pp adv" data-open="adv:{cid}" data-adv="{cid}" type="button" style="--c:{E(c.get("color", ""))}" title="Talk with {E(c["name"][0].lower() + c["name"][1:])}">{pic(c["portrait"], 44)}'
-                           f'<span class="count" hidden></span><span class="shield" hidden></span><span class="pp-t">{E(short(c))}<small>idle</small></span></button>' for cid, c in adv.items() if castlib.in_bar(c))
+                           f'<span class="count" hidden></span><span class="shield" hidden></span><span class="pp-t">{E(short(c))}<small>idle</small></span></button>' for cid, c in talkers().items() if castlib.in_bar(c))
     sel_words = {"citations": "Ask the Librarian", "proof": "Discuss with the Arithmancer", "skeptic": "Test this with the Duelist"}
     sel_more = "".join(f'<button type="button" data-sel="{cid}">{pic(c["portrait"], 18)}{E(sel_words.get(cid, "Ask " + c["name"]))}</button>' for cid, c in reversed(list(adv.items())))
     seen = {}   # a name that appears twice ("Corrections") is numbered in the list from its second time, so the entries can be told apart
@@ -943,11 +946,16 @@ def shell(title, cur, body, toc=(), extra="", chat=None):
     def toc_name(n):
         seen[n] = seen.get(n, 0) + 1
         return n if seen[n] == 1 else f"{n} ({seen[n]})"
+    wp = writer_page_of(cur) if not chat and WRITER in reg else None
+    if wp:   # on a content page: a thread with the Writer about this page
+        body = (f'<div class="talk-w"><button type="button" class="talk-writer" data-writer-page="{E(wp)}" data-title="{E(title)}" title="Ask the Writer what this page says, or to reword a passage">'
+                f'{pic(reg[WRITER]["portrait"], 22, FACE18)}Talk with the Writer about this page</button></div>') + body
     tocs = (f'<nav class="toc" aria-label="On this page"><div class="toc-h">On this page</div>' + "".join(f'<a href="#{i}">{html.escape(toc_name(n))}</a>' for i, n in toc) + "</nav>") if toc else ""
     return f"""<!doctype html><html lang="en" data-theme="dark" data-colors="{E(project.config()["colors"])}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}{" · " + html.escape(pname) if pname else ""} · Research Lab</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="stylesheet" href="/assets/app.css?v={asset_v()}">
 {READ_JS}
 </head>
@@ -1076,7 +1084,8 @@ def with_lessons(cid, text):
 
 
 def ask_owl(page, selection, question, history):
-    """One answer from Codex (signed in with the ChatGPT plan), read-only, nothing kept on its side."""
+    """One answer, read-only, nothing kept on the other side. The engine follows her family in cast.json: "claude" runs
+    the claude command line (model and effort from her settings, only the tools that read), "chatgpt" runs Codex."""
     parts = [with_lessons("owl", brief("owl"))]
     if page:
         parts.append(f"The scientist is reading this page of the Lab: {LABREL}/pages/{page}\nRead it first.")
@@ -1085,6 +1094,8 @@ def ask_owl(page, selection, question, history):
     if selection:
         parts.append("They selected this passage on the page:\n<<<\n" + selection[:4000] + "\n>>>")
     parts.append("Their question now:\n" + (question or "Explain this passage."))
+    if (castlib.registry().get("owl") or {}).get("family") == "claude":
+        return ask_owl_claude("\n\n".join(parts))
     problem = castlib.codex_problem()
     if problem:   # said in her chat; no run is recorded, because nothing ran
         return None, problem
@@ -1111,6 +1122,49 @@ def ask_owl(page, selection, question, history):
             tin, tout = castlib.codex_usage(r.stdout if r else "")
             castlib.log_put(castlib.record(run=castlib.new_run(), who="owl", name="Question", started=t0, ended=time.time(), status=status,
                                            model=castlib.codex_model("owl"), tokens_in=tin, tokens_out=tout))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def ask_owl_claude(prompt):
+    """The owl through `claude -p`: the tools that only read, no session kept, one JSON answer; (text, None) or (None, the problem in plain words)."""
+    s = (castlib.registry().get("owl") or {}).get("settings") or {}
+    want = str(s.get("model") or "") or "opus"
+    cmd = ["claude", "-p", prompt, "--model", want, "--tools", "Read,Grep,Glob", "--allowed-tools", "Read,Grep,Glob",
+           "--permission-mode", "dontAsk", "--no-session-persistence", "--output-format", "json"]
+    if s.get("effort") in castlib.EFFORTS:
+        cmd += ["--effort", s["effort"]]
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}   # a call from inside Claude Code is otherwise refused as nested
+    t0, status, model, tin, tout = time.time(), "failed", want, None, None
+    OWL_RUN.append(t0)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=240, stdin=subprocess.DEVNULL, cwd=ROOT, env=env)
+        try:
+            ev = json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            ev = {}
+        if not isinstance(ev, dict):
+            ev = {}
+        mu = ev.get("modelUsage") or {}
+        model = max(mu, key=lambda m: mu[m].get("outputTokens") or 0) if mu else want
+        tin, tout = claude_usage(ev)
+        text = str(ev.get("result") or "").strip()
+        if ev.get("is_error") or not text:
+            why = (text or str(ev.get("subtype") or "") or ((r.stderr or "").strip().splitlines() or ["no answer"])[-1])[:300]
+            if re.search(r"usage limit|rate limit|limit reached|out of extra usage", why, re.I):
+                return None, "Claude is over its usage limit; ask again later. (" + why + ")"
+            return None, "Claude gave no answer: " + why
+        status = "done"
+        return text, None
+    except FileNotFoundError:
+        return None, "The claude command line is not installed on this computer."
+    except subprocess.TimeoutExpired:
+        return None, "No answer within four minutes."
+    finally:
+        OWL_RUN.remove(t0)
+        try:   # the log holds the time and the tokens only: her chats are not saved, so never the question or the answer
+            castlib.log_put(castlib.record(run=castlib.new_run(), who="owl", name="Question", started=t0, ended=time.time(), status=status,
+                                           model=model, tokens_in=tin, tokens_out=tout))
         except Exception:  # noqa: BLE001
             pass
 
@@ -1312,8 +1366,110 @@ def needs_view():
                             level="warn", open="page:" + d["link"] if str(d.get("link") or "").startswith("/") else "news"))
     out += notation_web.needs()   # a change set of the notation page that waits for the owner's Agree or Decline
     out += flag_needs()   # a flag of a card whose cost so far has reached the cost of its fix (experiment.flag_histories)
-    out = [dict(x, old=now - (x.get("t") or now) > 86400, who=x["who"] if x["who"] in reg else "herald") for x in out if x["key"] not in dis]
-    return sorted(out, key=lambda x: (x["old"], x["level"] != "bad", -(x.get("t") or 0)))
+    gone = set(dis) | set(needs_load().get("handed") or {})
+    out = [dict(x, old=now - (x.get("t") or now) > 86400, who=x["who"] if x["who"] in reg else "herald") for x in out if x["key"] not in gone]
+    out = sorted(out, key=lambda x: (x["old"], x["level"] != "bad", -(x.get("t") or 0)))
+    seen, one = set(), []   # one item per thing that waits: two open entries of the same name (an approval raised twice) show as the newest
+    for x in sorted(out, key=lambda x: -(x.get("t") or 0)):
+        k = (x["level"], x.get("title")) if x["level"] == "warn" and x["key"].startswith("w|") and WAIT_FOR_LAUNCH.match(x.get("title") or "") else x["key"]
+        if k not in seen:
+            seen.add(k); one.append(x["key"])
+    keep = set(one)
+    return [x for x in out if x["key"] in keep]
+
+
+def needs_handed():
+    """What the owner handed to the Archmage with "Have it finished" in the last day, newest first."""
+    now = time.time()
+    h = needs_load().get("handed") or {}
+    return sorted((dict(v, key=k) for k, v in h.items() if isinstance(v, dict) and now - (v.get("handed") or 0) < 86400), key=lambda v: -(v.get("handed") or 0))
+
+
+def needs_finish_text(it, facts, byline=None):
+    """The message the Archmage gets when the owner clicks "Have it finished" on an item that did not finish."""
+    reg = castlib.registry()
+    who = (reg.get(it.get("who")) or {}).get("name") or it.get("who") or "someone"
+    who = who[0].lower() + who[1:] if re.match(r"(A|An|The) ", who) else who
+    when = time.strftime("%H:%M on %-d.%-m.%Y", time.localtime(it["t"])) if it.get("t") else "a time not recorded"
+    lines = [f"The owner clicked “Have it finished” on a notification. Work that did not finish: {it.get('title') or 'not named'} ({byline or who + ', ' + when}).",
+             f"What the Lab recorded: {(it.get('what') or 'did not finish').rstrip('.')}."]
+    lines += [f"- {f}" for f in facts]
+    lines.append("Find out what was left undone and have it completed; if nothing is left to do, say so in one line.")
+    return "\n".join(lines)
+
+
+def needs_finish_facts(key):
+    """The item of the list with this key (it must not have finished) and what the Lab knows about it, as lines."""
+    it = next((x for x in needs_view() if x["key"] == key), None)
+    if not it or it.get("level") != "bad":
+        return None, []
+    facts = []
+    if key.startswith("w|"):
+        w = next((w for w in work_file() if "w|" + item_key(w) == key), None) or {}
+        facts.append(f"Work entry: “{w.get('name')}”, run {w.get('run')}, status {w.get('status')}" + (f", sent by {w.get('sent_by')}" if w.get("sent_by") else "")
+                     + (f" ({w['because']})" if w.get("because") else "") + ".")
+        if w.get("asked"):
+            facts.append(f"It was asked: {' '.join(str(w['asked']).split())[:400]}")
+        if w.get("page"):
+            facts.append(f"Page: {LABREL}/pages/{w['page']}")
+        rl = {i["id"]: i for i in rules.load()}
+        e = rl.get(w.get("rule_run") or w.get("job") or "")
+        if not e and w.get("sent_by") == "rule":   # failed by the server itself: the run of the same reviewer, page and rule that ended with it
+            e = next((i for i in rl.values() if i.get("who") == w.get("who") and i.get("page") == w.get("page") and i.get("because") == w.get("because")
+                      and abs((i.get("ended") or 0) - (w.get("ended") or 0)) < 30), None)
+        if w.get("job") or (e and e.get("kind") == "job"):
+            jid = w.get("job") or e["id"]
+            rep = os.path.join(joblib.DIR, jid + ".md")
+            facts.append(f"Job {jid} (sent with send.py); its report: {os.path.relpath(rep, ROOT)}" + ("" if os.path.exists(rep) else " (not written)") + f"; `python3 {LABREL}/tools/send.py status {jid}` shows how it stands.")
+        elif e:
+            logs = [os.path.join(RULE_DIR, e["id"] + s) for s in (".failed.jsonl", ".failed.jsonl.err", ".jsonl", ".jsonl.err")]
+            got = [os.path.relpath(f, ROOT) for f in logs if os.path.exists(f)]
+            facts.append(f"Rule run {e['id']} ({e.get('who')}, rule: {e.get('because')}, status {e.get('status')})" + (f"; its log: {', '.join(got)}" if got else "; no log was kept")
+                         + (f"; error: {e['error']}" if e.get("error") else "") + ".")
+    if it.get("link") and not any(f.endswith("/pages" + it["link"]) for f in facts):
+        facts.append(f"Leads to: {it['link']}")
+    return it, facts
+
+
+def needs_finish(key, local=None):
+    """The owner's "Have it finished": the item goes to the Archmage as a message (at once, or waiting for the end of his
+    turn) and leaves the list, recorded as handed. local: the facts of a failed cluster job, which only the browser lists."""
+    if not isinstance(key, str) or not key or len(key) > 300:
+        return dict(error="no item named")
+    with LOCK:
+        h = needs_load().get("handed") or {}
+    if key in h:
+        return dict(error="This was already handed to the Archmage at " + time.strftime("%H:%M", time.localtime(h[key].get("handed") or 0)) + ".")
+    m = re.fullmatch(r"job\|([A-Za-z0-9_.-]+)\|([0-9_]+)", key)
+    if m:   # a cluster job: what the server's last look at the machine says, else what the browser sent
+        mc = next((x for x in machines_client() if x["name"] == m.group(1)), None)
+        if not mc:
+            return dict(error="There is no such machine in lab.json.")
+        j = next((j for j in (STATUS["hosts"].get(m.group(1)) or {}).get("done") or [] if str(j.get("id")) == m.group(2)), None)
+        lo = local if isinstance(local, dict) else {}
+        name = str((j or {}).get("name") or lo.get("name") or "a job")[:120]
+        state = str((j or {}).get("state") or lo.get("state") or "did not complete")[:60].replace("_", " ")
+        if j is None and not lo:
+            return dict(error="The Lab does not know this job.")
+        it = dict(key=key, who="herald", title=f"{name} on {mc['label']}", what=state, t=time.time(), level="bad")
+        facts = [f"Cluster job {m.group(2)} on {mc['label']} (ssh alias {m.group(1)}), named {name}, ended {state}"
+                 + (f" after {j['elapsed']} of {j['limit']} asked, partition {j.get('partition')}" if j else "") + ".",
+                 f"`sacct -j {m.group(2)}` on {m.group(1)} shows its record; its output files are where its script writes them."]
+    else:
+        it, facts = needs_finish_facts(key)
+        if not it:
+            return dict(error="This item is no longer on the list, or it is not one that did not finish.")
+    text = needs_finish_text(it, facts, ("a cluster job, found ended by the Lab's look at the machine at " + time.strftime("%H:%M on %-d.%-m.%Y")) if m else None)
+    with LOCK:
+        d = needs_load()
+        if key in (d.get("handed") or {}):
+            return dict(error="This was already handed to the Archmage.")
+        d.setdefault("handed", {})[key] = dict(handed=time.time(), title=it.get("title") or "", who=it.get("who"), what=it.get("what") or "", t=it.get("t"))
+        cut = time.time() - 14 * 86400
+        d["handed"] = {k: v for k, v in d["handed"].items() if (v.get("handed") or 0) > cut}
+        castlib.write_atomic(NEEDS_FILE, json.dumps(d, indent=1) + "\n")
+    w = arch_message(text, mark=dict(via="finish", headline=f"Have it finished: {it.get('title') or 'an item'}"))
+    return dict(ok=True, waits=bool(w), text=text)
 
 
 def needs_dismiss(key):
@@ -1338,7 +1494,7 @@ def herald_loop():
 # ------------------------------------------------------------------ the Archmage: a chat with Claude Code
 ARCH_FILE = os.path.join(STATE, "archmage.json")
 ARCH_LOCK = threading.Lock()
-ARCH_RUN = dict(busy=False, activity="", partial="", proc=None, since=0, trace=[])
+ARCH_RUN = dict(busy=False, activity="", partial="", proc=None, since=0, trace=[], activity_t=0)
 ARCH_MODES = ("auto", "acceptEdits", "plan")
 
 
@@ -1361,17 +1517,51 @@ def arch_work(verb, note=None, asked=None, rule=None):
     subprocess.run(cmd, capture_output=True)
 
 
-def arch_start(text, summon=None, rule=None):
+def arch_start(text, summon=None, rule=None, mark=None):
     """Start one turn in the background. Returns a sentence if he is busy, else None.
     summon: the character the owner asked for from its page; its run in this turn is marked as sent by "you".
     rule: the name of the rule that starts this turn, when the owner did not write the message; the turn is then
-    marked as started by a rule in the chat, in the list of work and in his history. The guard holds as in any turn."""
+    marked as started by a rule in the chat, in the list of work and in his history. The guard holds as in any turn.
+    mark: for an owner's message sent by a button rather than typed: {via, headline}, shown with it in the chat."""
     with ARCH_LOCK:
         if ARCH_RUN["busy"]:
             return "The Archmage is still working on the last message."
-        ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False, trace=[], refused=0)
-    threading.Thread(target=arch_run, args=(text, summon, rule), daemon=True).start()
+        ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False, trace=[], refused=0, activity_t=time.time())
+    threading.Thread(target=arch_run, args=(text, summon, rule, [dict(mark, text=text)] if mark else None), daemon=True).start()
     return None
+
+
+def arch_message(text, mark=None):
+    """A message of the owner from the chat. When he is in a turn (or messages already wait), it waits and is delivered
+    when the turn ends; else it starts a turn. Returns the waiting entry, or None when a turn was started.
+    mark: {via, headline} for a message that a button of the owner wrote (via "finish": "Have it finished" on the list)."""
+    import uuid
+    w = dict(id=uuid.uuid4().hex[:10], text=text, t=time.time(), **({k: str(v) for k, v in mark.items() if k in ("via", "headline")} if mark else {}))
+    with ARCH_LOCK:
+        d = arch_state()
+        if ARCH_RUN["busy"] or d.get("waiting"):
+            d.setdefault("waiting", []).append(w); arch_save(d)
+            queued = True
+        else:
+            queued = False
+    if not queued and arch_start(text, mark=mark):   # he started a turn of a rule in between: the message waits after all
+        with ARCH_LOCK:
+            d = arch_state(); d.setdefault("waiting", []).append(w); arch_save(d)
+        queued = True
+    if queued and not ARCH_RUN["busy"]:
+        arch_inbox()
+    return w if queued else None
+
+
+def arch_unwait(wid):
+    """The owner takes back a message that still waits. True when it was removed (it had not been delivered)."""
+    with ARCH_LOCK:
+        d = arch_state()
+        left = [w for w in d.get("waiting") or [] if w.get("id") != wid]
+        if len(left) == len(d.get("waiting") or []):
+            return False
+        d["waiting"] = left; arch_save(d)
+        return True
 
 
 # What happened in one turn of the chat, in order: the rows shown under a reply. Built from the events that
@@ -1434,6 +1624,9 @@ class Trace:
         elif name == "Bash" and re.search(r"(^|[\s/])tools/write\.py(\s|$)", what):
             w, _ = guard_words(what)
             row = dict(k="writer", who="writer", desc=" ".join(str(w[2] if w and len(w) > 2 else "").split())[:160], status="running", t=now, sent_by=self.owner, tool=name, what=what[:300])
+        elif name == "Bash" and re.search(r"(^|[\s/])tools/send\.py\s+(hand|continue)\s", what):   # a job handed to the Lab
+            w, _ = guard_words(what)
+            row = dict(k="job", tool=name, what=w[2] if w and len(w) > 2 else "", desc=" ".join(str(w[3] if w and len(w) > 3 else "").split())[:160], t=now)
         elif name == "Bash":
             row = dict(k="ran", tool=name, what=what[:300], t=now)
         else:
@@ -1636,7 +1829,10 @@ def claude_follow(cmd, env, run, trace, notes, unarmed):
                     elif b.get("type") == "tool_use":
                         i = b.get("input") or {}
                         what = i.get("description") or i.get("file_path") or i.get("pattern") or i.get("query") or i.get("url") or i.get("command") or i.get("subagent_type") or i.get("summary") or ""
-                        run.update(activity=(b.get("name", "") + ": " + str(what))[:140])
+                        run.update(activity=(b.get("name", "") + ": " + str(what))[:140], activity_t=time.time())
+            elif ev.get("type") == "user" and not ev.get("parent_tool_use_id") and not ev.get("agent_id") and isinstance((ev.get("message") or {}).get("content"), list) \
+                    and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in ev["message"]["content"]):
+                run.update(activity="thinking", activity_t=time.time())   # his step came back: he is no longer on it
             elif ev.get("type") == "system" and ev.get("subtype") == "init":
                 model = ev.get("model") or model
             elif ev.get("type") == "system" and ev.get("subtype") == "task_started":
@@ -1744,14 +1940,21 @@ def guard_notes(notes):
     return armed, blocked
 
 
-def arch_run(text, summon=None, rule=None):
-    """One turn: run Claude Code without a terminal, in the lasting session of the Lab, and follow its steps."""
+def arch_run(text, summon=None, rule=None, shown=None, headline=None):
+    """One turn: run Claude Code without a terminal, in the lasting session of the Lab, and follow its steps.
+    shown: the owner's messages as shown in the chat, when several waiting ones are delivered in this one turn;
+    headline: for a turn started by a rule, a short line shown above its (folded) text."""
     import uuid
     with ARCH_LOCK:
         d = arch_state()
         if not d["session"]:
             d["session"], d["started"] = str(uuid.uuid4()), False
-        d["chat"].append(dict(role="you", text=text, t=time.time(), **(dict(rule=rule) if rule else {}))); arch_save(d)
+        now = time.time()
+        if shown:   # each a text, or a waiting entry (with via and headline when a button wrote it)
+            d["chat"] += [dict(role="you", t=now, delivered=True, **({k: x[k] for k in ("text", "via", "headline") if x.get(k)} if isinstance(x, dict) else dict(text=x))) for x in shown]
+        else:
+            d["chat"].append(dict(role="you", text=text, t=now, **(dict(rule=rule) if rule else {}), **(dict(headline=headline) if headline else {})))
+        arch_save(d)
         sid, started = d["session"], d["started"]
     st = (castlib.registry().get("main") or {}).get("settings") or {}
     mode = st.get("permission_mode") if st.get("permission_mode") in ARCH_MODES else "auto"
@@ -1820,14 +2023,25 @@ def arch_run(text, summon=None, rule=None):
     cmdw += ["--usage-scope", "turn", "--session", sid]
     subprocess.run(cmdw, capture_output=True)
     ARCH_RUN.update(busy=False, activity="", partial="", proc=None, stopped=False, trace=[], refused=0)
+    try:   # what waited for the end of this turn: the owner's messages, then the reports of jobs that ended
+        arch_inbox()
+    except Exception as e:  # noqa: BLE001  the rules loop tries again
+        print(f"archmage: inbox: {e!r}", flush=True)
 
 
 def arch_view():
     with ARCH_LOCK:
         d = arch_state()
     chat = [dict(m, html=md_chat(m["text"]) if m["role"] != "you" else None) for m in d["chat"][-60:]]
-    return dict(chat=chat, busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], trace=ARCH_RUN.get("trace") or [] if ARCH_RUN["busy"] else [],
-                partial=md_chat(ARCH_RUN["partial"]) if ARCH_RUN["busy"] and ARCH_RUN["partial"] else "")
+    busy, trace = ARCH_RUN["busy"], ARCH_RUN.get("trace") or [] if ARCH_RUN["busy"] else []
+    activity, act_t = ARCH_RUN["activity"], ARCH_RUN.get("activity_t") or ARCH_RUN["since"]
+    held = [r for r in trace if r.get("k") == "sent" and r.get("status") == "running"]
+    if busy and held:   # his turn waits for a helper he started inside it: say so, and for how long
+        r = held[0]
+        who = "a Hand" if r.get("who") == "worker" else ((castlib.registry().get(r.get("who")) or {}).get("name") or "a helper")
+        activity, act_t = f"waiting for {who}" + (f": {r['desc']}" if r.get("desc") else "") + (f" ({r['doing']})" if r.get("doing") else ""), r.get("t") or act_t
+    return dict(chat=chat, busy=busy, activity=activity, activity_t=act_t, since=ARCH_RUN["since"], trace=trace,
+                partial=md_chat(ARCH_RUN["partial"]) if busy and ARCH_RUN["partial"] else "", waiting=d.get("waiting") or [], jobs=jobs_view(), now=time.time())
 
 
 def arch_refused():
@@ -1949,7 +2163,7 @@ def adv_prompt(cid, t, text):
     if t.get("preface"):
         parts.append("This thread was opened from your list of things to discuss with the owner. The item, as it is shown to the owner as your first message:\n<<<\n" + t["preface"] + "\n>>>")
     if t.get("page"):
-        parts.append(f"It is about this page of the Lab: {LABREL}/pages/{t['page']}\nRead it first.")
+        parts.append(writer_about(t["page"]) if cid == WRITER else f"It is about this page of the Lab: {LABREL}/pages/{t['page']}\nRead it first.")
     if t.get("paper"):
         parts.append("This thread is the discussion of the paper of that note, shown at the end of the note's page in the Library; every later message of the owner "
                      "here is about this paper. Keep your note as it is unless the owner asks you to change it.")
@@ -1961,7 +2175,7 @@ def adv_prompt(cid, t, text):
 def adv_start(cid, tid, text, by="you", depth=None):
     """Start one run of an advisor in a thread, in the background. Returns a sentence when it cannot start, else None.
     depth: for this message only, one of ADV_DEPTH (a paper's thread in the Library chooses it per message)."""
-    c = castlib.advisors().get(cid)
+    c = talkers().get(cid)
     if not c:
         return "There is no such advisor."
     with ADV_LOCK:
@@ -1990,12 +2204,23 @@ def adv_run(cid, tid, text, by, depth=None):
         t["updated"] = t0
         return dict(t), prompt
     t, prompt = adv_change(cid, begin)
-    frame = ADV_FRAME.format(name=c["name"], date=eu_date(time.localtime()), can=ADV_CAN.get(cid, "").format(lab=LABREL))
-    cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--append-system-prompt", frame + with_lessons(cid, brief(cid))]
-    m = agent_model(c)   # the setting on the advisor's page
-    cmd += (["--model", m] if m != "inherit" else []) + (["--resume", t["session"]] if t.get("started") else ["--session-id", t["session"]])
-    extra, notes = arch_guard(t["session"], ADV_PROFILE[cid])
-    cmd += extra
+    if cid == WRITER:   # the tools that only read, as for the owl: no guard is needed, since he can neither edit nor run anything
+        chat_brief = next((os.path.join(ROOT, x["path"]) for x in c.get("also") or [] if str(x.get("path", "")).endswith("/writer_chat.md")), WRITER_BRIEF)   # editable on his page
+        system = (WRITER_FRAME.format(date=eu_date(time.localtime()), lab=LABREL) + read_text(chat_brief).strip() + "\n\n" + with_lessons(cid, brief(cid))
+                  + "\n\n" + read_text(os.path.join(PAGES, "guide", "writing.md")).strip())
+        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "Read,Grep,Glob", "--allowed-tools", "Read,Grep,Glob",
+               "--permission-mode", "dontAsk", "--append-system-prompt", system]
+        s = c.get("settings") or {}
+        cmd += ["--model", str(s.get("model") or "opus")] + (["--effort", s["effort"]] if s.get("effort") in castlib.EFFORTS else [])
+        cmd += ["--resume", t["session"]] if t.get("started") else ["--session-id", t["session"]]
+        notes = None
+    else:
+        frame = ADV_FRAME.format(name=c["name"], date=eu_date(time.localtime()), can=ADV_CAN.get(cid, "").format(lab=LABREL))
+        cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--append-system-prompt", frame + with_lessons(cid, brief(cid))]
+        m = agent_model(c)   # the setting on the advisor's page
+        cmd += (["--model", m] if m != "inherit" else []) + (["--resume", t["session"]] if t.get("started") else ["--session-id", t["session"]])
+        extra, notes = arch_guard(t["session"], ADV_PROFILE[cid])
+        cmd += extra
     env = {k: v for k, v in child_env().items() if k not in ("LAB_SUMMON", "LAB_RULE_RUN", "LAB_BECAUSE")}
     env.update(LAB_SENT_BY=cid, LAB_TURN=turn, LAB_ADVISOR=cid, LAB_THREAD=tid, LAB_ASK_DEPTH="1" if t["kind"] == "consult" else "0")
     trace = Trace(turn, t0, owner=cid)
@@ -2005,7 +2230,7 @@ def adv_run(cid, tid, text, by, depth=None):
                         f"The Lab's check of my steps could not be switched on (Claude Code did not load it), so I stopped before doing anything. This can happen after an update of Claude Code.")
     answer, err, stopped = got["answer"], got["err"], run.get("stopped")
     refusals = guard_notes(notes)[1]
-    if os.path.exists(notes):
+    if notes and os.path.exists(notes):
         os.remove(notes)
     try:
         trace.close(refusals)
@@ -2126,7 +2351,8 @@ def adv_thread_view(cid, tid):
         return dict(error="There is no such thread.")
     run, c = ADV_RUNS.get(tid) or {}, castlib.registry()[cid]
     busy = bool(run.get("busy"))
-    chat = [dict(m, html=adv_html(m["text"], i) if m["role"] != "you" else None) for i, m in enumerate(t["chat"])][-80:]
+    chat = [dict({k: v for k, v in m.items() if k != "rewrites"}, html=(writer_html(m["text"], i, m.get("rewrites")) if cid == WRITER else adv_html(m["text"], i)) if m["role"] != "you" else None)
+            for i, m in enumerate(t["chat"])][-80:]
     return dict(id=tid, advisor=cid, name=c["name"], title=t["title"], kind=t["kind"], by=who_words(t.get("by")) if t["kind"] == "consult" else None, archived=bool(t.get("archived")), chat=chat,
                 pending=None if t.get("started") or t["chat"] and t["chat"][0]["role"] == "you" else {k: t[k] for k in ("quote", "page") if t.get(k)} or None,
                 busy=busy, activity=run.get("activity") or "" if busy else "", since=run.get("since") or 0, trace=run.get("trace") or [] if busy else [],
@@ -2137,7 +2363,7 @@ def advisors_now():
     """For the bar: per advisor, whether a run is going and on what, how many things wait to be discussed, and the steps the Lab refused in the latest reply."""
     import discuss
     out = {}
-    for cid in castlib.advisors():
+    for cid in talkers():
         runs = [(tid, r) for tid, r in ADV_RUNS.items() if r.get("who") == cid and r.get("busy")]
         th = {t["id"]: t for t in adv_state(cid)["threads"]}
         own = [(tid, r) for tid, r in runs if (th.get(tid) or {}).get("kind") != "consult"]
@@ -2152,7 +2378,7 @@ def advisors_now():
 def adv_post(cid, act, q):
     """What the browser and tools/ask.py may ask of an advisor. Each returns a dict; {"error": ...} when refused."""
     import discuss
-    c = castlib.advisors().get(cid)
+    c = talkers().get(cid)
     if not c:
         return dict(error="There is no such advisor.")
     tid = str(q.get("thread") or "")
@@ -2241,7 +2467,269 @@ def adv_post(cid, act, q):
         notation_adopt(p, where)
         notation_web.after_adopt(before, read_text(NOTATION), p["latex"], t)   # the log of the notation page: a change of one line, agreed at once
         return dict(ok=True, latex=p["latex"])
+    if act in ("place", "undo", "dismiss"):   # the owner's buttons on a rewording the Writer proposed
+        if cid != WRITER:
+            return dict(error="Only a rewording proposed by the Writer can be placed.")
+        try:
+            i, k = int(q.get("msg")), int(q.get("k"))
+        except (TypeError, ValueError):
+            return dict(error="There is no such proposal in this thread.")
+        return rw_act(tid, i, k, act)
     return dict(error="No such action.")
+
+
+# ------------------------------------------------------------------ the Writer in a chat: talks about a page, proposes rewordings
+# The Writer is talked with in the same threads as the advisors (state/advisors/writer.json, the drawer, /chat/writer),
+# but each turn runs `claude -p` with the tools that only read, as the owl does: he cannot edit a file or run a
+# command. A rewording is a fenced block `rewrite` in his reply (page, the exact old passage, the new one); the chat
+# shows it as a card, and only the owner's click on "Place on the page" changes the file. The Lab, not the model,
+# replaces the passage, after the guards of rw_refusal().
+WRITER = "writer"
+WRITER_BRIEF = os.path.join(PAGES, "guide", "briefs", "writer_chat.md")
+WRITER_FRAME = """You are run by the Research Lab, a local web app, as the Writer, in a chat with the owner of the project. Today is {date}.
+Your reply is read as Markdown in a narrow side panel. Formulas are written as \\( ... \\). You can read and search the
+files of the project (Read, Grep, Glob) and nothing else: you cannot edit a file or run a command. The pages of the
+Lab are under {lab}/pages/.
+
+Your instruction for this chat follows, then how the Writer writes and the writing guide.
+
+"""
+REWRITE = re.compile(r"^(`{3,5})rewrite[ \t]*\n(.*?)^\1[ \t]*$", re.M | re.S)
+RW_PROTECT = re.compile(r"^[ \t]*(?:#|--8<--|<figure|</figure|<figcaption|</figcaption|<img|!\[)", re.M)
+
+
+def talkers():
+    """The characters the owner talks with in threads: the advisors, and the Writer."""
+    reg = castlib.registry()
+    return {**castlib.advisors(), **({WRITER: reg[WRITER]} if WRITER in reg else {})}
+
+
+def rw_rel(page):
+    """A page named in a proposal, as a path under pages/ ("lab/pages/x.md", "pages/x.md", "/x.md" and "x.md" all mean x.md), or None."""
+    p = str(page or "").strip().strip("`\"'").replace("\\", "/")
+    if os.path.isabs(p) and os.path.exists(p):   # a full path: only one inside the pages counts
+        return os.path.relpath(os.path.realpath(p), os.path.realpath(PAGES)).replace(os.sep, "/") if inside(p, PAGES) else None
+    for pre in (LABREL + "/pages/", "pages/", "/"):
+        if p.startswith(pre):
+            p = p[len(pre):]
+    p = os.path.normpath(p).replace(os.sep, "/") if p else ""
+    return p if p and not p.startswith("..") and not p.startswith("/") else None
+
+
+def rewrites(text):
+    """The rewordings a reply of the Writer proposes: [{page, old, new, ok}], in order."""
+    out = []
+    for m in REWRITE.finditer(text or ""):
+        g = re.match(r"\s*page:[ \t]*(\S[^\n]*)\n-{3}[ \t]*old[ \t]*\n(.*?)\n-{3}[ \t]*new[ \t]*\n(.*)\Z", m.group(2), re.S)
+        if not g:
+            out.append(dict(page="", old="", new="", ok=False))
+            continue
+        old, new = g.group(2).strip("\n"), g.group(3).strip("\n")
+        rel = rw_rel(g.group(1))
+        out.append(dict(page=rel or g.group(1).strip(), old=old, new=new, ok=bool(old.strip() and new.strip()), inside=bool(rel)))
+    return out
+
+
+def rw_numbers(s):
+    """The number tokens of a text: 0.014, 7.12.2026, 1.12, 32, 11 (a date counts as a number; a sentence's final period does not)."""
+    return re.findall(r"\d+(?:[.,:]\d+)*", s or "")
+
+
+def rw_protected(s):
+    """What a rewording must keep as it is: figure blocks, and lines that are headings, snippet includes or pictures."""
+    blocks = re.findall(r"<figure\b.*?</figure>", s or "", re.S | re.I)
+    rest = re.sub(r"<figure\b.*?</figure>", "\n", s or "", flags=re.S | re.I)
+    return blocks + [ln.strip() for ln in rest.splitlines() if RW_PROTECT.match(ln)]
+
+
+def rw_sections(text, heads=("Bars", "Setup")):
+    """(start, end) in text of each section `## <head>` named, its heading included, up to the next heading of level two."""
+    out = []
+    for h in heads:
+        m = re.search(rf"^## +{h}\b[^\n]*\n", text, re.M)
+        if m:
+            n = re.search(r"^## ", text[m.end():], re.M)
+            out.append((m.start(), m.end() + n.start() if n else len(text)))
+    return out
+
+
+def rw_refusal(rel, old, new):
+    """Why this rewording may not be placed, as words for the card, or None. Returns (reason, text of the file, the old
+    passage as it stands in the file, its start)."""
+    rel = rw_rel(rel)
+    if not rel or not rel.endswith(".md"):
+        return "only Markdown pages under lab/pages/ can be changed here", None, None, None
+    full = os.path.realpath(os.path.join(PAGES, rel))
+    if not inside(full, os.path.realpath(PAGES)) or inside(full, os.path.realpath(STATE)):
+        return "only pages under lab/pages/ can be changed here", None, None, None
+    if rel.split("/")[0] == "guide":
+        return "the guide is not changed from a chat", None, None, None
+    if not os.path.isfile(full):
+        return "there is no such page", None, None, None
+    if not str(new or "").strip():
+        return "the new passage is empty", None, None, None
+    text = read_text(full)
+    found = passage_now({}, dict(where=old), text)
+    if found is None:
+        n = checklib.occurrences(text, (old or "").strip())
+        return (f"the passage occurs {n} times on the page as it is now, not once" if n > 1 else "the passage was not found on the page as it is now"), text, None, None
+    at = text.find(found)
+    if re.fullmatch(r"experiments/[^/]+/index\.md", rel) and any(at < e and at + len(found) > s for s, e in rw_sections(text)):
+        return "the passage is in the Bars or the Setup of the experiment, which are never reworded", text, found, at
+    have = set(rw_numbers(found))
+    fresh = [x for x in dict.fromkeys(rw_numbers(new)) if x not in have]
+    if fresh:
+        return "the new passage has a number the old one does not: " + ", ".join(fresh[:5]), text, found, at
+    if rw_protected(found) != rw_protected(new):
+        return "a heading, a figure block or a snippet include in the passage was changed", text, found, at
+    return None, text, found, at
+
+
+def rw_record(rel, tid, what):
+    """The placing (or its undo) in the list of work and the Writer's log, as the owner's act."""
+    page = experiment.name_of(rel) or rel
+    cmd = [sys.executable, WORK_TOOL, "done", f"Rewording placed: {rel}" if what == "place" else f"Rewording undone: {rel}", "--who", WRITER, "--sent-by", "you", "--page", page,
+           "--link", f"/chat/{WRITER}/{tid}", "--note", ("The owner placed a rewording by the Writer on " if what == "place" else "The owner undid a rewording by the Writer on ") + rel + ".",
+           "--asked", "The owner's click in the chat with the Writer", "--result", "placed" if what == "place" else "undone"]
+    try:
+        subprocess.run(cmd, capture_output=True, env=child_env(), timeout=30)
+    except Exception:  # noqa: BLE001  the record must not undo the change
+        pass
+
+
+def rw_act(tid, i, k, act):
+    """The owner's buttons on a proposal: place it, undo the placing, or set it aside. Nothing of the passage comes from the request."""
+    t = adv_thread(adv_state(WRITER), tid)
+    try:
+        m = t["chat"][i]
+        p = rewrites(m["text"])[k] if m.get("role") != "you" else None
+    except (IndexError, TypeError, KeyError):
+        p = None
+    if not p:
+        return dict(error="There is no such proposal in this thread.")
+    st = ((m.get("rewrites") or {}).get(str(k)) or {})
+    put = lambda v: adv_change(WRITER, lambda d: adv_thread(d, tid)["chat"][i].setdefault("rewrites", {}).update({str(k): v}))  # noqa: E731
+    if act == "dismiss":
+        if st.get("status") == "placed":
+            return dict(error="It is on the page; undo it first.")
+        put(dict(status="dismissed", t=time.time()))
+        return dict(ok=True)
+    with RW_LOCK:
+        if act == "place":
+            if st.get("status") == "placed":
+                return dict(error="It is already on the page.")
+            why, text, found, at = rw_refusal(p["page"], p["old"], p["new"])
+            if why:
+                put(dict(status="refused", why=why, t=time.time()))
+                return dict(error="Nothing was placed: " + why + ".", why=why)
+            pre, post = text[max(0, at - 50):at], text[at + len(found):at + len(found) + 50]
+            full = os.path.join(PAGES, rw_rel(p["page"]))
+            castlib.write_atomic(full, text[:at] + p["new"] + text[at + len(found):])
+            rel = rw_rel(p["page"])
+            warn = [w for w in short_warnings(rel) if " words, more than " in w] if rel.endswith("/" + SHORT_FILE) else []
+            put(dict(status="placed", t=time.time(), page=rel, before=found, after=p["new"], before_ctx=pre + found + post, after_ctx=pre + p["new"] + post, warn=warn))
+            rw_record(rel, tid, "place")
+            return dict(ok=True, warn=warn)
+        if act == "undo":
+            if st.get("status") != "placed":
+                return dict(error="It is not on the page.")
+            full = os.path.join(PAGES, st["page"])
+            text = read_text(full)
+            if checklib.occurrences(text, st["after_ctx"]) == 1:
+                text = text.replace(st["after_ctx"], st["before_ctx"], 1)
+            elif checklib.occurrences(text, st["after"]) == 1:
+                text = text.replace(st["after"], st["before"], 1)
+            else:
+                return dict(error="The new passage is no longer on the page as it was placed, so nothing was undone.")
+            castlib.write_atomic(full, text)
+            put(dict(st, status="undone", undone=time.time()))
+            rw_record(st["page"], tid, "undo")
+            return dict(ok=True)
+    return dict(error="No such action.")
+
+
+RW_LOCK = threading.Lock()
+
+
+def rw_diff(old, new):
+    """The old and the new passage as HTML, the words that differ marked."""
+    import difflib
+    a, b = re.split(r"(\s+)", old), re.split(r"(\s+)", new)
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    if sm.ratio() < 0.5:   # mostly rewritten: marks on nearly every word would only make both harder to read
+        return E(old), E(new)
+    o, n = [], []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        x, y = E("".join(a[i1:i2])), E("".join(b[j1:j2]))
+        o.append(x if tag == "equal" else f"<del>{x}</del>" if x.strip() else x)
+        n.append(y if tag == "equal" else f"<ins>{y}</ins>" if y.strip() else y)
+    return "".join(o), "".join(n)
+
+
+def rewrite_html(p, i, k, st):
+    """A proposed rewording as a card: the page, the old and the new passage, and the owner's buttons or what became of it."""
+    if not p["ok"]:
+        return '<div class="prop rw bad"><p class="why">A proposed rewording that cannot be read: it needs a line <code>page:</code>, then <code>--- old</code> and <code>--- new</code>.</p></div>'
+    old, new = rw_diff(p["old"], p["new"])
+    s = st.get("status")
+    if s == "placed":
+        foot = (f'<span class="pill good">placed at {E(time.strftime("%H:%M", time.localtime(st["t"])))}</span>'
+                f'<button type="button" class="rw-b quiet" data-rw="undo" data-msg="{i}" data-k="{k}">Undo</button><span class="form-msg small"></span>'
+                + "".join(f'<p class="why rw-warn">Note: the page now has {E(w.split(") ", 1)[-1])}.</p>' for w in st.get("warn") or []))
+    elif s == "dismissed":
+        foot = '<span class="muted small">Set aside.</span>'
+    else:
+        now = rw_refusal(p["page"], p["old"], p["new"])[0]
+        was = f'<span class="pill">undone at {E(time.strftime("%H:%M", time.localtime(st["undone"])))}</span>' if s == "undone" else ""
+        foot = was + (f'<p class="why rw-no">{E(now[0].upper() + now[1:])}.</p>' if now else "") + \
+            (f'<button type="button" class="rw-b" data-rw="place" data-msg="{i}" data-k="{k}">Place on the page</button>' if not now else "") + \
+            f'<button type="button" class="rw-b quiet" data-rw="dismiss" data-msg="{i}" data-k="{k}">Not this</button><span class="form-msg small"></span>'
+    where = f'<a href="/{E(p["page"])}">{E(p["page"])}</a>' if p.get("inside") else f"<code>{E(p['page'])}</code>"
+    return (f'<div class="prop rw"><div class="prop-h"><span class="why">Rewording for</span> {where}</div>'
+            f'<div class="rw-o"><span class="rw-l">Now</span><div class="rw-t">{old}</div></div><div class="rw-n"><span class="rw-l">Proposed</span><div class="rw-t">{new}</div></div>'
+            f'<div class="prop-f">{foot}</div></div>')
+
+
+def writer_html(text, i, sts):
+    """A reply of the Writer as HTML; each proposed rewording becomes a card."""
+    props = rewrites(text)
+    if not props:
+        return md_chat(text)
+    n = iter(range(len(props)))
+    body = md_chat(REWRITE.sub(lambda m: f"\n\nzzrw{next(n)}zz\n\n", text))
+    return re.sub(r"(?:<p>)?zzrw(\d+)zz(?:</p>)?", lambda m: rewrite_html(props[int(m.group(1))], i, int(m.group(1)), (sts or {}).get(m.group(1)) or {}), body)
+
+
+def writer_page_of(cur):
+    """The page a "Talk with the Writer" control on this address is about (a path under pages/), or None: an
+    experiment's short page (or its full record when it has none), a finding, an investigation."""
+    c = (cur or "").strip("/")
+    m = re.fullmatch(r"experiments/([^/]+)(?:/index\.md)?", c)
+    if m:
+        s = f"experiments/{m.group(1)}/{SHORT_FILE}"
+        return s if os.path.isfile(os.path.join(PAGES, s)) else (f"experiments/{m.group(1)}/index.md" if os.path.isfile(os.path.join(PAGES, "experiments", m.group(1), "index.md")) else None)
+    m = re.fullmatch(r"finding/([a-z0-9-]+)", c) or re.fullmatch(r"findings/([a-z0-9-]+)\.md", c)
+    if m and m.group(1) not in ("index", "order") and os.path.isfile(os.path.join(PAGES, "findings", m.group(1) + ".md")):
+        return f"findings/{m.group(1)}.md"
+    m = re.fullmatch(r"line/([a-z0-9-]+)", c)
+    if m:
+        return inv_rel(m.group(1))
+    return None
+
+
+def writer_about(page):
+    """What the Writer is told, in the first message of a thread, about the page it is tied to."""
+    out = f"This thread is about the page {LABREL}/pages/{page}. Read it first."
+    m = re.fullmatch(r"experiments/([^/]+)/[^/]+\.md", page)
+    if m:
+        d = f"{LABREL}/pages/experiments/{m.group(1)}"
+        out += (f" It is an experiment page. {d}/{SHORT_FILE} is what the owner reads (the short page); {d}/index.md (the full record, with the exact Bars and Setup), "
+                f"the scoring output and the data in {d}/ are its sources. Read them when a question needs them. The Bars and Setup of index.md are never reworded.")
+    elif page.startswith("findings/"):
+        out += " It is a finding page: what we currently believe, with the experiments it rests on linked from it; read those when a question needs them."
+    elif page.startswith("investigations/"):
+        out += " It is an investigation page: a main question and the experiments that narrow it down, linked from it."
+    return out
 
 
 # ------------------------------------------------------------------ the cast: one page per character
@@ -2311,7 +2799,9 @@ def cast_now():
         if w.get("ended") is None and w.get("who") in out and not (w["who"] == "main" and w.get("name") == "Archmage"):
             out[w["who"]].append(dict(what=("waiting: " if w.get("status") == "waiting" else "") + w.get("name", "") + (": " + w["note"] if w.get("note") else ""), since=w.get("started") or 0))
     for i in rules.load():
-        if i.get("status") == "waiting" and i.get("who") in out:
+        if i.get("status") == "waiting" and i.get("who") in out and i.get("kind") == "job":
+            out[i["who"]].append(dict(what=f"waiting to start: {i.get('name')} (a job sent with send.py)", since=i.get("queued") or 0))
+        elif i.get("status") == "waiting" and i.get("who") in out:
             out[i["who"]].append(dict(what=f"waiting to start (rule: {i.get('because')})" + (f", not before {f_when(i['not_before'])}" if (i.get("not_before") or 0) > time.time() else ""), since=i.get("queued") or 0))
     if ARCH_RUN["busy"] and "main" in out:
         out["main"].insert(0, dict(what="answering in the chat" + (": " + ARCH_RUN["activity"] if ARCH_RUN["activity"] else ""), since=ARCH_RUN["since"]))
@@ -2468,7 +2958,7 @@ def model_words(c, recs):
 
 
 def claude_cli(c):
-    """A Claude character with no agent file that the Lab calls with `claude -p` itself (the Writer): its model and effort are in cast.json."""
+    """A Claude character with no agent file that the Lab calls with `claude -p` itself (the Writer, the owl): its model and effort are in cast.json."""
     return c.get("family") == "claude" and not c.get("agent") and c.get("kind") != "main"
 
 
@@ -2547,6 +3037,9 @@ def cast_page(cid, page=0):
     if castlib.tier(c) == "advisor":
         talk = adv_sections(cid)
         toc[1:1] = [("threads", "Threads"), ("discuss", "To discuss"), ("consultations", "Consultations")]
+    elif cid == WRITER:
+        talk = adv_sections(cid, threads_only=True)
+        toc[1:1] = [("threads", "Threads")]
     elif c.get("kind") == "searcher":
         summon = ""
     chk = checks_html(cid)
@@ -2556,8 +3049,9 @@ def cast_page(cid, page=0):
     return shell(c["name"], "/cast", body, toc)
 
 
-def adv_sections(cid):
-    """On an advisor's page: the owner's threads, the list of things to discuss, and the questions others asked."""
+def adv_sections(cid, threads_only=False):
+    """On an advisor's page: the owner's threads, the list of things to discuss, and the questions others asked. On
+    the Writer's page: the threads only, each about a page."""
     v, c = adv_view(cid), castlib.registry()[cid]
     short = c["name"][0].lower() + c["name"][1:]
     row = lambda t, extra="": (f'<li><a href="#" data-adv="{cid}" data-thread="{E(t["id"])}">{E(t["title"])}</a>{" " + pill("working") if t["busy"] else ""}'  # noqa: E731
@@ -2567,6 +3061,11 @@ def adv_sections(cid):
                     f'{" · " + E(i["page"]) if i.get("page") else ""}</span></div><span class="disc-b"><button type="button" data-adv="{cid}" data-discuss="{E(i["id"])}">Discuss</button>'
                     f'<button type="button" class="quiet" data-adv="{cid}" data-discuss-done="{E(i["id"])}">Done</button></span></li>' for i in v["discuss"])
     cons = "".join(row(t, f"asked by {E(who_words(t['by']))}{' · depth ' + E(t['depth']) if t.get('depth') else ''} · ") for t in v["consults"])
+    if threads_only:
+        return (f'<section><h2 id="threads">Threads</h2><p class="muted small">Your conversations with {E(short)}, newest first, each about the page it was started from. '
+                "Start one with “Talk with the Writer about this page” at the top of an experiment, finding or investigation page. He explains and proposes rewordings; "
+                "only your click on “Place on the page” changes the page.</p>"
+                + (f'<ul class="list threads">{threads}</ul>' if threads else '<p class="muted">No thread yet.</p>') + "</section>")
     return (f'<section><h2 id="threads">Threads</h2><p class="muted small">Your conversations with {E(short)}, one per topic, newest first. <a href="#" data-adv="{cid}">Open the chat</a> to start a new one.</p>'
             + (f'<ul class="list threads">{threads}</ul>' if threads else '<p class="muted">No thread yet.</p>') + "</section>"
             f'<section><h2 id="discuss">To discuss</h2><p class="muted small">What {E(short)} wants to talk through with you. It never interrupts; the count on the portrait in the bar says how many wait. '
@@ -2594,12 +3093,12 @@ DIAGRAM = """<figure class="cast-map"><svg viewBox="0 0 780 250" role="img" aria
 </g>
 <g class="nodes">
 <rect class="you" x="20" y="100" width="100" height="40" rx="8"/><text x="70" y="125">You</text>
-<a href="/cast/owl"><rect class="gpt" x="20" y="14" width="100" height="40" rx="20"/><text x="70" y="39">The owl</text></a>
+<a href="/cast/owl"><rect class="OWL_CLS" x="20" y="14" width="100" height="40" rx="20"/><text x="70" y="39">The owl</text></a>
 <a href="/cast/main"><rect x="210" y="100" width="120" height="40" rx="8"/><text x="270" y="125">The Archmage</text></a>
 <a href="#advisors"><rect class="adv" x="210" y="14" width="120" height="40" rx="8"/><text x="270" y="39">The advisors</text></a>
 <a href="/cast/worker"><rect x="430" y="30" width="110" height="40" rx="8"/><text x="485" y="55">Hands</text></a>
 <a href="#reviewers"><rect x="430" y="100" width="110" height="40" rx="8"/><text x="485" y="125">N_REVIEWERS</text></a>
-<a href="/cast/writer"><rect class="gpt" x="640" y="30" width="110" height="40" rx="20"/><text x="695" y="55">The Writer</text></a>
+<a href="/cast/writer"><rect class="WRITER_CLS" x="640" y="30" width="110" height="40" rx="20"/><text x="695" y="55">The Writer</text></a>
 <a href="/machines"><rect class="you" x="640" y="100" width="110" height="40" rx="8"/><text x="695" y="125">Machines</text></a>
 <a href="/cast/herald"><rect class="gpt" x="430" y="190" width="110" height="40" rx="20"/><text x="485" y="215">The Herald</text></a>
 </g></svg><figcaption>Who calls whom. A solid arrow is a call; a dashed arrow is a report; a brown arrow is a question to an advisor (the Librarian, the Arithmancer or the Duelist), which you, the Archmage, a Hand or a reviewer may ask at any time. Round boxes run on ChatGPT, square boxes on Claude.</figcaption></figure>"""
@@ -2626,7 +3125,8 @@ def cast_index():
                  voice="They speak to you: the Writer writes the text you read, the Herald brings the news, the owl explains.")
     grids = "".join(f'<h2 id="{k}s">{E(name)}</h2><p class="muted">{words[k]}</p><div class="cast-grid">{"".join(card(c) for c in by_tier[k])}</div>' for k, name in castlib.TIERS if by_tier[k])
     body = ('<h1>The cast</h1><p class="lead">Who does what in this project. Each is an agent or a part of the Lab. A page per character shows what it does, what it did and what it cost, and lets you change its instruction, its lessons and its settings.</p>'
-            + DIAGRAM.replace("N_REVIEWERS", f"{nrev} reviewer{'s' if nrev != 1 else ''}") + grids)
+            + DIAGRAM.replace("N_REVIEWERS", f"{nrev} reviewer{'s' if nrev != 1 else ''}")
+            .replace("OWL_CLS", "gpt" if (reg.get("owl") or {}).get("family") == "chatgpt" else "").replace("WRITER_CLS", "gpt" if (reg.get("writer") or {}).get("family") == "chatgpt" else "") + grids)
     return shell("The cast", "/cast", body)
 
 
@@ -2837,8 +3337,11 @@ def rule_cmd(item, c):
     cmd = ["claude", "-p", item["request"], "--agent", c["subagent"], "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"]
     m = os.environ.get("LAB_RULE_MODEL") or item.get("model") or agent_model(c)   # a rule may name the model (the scoring Hand: the strongest); else the setting on the reviewer's page; LAB_RULE_MODEL is for testing
     cmd += ["--model", m] if m != "inherit" else []
+    if item.get("kind") == "job" and item.get("session"):   # a job of send.py: a session of its own, which a follow-up resumes
+        cmd += ["--resume", item["session"]] if item.get("resume") else ["--session-id", item["session"]]
     # every rule run gets the guard: an advisor checks as a reviewer under its own limits (the profile for a check);
-    # any other reviewer may do what its definition lets it do, except the steps of git that only the owner takes
+    # any other reviewer may do what its definition lets it do, except the steps of git that only the owner takes.
+    # A job gets the same guard as a Hand the Archmage starts inside his turn: everything but those steps of git.
     cmd += arch_guard("rule_" + item["id"], item.get("profile") or (ADV_PROFILE[c["id"]] + "-check" if c.get("id") in ADV_PROFILE else "open"))[0]
     return cmd
 
@@ -2848,10 +3351,172 @@ def rule_notes(item, c):
     return os.path.join(STATE, f"guard_rule_{item['id']}.jsonl") if not os.environ.get("LAB_RULE_STUB") else None
 
 
+# ------------------------------------------------------------------ jobs: work the Archmage hands to the Lab (tools/send.py)
+# A job is an entry of the queue of rule runs with kind "job", put there by tools/send.py. It runs as a Hand of its own
+# (`claude -p <brief> --agent hand`), so the turn of the chat that sent it can end at once. Its events go to
+# state/jobs/<id>.jsonl; the current step shown in the chat is read from them while it runs. When it ends, its final
+# report is kept in state/jobs/<id>.md and the entry is marked wake="pending"; arch_inbox() then starts a turn of the
+# Archmage with the reports of all jobs that ended, as soon as he is not in a turn (after the owner's waiting messages).
+JOB_MAX = 4          # jobs at once; rule runs have their own RULE_MAX
+JOB_KEEP = 60        # the event files of this many ended jobs are kept
+JOB_LIVE = {}        # id of a running job: {step, step_t, pos} read from its events
+JOB_STOP = {}        # id of a job: who stopped it ("the owner")
+RULE_JOB_END = "a job he sent ended"
+
+
+def job_watch(jid, out):
+    """Read the new events of a running job and keep its current step (and since when) for the chat."""
+    st = JOB_LIVE.setdefault(jid, dict(step=None, step_t=time.time(), pos=0, bg={}))
+    try:
+        with open(out, "rb") as f:
+            f.seek(st["pos"]); data = f.read()
+    except OSError:
+        return
+    cut = data.rfind(b"\n")
+    if cut < 0:
+        return
+    st["pos"] += cut + 1
+    step = joblib.step_of(data[:cut].decode("utf-8", "replace").splitlines(), st["bg"])
+    if step and step != st["step"]:
+        st.update(step=step, step_t=time.time())
+
+
+def job_close(item, out, timeout, err):
+    """Write down how a job ended and mark it for the Archmage's wake-up."""
+    import work as worklib
+    jid, now, got = item["id"], time.time(), rule_output(out)
+    stopped = JOB_STOP.pop(jid, None) or item.get("stop")
+    has_result = any('"type":"result"' in ln.replace('": "', '":"') for ln in read_text(out).splitlines()[-5:])
+    if stopped:
+        status, why = "stopped", f"stopped by {stopped}"
+    elif timeout:
+        status, why = "ran out of time", f"stopped after {f_dur(item.get('limit_s') or 0)}, the limit of the job"
+    elif err or got.get("error") or not has_result:
+        status = "failed"
+        why = err or (f"Claude Code ended with an error: {got['error'][:200]}" if got.get("error") else failure_words(out, out + ".err", got, None))
+    else:
+        status, why = "done", None
+    report = (got.get("answer") or "").strip()
+    os.makedirs(joblib.DIR, exist_ok=True)
+    castlib.write_atomic(joblib.report_file(jid), report + "\n")
+    secs = round(now - (item.get("started") or now), 1)
+    use = {k: got[k] for k in ("tokens_in", "tokens_out", "cost_usd") if got.get(k) is not None}
+    rules.change(lambda items: [i.update(status=status, ended=now, seconds=secs, note=why, wake="pending", report=report[:400], **use, **({"model_used": got["model"]} if got.get("model") else {}))
+                                for i in items if i.get("id") == jid])
+    with WORK_LOCK:   # an entry the Hand opened in the list of work and could not close (stopped, out of time, crashed)
+        items = worklib.load()
+        for w in items:
+            if w.get("job") == jid and w.get("ended") is None:
+                w.update(ended=now, status="failed" if status != "done" else "done", note=why or "ended with its job")
+        worklib.save(items)
+    for f in (out, out + ".err"):
+        if os.path.exists(f) and not os.environ.get("LAB_RULE_KEEP") and f.endswith(".err") and status == "done":
+            os.remove(f)
+    old = sorted((os.path.join(joblib.DIR, f) for f in os.listdir(joblib.DIR) if f.endswith(".jsonl")), key=_mt)
+    for f in old[:-JOB_KEEP]:
+        for g in (f, f + ".err"):
+            if os.path.exists(g):
+                os.remove(g)
+    JOB_LIVE.pop(jid, None)
+    try:
+        arch_inbox()
+    except Exception as e:  # noqa: BLE001  the next look of the rules loop tries again
+        print(f"jobs: wake-up: {e!r}", flush=True)
+
+
+def job_stop(jid, by="the owner"):
+    """Stop a job that waits or runs. Returns None, or why it could not be stopped."""
+    it = joblib.find(jid)
+    if it is None:
+        return "There is no such job."
+    if it.get("status") == "waiting":
+        now = time.time()
+        changed = rules.change(lambda items: [i.update(status="stopped", ended=now, seconds=0, note=f"stopped by {by} before it started", stop=by, wake="pending")
+                                              for i in items if i.get("id") == jid and i.get("status") == "waiting"])
+        if changed:
+            arch_inbox()
+            return None
+        it = joblib.find(jid)
+    if it.get("status") != "running":
+        return "The job has already ended."
+    JOB_STOP[jid] = by
+    rules.change(lambda items: [i.update(stop=by) for i in items if i.get("id") == jid])
+    if it.get("pid"):
+        threading.Thread(target=stop_group, args=(it["pid"],), daemon=True).start()
+    return None
+
+
+def jobs_view():
+    """The jobs that run or wait, for the chat: name, since when, the current step and since when."""
+    out = []
+    import work as worklib
+    items = joblib.jobs()
+    work = {w.get("job"): w for w in worklib.load() if w.get("job")} if any(i.get("status") in joblib.LIVE for i in items) else {}
+    for i in items:
+        if i.get("status") not in joblib.LIVE:
+            continue
+        live = JOB_LIVE.get(i["id"]) or {}
+        out.append(dict(id=i["id"], name=i.get("name"), status=i["status"], queued=i.get("queued"), started=i.get("started"), step=live.get("step") or ("starting" if i["status"] == "running" else None),
+                        step_t=live.get("step_t"), task=(work.get(i["id"]) or {}).get("task") or i.get("task"), stopping=bool(i.get("stop") or JOB_STOP.get(i["id"])),
+                        follow=bool(i.get("resume")), limit_s=i.get("limit_s")))
+    return out
+
+
+def job_wake_text(items):
+    """The message of the turn that the Lab starts when jobs have ended."""
+    one = len(items) == 1
+    parts = ["The Lab started this turn by a rule; the owner did not write it.\n\n" + ("A job you sent has ended." if one else f"{len(items)} jobs you sent have ended.")]
+    for i in items:
+        secs = i.get("seconds") if i.get("seconds") is not None else (i.get("ended") or 0) - (i.get("started") or i.get("ended") or 0)
+        try:
+            report = open(joblib.report_file(i["id"]), encoding="utf-8").read().strip()
+        except OSError:
+            report = ""
+        report = report if len(report) <= 12000 else report[:12000] + f"\n\n[... cut; the whole report: python3 {LABREL}/tools/send.py status {i['id']}]"
+        st = i.get("status")
+        by = "" if i.get("sent_by") in (None, "archmage") else f" It was not sent by you but by {'the owner, from a terminal' if i.get('sent_by') == 'you' else i.get('sent_by')}."
+        parts.append(f"## Job {i['id']}: {i.get('name')}\n\nStatus: {st} after {f_dur(secs)}" + (f" ({i['note']})" if i.get("note") and st != "done" else "") + "." + by + "\n\n"
+                     + (f"The Hand's final report:\n\n{report}" if report else "The Hand left no final report."))
+    parts.append("Check the result as your brief says (a short look only; anything longer goes out as another job). Then write the owner a short message: "
+                 "the answer first, one topic, a few lines, at most one decision. If the same Hand should go on, use "
+                 f"`python3 {LABREL}/tools/send.py continue <job id> '<message>'`.")
+    return "\n\n".join(parts)
+
+
+def arch_inbox():
+    """When the Archmage is not in a turn: deliver what waits for him. First the owner's waiting messages, all of them
+    in one turn; else the jobs that ended and were not yet reported to him, all of them in one turn (rule RULE_JOB_END)."""
+    with ARCH_LOCK:
+        if ARCH_RUN["busy"]:
+            return
+        d = arch_state()
+        waiting = d.get("waiting") or []
+        if waiting:
+            d["waiting"] = []; arch_save(d)
+            ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False, trace=[], refused=0, activity_t=time.time())
+    if waiting:
+        texts = [w["text"] for w in waiting]
+        text = texts[0] if len(texts) == 1 else (f"The owner wrote these {len(texts)} messages while you were busy, in this order:\n\n" + "\n\n---\n\n".join(texts))
+        threading.Thread(target=arch_run, args=(text, None, None, waiting), daemon=True).start()
+        return
+    due = [i for i in joblib.jobs() if i.get("wake") == "pending"]
+    if not due:
+        return
+    ids = {i["id"] for i in due}
+    with ARCH_LOCK:
+        if ARCH_RUN["busy"]:
+            return
+        ARCH_RUN.update(busy=True, activity="", partial="", since=time.time(), stopped=False, trace=[], refused=0, activity_t=time.time())
+    rules.change(lambda items: [i.update(wake="told", told_t=time.time()) for i in items if i.get("id") in ids])
+    names = ", ".join(f"{i.get('name')} ({i.get('status')}, {f_dur(i.get('seconds') or 0)})" for i in due)
+    threading.Thread(target=arch_run, args=(job_wake_text(due), None, RULE_JOB_END if len(due) == 1 else "jobs he sent ended", None, names), daemon=True).start()
+
+
 def rule_follow(item, adopt=False):
     """Start one rule run (or take up one that a server before this one started) and follow it to its end."""
     rid, c = item["id"], castlib.registry().get(item["who"]) or {}
-    out, proc, err, timeout, pid = os.path.join(RULE_DIR, rid + ".jsonl"), None, None, False, item.get("pid")
+    job = item.get("kind") == "job"
+    out, proc, err, timeout, pid = os.path.join(joblib.DIR if job else RULE_DIR, rid + ".jsonl"), None, None, False, item.get("pid")
     try:
         if not adopt:
             if not c.get("subagent"):
@@ -2859,9 +3524,12 @@ def rule_follow(item, adopt=False):
             elif not os.environ.get("LAB_RULE_STUB") and not shutil.which("claude"):
                 err = "Claude Code is not installed on this computer"
             else:
-                os.makedirs(RULE_DIR, exist_ok=True)
+                os.makedirs(os.path.dirname(out), exist_ok=True)
                 env = {k: v for k, v in child_env().items() if k not in ("LAB_TURN", "LAB_SUMMON")}
-                env.update(LAB_SENT_BY="rule", LAB_BECAUSE=str(item.get("because") or ""), LAB_RULE_RUN=rid, **(dict(LAB_ADVISOR=c["id"]) if c.get("id") in ADV_PROFILE else {}))
+                if job:   # a job of send.py: its tools see who sent it, as a Hand started inside a turn does
+                    env.update(LAB_SENT_BY=item.get("sent_by") or "archmage", LAB_TURN=str(item.get("turn") or ""), LAB_BECAUSE="sent as a job", LAB_JOB=rid)
+                else:
+                    env.update(LAB_SENT_BY="rule", LAB_BECAUSE=str(item.get("because") or ""), LAB_RULE_RUN=rid, **(dict(LAB_ADVISOR=c["id"]) if c.get("id") in ADV_PROFILE else {}))
                 with open(out, "w") as fo, open(out + ".err", "w") as fe:
                     proc = subprocess.Popen(rule_cmd(item, c), cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, start_new_session=True)
                 pid = proc.pid
@@ -2869,7 +3537,7 @@ def rule_follow(item, adopt=False):
         deadline = (item.get("started") or time.time()) + (item.get("limit_s") or 1200)
         notes, armed = rule_notes(item, c), False
         while err is None:
-            if not (proc.poll() is None if proc else pid_alive(pid, rid)):
+            if not (proc.poll() is None if proc else pid_alive(pid, ("LAB_JOB=" if job else "") + rid)):
                 break
             if notes and not armed and '"type":"assistant"' in read_text(out).replace('": "', '":"'):   # its first step: the guard must have written its line by now
                 armed = guard_notes(notes)[0]
@@ -2877,6 +3545,8 @@ def rule_follow(item, adopt=False):
                     err = "the Lab's check of the steps of this run could not be switched on (Claude Code did not load it), so the run was stopped before its first step"
                     stop_group(pid)
                     break
+            if job:
+                job_watch(rid, out)
             if time.time() > deadline:
                 timeout = True
                 stop_group(pid)
@@ -2890,7 +3560,13 @@ def rule_follow(item, adopt=False):
     except Exception as e:  # noqa: BLE001
         err = repr(e)[:300]
     try:
-        rule_close(item, c, out, timeout, err)
+        if job:
+            notes = rule_notes(item, c)
+            if notes and os.path.exists(notes):
+                os.remove(notes)
+            job_close(item, out, timeout, err)
+        else:
+            rule_close(item, c, out, timeout, err)
     finally:
         RULE_LIVE.pop(rid, None)
 
@@ -3017,21 +3693,26 @@ def rules_tick():
     running = [i for i in items if i.get("status") == "running"]
     due = [i for i in items if i.get("status") == "waiting" and (i.get("not_before") or 0) <= now]
     lost = [i for i in running if i["id"] not in RULE_LIVE]
-    if not lost and not (due and len(running) < RULE_MAX):
+    cap = lambda i: JOB_MAX if i.get("kind") == "job" else RULE_MAX  # noqa: E731  jobs of send.py and rule runs each have their own limit
+    is_job = lambda i: i.get("kind") == "job"  # noqa: E731
+    if not lost and not any(sum(1 for r in running if is_job(r) == is_job(i)) < cap(i) for i in due):
         return
     start, adopt = [], []
 
     def pick(items):
-        n = sum(1 for i in items if i.get("status") == "running")
+        n = {True: 0, False: 0}
+        for i in items:
+            if i.get("status") == "running":
+                n[is_job(i)] += 1
         for i in items:
             if i.get("status") == "running" and i["id"] not in RULE_LIVE:
                 if i.get("pid"):
                     adopt.append(dict(i))
                 else:   # the server stopped between taking the entry and starting it
-                    i.update(status="waiting", started=None); n -= 1
+                    i.update(status="waiting", started=None); n[is_job(i)] -= 1
         for i in sorted(items, key=lambda i: i.get("queued") or 0):
-            if i.get("status") == "waiting" and (i.get("not_before") or 0) <= now and n < RULE_MAX:
-                i.update(status="running", started=now); n += 1; start.append(dict(i))
+            if i.get("status") == "waiting" and (i.get("not_before") or 0) <= now and n[is_job(i)] < cap(i):
+                i.update(status="running", started=now); n[is_job(i)] += 1; start.append(dict(i))
     rules.change(pick)
     for i, ad in [(i, False) for i in start] + [(i, True) for i in adopt]:
         if i["id"] not in RULE_LIVE:
@@ -3206,13 +3887,13 @@ def rules_view():
     """The queue for the browser: what waits and what runs, and what ended today."""
     today = time.strftime("%Y-%m-%d")
     keep = ("id", "who", "because", "page", "file", "status", "queued", "not_before", "started", "ended", "note")
-    return [{k: i.get(k) for k in keep} for i in rules.load() if i.get("status") in ("waiting", "running") or time.strftime("%Y-%m-%d", time.localtime(i.get("ended") or 0)) == today]
+    return [{k: i.get(k) for k in keep} for i in rules.load() if i.get("kind") != "job" and (i.get("status") in ("waiting", "running") or time.strftime("%Y-%m-%d", time.localtime(i.get("ended") or 0)) == today)]
 
 
 def rules_loop():
     k = 0
     while True:
-        for step in (rules_tick, exp_tick) + ((exp_returns,) if k % 3 == 0 else ()) + ((watch_tick,) if k % 5 == 0 else ()) + ((builder_daily,) if k % 30 == 0 else ()) + ((chat_tick,) if k % 15 == 0 else ()) \
+        for step in (rules_tick, exp_tick, arch_inbox) + ((exp_returns,) if k % 3 == 0 else ()) + ((watch_tick,) if k % 5 == 0 else ()) + ((builder_daily,) if k % 30 == 0 else ()) + ((chat_tick,) if k % 15 == 0 else ()) \
                 + ((checks_tick,) if k % 2 == 0 else ()) + ((moments_tick,) if k % 5 == 2 else ()):
             try:
                 step()
@@ -4200,6 +4881,10 @@ def exp_page(rel, body, out=None):
                     prov = ""
             top = after[0] + "</h1>" + after[1]
     head = head.replace("<!--xt-prov-->", prov)
+    fl = findings_web.exp_line(name)   # the findings that rest on this experiment, derived from their pages
+    if fl and head.rstrip().endswith("</section>"):
+        k = head.rstrip().rfind("</section>")
+        head = head[:k] + fl + head[k:]
     body = xt_question(top + h2 + rest)
     body = body.replace("</h1>", "</h1>" + head, 1) if "</h1>" in body else head + body
     path = xt_path(name)
@@ -4332,6 +5017,36 @@ def short_warnings(srel):
         last = paras[-1] if paras else ""
         if not (re.fullmatch(r"(\*|_)[^*_].*[^*_]\1\.?", last, re.S) and re.search(COUNT_WORDS, last, re.I)):
             out.append("(result) the bars section does not end with the count of the bars, in italics")
+    out += short_question_warnings(text, kind)
+    return out
+
+
+def short_plain(md):
+    """The prose of a piece of a short page without its markup: no figures, snippets, tags, emphasis or link targets."""
+    t = re.sub(r"<figure\b.*?</figure>", " ", md or "", flags=re.S | re.I)
+    t = re.sub(r"<[^>]+>", " ", SNIP.sub("", t))
+    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)   # a link keeps its text
+    t = re.sub(r"[*_`]+", "", t)
+    return " ".join(t.split())
+
+
+def short_question_warnings(text, kind):
+    """The question and its answer on a short page (guide/experiments.md, "The page"): the title is a question, "The
+    question" ends with it, and a result's answer starts with Yes, No or Not settled, not with "Yes, but" or "No, but"."""
+    out = []
+    h1 = re.search(r"^# +(.+?)\s*$", text, re.M)
+    if not h1 or not short_plain(h1.group(1)).endswith("?"):
+        out.append(f"({kind}) the title does not end with \"?\"; it should be one question in everyday words")
+    q = re.search(r"^## +The question\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I)
+    if q and not short_plain(q.group(1)).endswith("?"):
+        out.append(f"({kind}) \"The question\" does not end with the question itself, with a question mark")
+    a = re.search(r"^## +The answer\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S | re.I) if kind == "result" else None
+    if a:
+        lead = short_plain(a.group(1))
+        if re.match(r"(?:Yes|No)\s*,?\s+but\b", lead, re.I):
+            out.append("(result) \"The answer\" starts with \"Yes, but\" or \"No, but\"; if the \"but\" carries the news, the question may be the wrong one")
+        elif not re.match(r"(?:Yes|No|Not settled)\b", lead):
+            out.append("(result) \"The answer\" does not start with Yes, No or Not settled")
     return out
 
 
@@ -6281,6 +6996,11 @@ def text_request(c, n):
     for p in c.get("passages") or []:
         if p.get("rewrite"):
             parts.append(f"Passage {p['k']}. Your note: rule \u201c{p['rule']}\u201d; a rewrite must achieve: {p['aim']}\nThe rewrite:\n<<<\n{p['rewrite']}\n>>>\n")
+    lost = [p for p in c.get("passages") or [] if p.get("status") == "not found"]
+    if lost:
+        parts.append("Not sent to the Writer, because the text you quoted was not found on the page exactly once (passage not found): "
+                     + "; ".join(f"passage {p['k']} (\u201c{cut_words(p.get('where'), 80)}\u201d)" for p in lost)
+                     + ". Record nothing for them; say in your reason, plainly, which passages were not found.\n")
     return "\n".join(parts) + "\n" + close
 
 
@@ -6419,22 +7139,76 @@ def text_round1(c):
     text_writer(c["id"])
 
 
+NOT_FOUND = "passage not found"
+
+
+def passage_now(c, p, text):
+    """The passage p as it stands now in text (the file, with the prepared change for a file that leaves the Lab),
+    or None. The Scribe's quote is tried as it is, then with the mechanical fixes of the first look applied to it
+    (they may have changed words inside it), then with any whitespace between its words (a quote that spans lines
+    or a table row written with other spacing). Only a text that occurs exactly once counts."""
+    where = (p.get("where") or "").strip()
+    if not where:
+        return None
+    cands = [where]
+    fixed = where
+    for f in [f for f in c.get("findings") or [] if f.get("round") == 1 and f.get("kind") == "mechanical" and f.get("status") in ("applied", "proposed")]:
+        if f["old"] in fixed:
+            fixed = fixed.replace(f["old"], f["new"], 1)
+    cands.append(fixed)
+    for s in cands:
+        if checklib.occurrences(text, s) == 1:
+            return s
+    for s in cands:
+        words = s.split()
+        ms = list(re.finditer(r"\s+".join(re.escape(w) for w in words), text)) if words else []
+        if len(ms) == 1:
+            return ms[0].group(0)
+    return None
+
+
+def writer_task(c, p, passage, task0):
+    """The Writer's task for one passage. The passage's own text must be in it: a task without it is refused here
+    (ValueError), so that the Writer is never asked to guess which words are meant."""
+    markup = "LaTeX" if c.get("tex") else "Markdown"
+    if not (passage or "").strip():
+        raise ValueError("the passage text is empty")
+    task = (f"Rewrite one passage of the file {c['target']} so that it meets the note below. Change only what the note names: keep every other sentence, every number, unit, "
+            f"symbol, citation and piece of markup as it is. Return only the rewritten passage, in the {markup} of the file, ready to put in its place. "
+            "The passage sits inside a longer text that stays as it is around it: return only what replaces these exact words, with no blank line in it unless the passage has one, "
+            f"and do not repeat what the sentences before or after it already say.\n\nThe passage:\n<<<\n{passage}\n>>>\n\n"
+            f"The note of the Scribe, who reads texts against the writing guide: the rule \u201c{p['rule']}\u201d is broken; a rewrite must achieve: {p['aim']}\n\n"
+            + (f"The passage was written for this task: {task0[:1500]}\nIts sources are named with --from." if task0 else "Its sources are not known; use the file itself."))
+    if f"<<<\n{passage}\n>>>" not in task or re.search(r"\{p\[|\{passage\}", task):
+        raise ValueError("the passage text is not in the task")
+    return task
+
+
 def text_writer(cid):
-    """Each passage that needs judgment goes to the Writer once, with the Scribe's notes and the sources it was written from when they are known."""
+    """Each passage that needs judgment goes to the Writer once, with the Scribe's notes and the sources it was written
+    from when they are known. A passage whose text is no longer found on the page is not sent: it is recorded as not
+    found, and the second look and the owner are told so."""
     c = checklib.load(cid)
     d = os.path.join(checklib.DIR, cid)
     os.makedirs(d, exist_ok=True)
-    markup = "LaTeX" if c.get("tex") else "Markdown"
+    now = read_text(os.path.join(ROOT, c["target"]))
+    now = now if c.get("apply") else proposed_text(c, now)[0]
+    span = checklib.scope_of(c, now)
+    part = now[span[0]:span[1]] if span else ""
     for p in c["passages"]:
         if p.get("rewrite") or p.get("error"):
             continue
-        task0, src = writer_sources(p["where"])
-        task = (f"Rewrite one passage of the file {c['target']} so that it meets the note below. Change only what the note names: keep every other sentence, every number, unit, "
-                f"symbol, citation and piece of markup as it is. Return only the rewritten passage, in the {markup} of the file, ready to put in its place. "
-                "The passage sits inside a longer text that stays as it is around it: return only what replaces these exact words, with no blank line in it unless the passage has one, "
-                "and do not repeat what the sentences before or after it already say.\n\nThe passage:\n<<<\n{p['where']}\n>>>\n\n"
-                f"The note of the Scribe, who reads texts against the writing guide: the rule \u201c{p['rule']}\u201d is broken; a rewrite must achieve: {p['aim']}\n\n"
-                + (f"The passage was written for this task: {task0[:1500]}\nIts sources are named with --from." if task0 else "Its sources are not known; use the file itself."))
+        found = passage_now(c, p, part)
+        try:
+            task0, src = writer_sources(found) if found else (None, [])
+            task = writer_task(c, p, found, task0) if found else None
+        except ValueError:
+            task = None
+        if not task:
+            checklib.change(cid, lambda dd, k=p["k"]: next(x for x in dd["passages"] if x["k"] == k).update(
+                status="not found", error=NOT_FOUND + ": the text the Scribe quoted is not on the page exactly once, so it was not sent to the Writer"))
+            continue
+        checklib.change(cid, lambda dd, k=p["k"], found=found: next(x for x in dd["passages"] if x["k"] == k).update(found=found))
         out = os.path.join(d, f"rewrite-{p['k']}.md")
         r = subprocess.run([sys.executable, WRITE_TOOL, task, "--from", c["target"], *src, "--out", out, "--no-mark"], capture_output=True, text=True, timeout=1000, cwd=ROOT, env=child_env())
         text = writelib.strip_mark(read_text(out)) if r.returncode == 0 else ""   # the note on unaudited sources is never text for the page
@@ -6489,7 +7263,7 @@ def text_round2(c):
         cur = checklib.load(c["id"])
         now = read_text(os.path.join(ROOT, cur["target"]))
         now = now if cur.get("apply") else proposed_text(cur, now)[0]
-        old = p["where"] if checklib.occurrences(now, p["where"]) == 1 else where
+        old = next((s for s in (p.get("found"), p["where"]) if s and checklib.occurrences(now, s) == 1), where)
         final = writelib.strip_mark(final)
         why = rewrite_problem(now, old, final)
         st, why = ("refused", why) if why else text_change(cur, old, final, "rewrite", p["k"])
@@ -6505,8 +7279,10 @@ def text_close(cid):
     still = [p for p in c.get("passages") or [] if p.get("passed") is False or p.get("error") or p.get("status") == "refused"]
     if still:
         n = len(still)
+        lost = [p["k"] for p in still if p.get("status") == "not found"]
         tell("editor", f"After one round: {os.path.basename(c['target'])}",
              f"{n} passage{'s' if n != 1 else ''} of {c['target']} still {'break' if n != 1 else 'breaks'} the writing guide, or {'were' if n != 1 else 'was'} not placed, after one round with the Writer. "
+             + (f"Passage not found on the page, so not sent to the Writer: {', '.join(map(str, lost))}. " if lost else "") +
              f"The Lab sends nothing back again; the passage, both versions and the Scribe's notes are on the page of the check for you to decide.", link=f"/text/{cid}", page=c.get("page"))
 
 
@@ -7423,7 +8199,7 @@ def proposals_for(names):
 # ------------------------------------------------------------------ only the owner's own click approves
 # The approve button of an experiment page is the owner's act. The endpoint refuses what can be told to come from
 # anyone else: (1) a request whose sending process, or any process above it, was started by the Lab or carries the
-# Lab's agent environment (LAB_SENT_BY, LAB_RULE_RUN, LAB_TURN, LAB_ADVISOR, LAB_EXPERIMENT), read from /proc on Linux
+# Lab's agent environment (LAB_SENT_BY, LAB_RULE_RUN, LAB_TURN, LAB_ADVISOR, LAB_EXPERIMENT, LAB_JOB), read from /proc on Linux
 # by the port the request came from; (2) a request without a one-time token that the server writes only into an
 # experiment page it serves to a browser (a request for a page that a browser sends as a document), bound to that
 # page and good for one use within a day; (3) a request that a browser did not send from the Lab's own page
@@ -7432,7 +8208,7 @@ def proposals_for(names):
 # (`experiment.py launch --force "<reason>"`) is the only other route, and it shows on the page in amber.
 REQ = threading.local()
 APPROVE_TOKENS = {}   # token: (experiment folder, time given)
-AGENT_MARKS = (b"LAB_SENT_BY=", b"LAB_RULE_RUN=", b"LAB_TURN=", b"LAB_ADVISOR=", b"LAB_EXPERIMENT=")
+AGENT_MARKS = (b"LAB_SENT_BY=", b"LAB_RULE_RUN=", b"LAB_TURN=", b"LAB_ADVISOR=", b"LAB_EXPERIMENT=", b"LAB_JOB=")
 
 
 def approve_token(name):
@@ -7545,6 +8321,15 @@ class H(BaseHTTPRequestHandler):
         ncp = re.fullmatch(r"/api/notation/([a-z0-9-]{6,40})/([a-z]+)", path)
         flp = re.fullmatch(r"/api/flag/([a-z0-9][a-z0-9_-]*-\d+)/(fix|putoff)", path)
         plp = re.fullmatch(r"/api/line/([a-z0-9-]+)/plan", path)
+        fdp = re.fullmatch(r"/api/finding/([a-z0-9-]+)/(confirm|plan)", path)
+        if fdp:   # the owner's two buttons on a finding page: confirm its level, have a test of an objection planned
+            try:
+                q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                q = q if isinstance(q, dict) else {}
+                r = (findings_web.confirm_post if fdp.group(2) == "confirm" else findings_web.plan_post)(self, fdp.group(1), q)
+            except Exception as e:  # noqa: BLE001
+                r = dict(error=repr(e)[:300])
+            return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
         if plp:   # the owner's "Have this planned" on an option of an investigation page
             try:
                 q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -7573,7 +8358,8 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 r = dict(error=repr(e)[:300])
             return self.send(json.dumps(r), "application/json", code=403 if str(r.get("error") or "").startswith("Refused") else 200)
-        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop", "/api/commit", "/api/commit/push", "/api/needs/dismiss", "/api/open-items") and not m and not x and not v and not lp:
+        js = re.fullmatch(r"/api/jobs/(j[0-9a-f]{7})/stop", path)
+        if path not in ("/api/ask", "/api/archmage", "/api/archmage/new", "/api/archmage/stop", "/api/archmage/unwait", "/api/commit", "/api/commit/push", "/api/needs/dismiss", "/api/needs/finish", "/api/open-items") and not m and not x and not v and not lp and not js:
             return self.send("not found", code=404)
         try:
             q = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
@@ -7597,6 +8383,17 @@ class H(BaseHTTPRequestHandler):
                     return self.send(json.dumps(dict(error="no item named")), "application/json")
                 needs_dismiss(key)
                 return self.send(json.dumps(dict(ok=True)), "application/json")
+            if path == "/api/needs/finish":   # the owner's "Have it finished" on an item that did not finish: to the Archmage, as their message
+                try:
+                    pid = peer_pid(self.client_address[1], self.server.server_address[1]) if sys.platform.startswith("linux") else None
+                except Exception:  # noqa: BLE001
+                    pid = None
+                who = agent_origin(pid) if pid else None
+                if who:
+                    return self.send(json.dumps(dict(error=f"Refused: only the owner hands an item to the Archmage ({who}).")), "application/json", code=403)
+                q = q if isinstance(q, dict) else {}
+                r = needs_finish(q.get("key"), q.get("job") if isinstance(q.get("job"), dict) else None)
+                return self.send(json.dumps(r), "application/json")
             if path == "/api/open-items":   # the owner's choice on an old item, or asking the Chatelaine to look now
                 return self.send(json.dumps(open_items_post(self, q if isinstance(q, dict) else {})), "application/json")
             if path == "/api/commit/push":   # the second button: the current branch to its upstream, nothing else
@@ -7623,15 +8420,26 @@ class H(BaseHTTPRequestHandler):
                 return self.send(json.dumps(cast_post(m.group(1), m.group(2), q if isinstance(q, dict) else {})), "application/json")
             if v:
                 return self.send(json.dumps(adv_post(v.group(1), v.group(2), q if isinstance(q, dict) else {})), "application/json")
-            if path == "/api/archmage":
+            if path == "/api/archmage":   # a message of the owner: a turn now, or it waits for the end of the current one
                 text = str(q.get("text") or "").strip()
                 if not text:
                     return self.send(json.dumps(dict(error="empty message")), "application/json")
-                err = arch_start(text)
-                if err:
-                    return self.send(json.dumps(dict(error=err)), "application/json")
+                arch_message(text)
                 time.sleep(0.15)
                 return self.send(json.dumps(arch_view()), "application/json")
+            if path == "/api/archmage/unwait":   # the owner takes back a message that still waits
+                ok = arch_unwait(str(q.get("id") or ""))
+                return self.send(json.dumps(dict(arch_view(), **({} if ok else dict(error="That message was already delivered.")))), "application/json")
+            if js:   # the owner's Stop on a job in the chat
+                try:
+                    pid = peer_pid(self.client_address[1], self.server.server_address[1]) if sys.platform.startswith("linux") else None
+                except Exception:  # noqa: BLE001
+                    pid = None
+                who = agent_origin(pid) if pid else None
+                if who:
+                    return self.send(json.dumps(dict(error=f"Refused: only the owner stops a job from the chat ({who}).")), "application/json", code=403)
+                err = job_stop(js.group(1))
+                return self.send(json.dumps(dict(error=err) if err else dict(ok=True)), "application/json")
             if path == "/api/archmage/stop":
                 ARCH_RUN["stopped"] = True
                 if ARCH_RUN.get("proc"):
@@ -7641,7 +8449,7 @@ class H(BaseHTTPRequestHandler):
                 if ARCH_RUN["busy"]:
                     return self.send(json.dumps(dict(error="Stop him first.")), "application/json")
                 with ARCH_LOCK:
-                    arch_save(dict(session=None, started=False, chat=[]))
+                    arch_save(dict(session=None, started=False, chat=[], waiting=[]))
                 return self.send(json.dumps(arch_view()), "application/json")
             page = os.path.normpath(str(q.get("page") or "").lstrip("/"))
             if page.startswith("..") or not page.endswith(".md") or not os.path.exists(os.path.join(PAGES, page)):
@@ -7681,12 +8489,12 @@ class H(BaseHTTPRequestHandler):
                 if "refresh" in qs:
                     poll_once()
                 with LOCK:
-                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_view(), needs=needs_view(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], refused=arch_refused()), experiments=exp_running(), rules=rules_view(), cast_now=cast_now(), advisors=advisors_now(), now=time.time())), "application/json")
+                    return self.send(json.dumps(dict(STATUS, machines=machines_client(), agents=work_file(), news=news_today(), digest=herald_view(), needs=needs_view(), handed=needs_handed(), arch=dict(busy=ARCH_RUN["busy"], activity=ARCH_RUN["activity"], since=ARCH_RUN["since"], refused=arch_refused()), experiments=exp_running(), rules=rules_view(), cast_now=cast_now(), advisors=advisors_now(), now=time.time())), "application/json")
             if path == "/api/archmage":
                 return self.send(json.dumps(arch_view()), "application/json")
             v = re.fullmatch(r"/api/advisor/([a-z]+)(?:/thread/([a-z0-9]+))?", path)
             if v:
-                if v.group(1) not in castlib.advisors():
+                if v.group(1) not in talkers():
                     return self.send(json.dumps(dict(error="There is no such advisor.")), "application/json", code=404)
                 return self.send(json.dumps(adv_thread_view(v.group(1), v.group(2)) if v.group(2) else adv_view(v.group(1))), "application/json")
             if path.startswith("/notation"):   # a change set of the notation page (/notation/change/<id>) and their log (/notation/log)
@@ -7721,6 +8529,17 @@ class H(BaseHTTPRequestHandler):
                     self.send_response(302); self.send_header("Location", f"/line/{into['id']}"); self.send_header("Content-Length", "0"); self.end_headers(); return
             if path.rstrip("/") == "/line":
                 return self.send(line_list_page())
+            fdm = re.fullmatch(r"/finding/([a-z0-9-]+)/?", path)
+            if fdm:   # the page of one finding
+                page = findings_web.finding_page(fdm.group(1))
+                return self.send(page) if page else self.send(shell("Not found", "/findings/index.md", '<h1>Not found</h1><p>No such finding. <a href="/findings/index.md">The findings</a>.</p>'), code=404)
+            fdr = re.fullmatch(r"/findings/([a-z0-9-]+)\.md", path)
+            if fdr and findings_web.read(fdr.group(1)):   # the address of a finding's file leads to its page
+                self.send_response(302); self.send_header("Location", f"/finding/{fdr.group(1)}"); self.send_header("Content-Length", "0"); self.end_headers(); return
+            if path in ("/findings", "/findings/", "/findings/index.md"):   # the list of findings, once there are finding pages
+                page = findings_web.list_page()
+                if page:
+                    return self.send(page)
             lm = re.fullmatch(r"/line/([a-z0-9-]+)/?", path)
             if lm:
                 page = line_page(lm.group(1))
@@ -7728,7 +8547,7 @@ class H(BaseHTTPRequestHandler):
             cm = re.fullmatch(r"/chat/([a-z]+)(?:/([a-z0-9]+))?/?", path)
             if cm:
                 cid, tid = cm.group(1), cm.group(2)
-                if cid not in ("archmage", "owl") and cid not in castlib.advisors():
+                if cid not in ("archmage", "owl") and cid not in talkers():
                     return self.send(shell("Not found", "", "<h1>Not found</h1><p>No such chat.</p>"), code=404)
                 key = cid if cid in ("archmage", "owl") else "adv:" + cid
                 name = {"archmage": "The Archmage", "owl": "The owl"}.get(cid) or castlib.registry()[cid]["name"]
@@ -7909,6 +8728,12 @@ def check():
                 print(f"WARN {INV_DIR}/{x['id']}.md: {w}"); warned += 1
         except Exception as e:  # noqa: BLE001
             print(f"FAIL {INV_DIR}/{x['id']}.md: {e!r}"); bad += 1
+    try:   # the finding pages: their fixed form is noticed, not counted; that they render is counted
+        fw, _ = findings_web.check_lines()
+        for w in fw:
+            print(w); warned += 1
+    except Exception as e:  # noqa: BLE001
+        print(f"FAIL the finding pages: {e!r}"); bad += 1
     for rel in sorted(all_pages()):   # an investigation page that names no investigation of lines.json
         r = rel.replace(os.sep, "/")
         if r.startswith(INV_DIR + "/") and r.count("/") == 1 and r.endswith(".md") and r[len(INV_DIR) + 1:-3] not in {x["id"] for x in lines.load()["lines"]} and not r.endswith("/index.md"):

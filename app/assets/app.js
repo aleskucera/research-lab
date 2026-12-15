@@ -77,7 +77,7 @@ const CAST = window.NB_CAST || {};   // from the project's cast.json, put into t
 // A Hand's light has the color of its kind of work.
 const HAND = {code: "blue", experiment: "green", search: "amber", figure: "violet", other: "white"};
 const faceOf = w => w.who === "worker" ? `hand_${HAND[w.task] || "white"}` : CAST[w.who].img;   // a Searcher's portrait is the amber Hand
-const shortName = c => c.name.replace(/^The /, ""), isAdvisor = id => !!(CAST[id] && CAST[id].tier === "advisor");
+const shortName = c => c.name.replace(/^The /, ""), isAdvisor = id => !!(CAST[id] && CAST[id].tier === "advisor"), isTalker = id => isAdvisor(id) || (id === "writer" && !!CAST.writer);
 const sayKey = w => w.key || (w.name + "|" + Math.trunc((w.started || 0) * 1000));
 let SAYING = null, TYPER = null;
 function seen() { try { return JSON.parse(localStorage.getItem("nb-said") || "[]"); } catch (e) { return []; } }
@@ -123,7 +123,7 @@ function workDetail() {
     ${done.length ? `<ul class="work">${done.map(item).join("")}</ul>` : '<p class="muted">Nothing has finished today.</p>'}
     ${idle.length ? `<details><summary>${idle.length} of my processes are idle</summary><ul class="work">${idle.map(item).join("")}</ul></details>` : ""}`;
 }
-// ---- the owl: questions answered by Codex. The conversation lives in this browser tab only and is not saved.
+// ---- the owl: questions answered by the model of her settings (Claude or Codex, by her family in cast.json). The conversation lives in this browser tab only and is not saved.
 let OWL = [], OWL_QUOTE = "", OWL_BUSY = false;
 try { OWL = JSON.parse(sessionStorage.getItem("nb-owl") || "[]"); } catch (e) {}
 const owlKeep = () => { try { sessionStorage.setItem("nb-owl", JSON.stringify(OWL.slice(-30))); } catch (e) {} };
@@ -211,6 +211,7 @@ function traceRow(r, adv) {
     return li(r.k === "started" ? "started" : "sent", face, `${esc(name)}${what ? ": " + esc(what) : ""} ${pills}${r.doing ? `<span class="why">${mdi(r.doing)}</span>` : ""}${r.reason ? `<span class="why">${mdi(r.reason)}</span>` : ""}<span class="why">${traceWhy(r)}${r.link ? ` · <a href="${esc(r.link)}">report</a>` : ""}</span>`);
   }
   if (r.k === "ran") return li("ran", ico("›"), mono(r.what || ""));
+  if (r.k === "job") return li("job", ico("⇢"), r.what === "continue" ? `Sent job ${esc(r.desc || "?")} back to its Hand with a follow-up` : `Handed a job to the Lab: ${esc(r.desc || "")}<span class="why">it runs on its own; he is woken when it ends</span>`);
   return li("did", ico("·"), esc(r.tool || "") + (r.what ? " " + mono(r.what) : ""));
 }
 function traceSum(rows) {
@@ -223,35 +224,62 @@ function traceHtml(rows, key, open, adv) {
   if (!rows || !rows.length) return "";
   return `<details class="trace" data-tk="${esc(key)}"${open ? " open" : ""}><summary>${traceSum(rows)}</summary><ul class="steps">${rows.map(r => traceRow(r, adv)).join("")}</ul></details>`;
 }
-function traceLive() {
-  const rows = ARCH.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(ARCH.activity || "Thinking")} · <span id="arch-since">${mins(ARCH.since)}</span></span></li>`;
+function traceLive() {   // the step he is on, for how long, and how long the turn has run
+  const rows = ARCH.trace || [], at = ARCH.activity_t || ARCH.since, long = Date.now() / 1000 - at > 20;
+  const now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(ARCH.activity || "Thinking")}${long ? ` · for <span data-since="${at}">${mins(at)}</span>` : ""} · turn <span id="arch-since" data-since="${ARCH.since}">${mins(ARCH.since)}</span></span></li>`;
   return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(r => traceRow(r)).join("")}${now}</ul></details>`;
 }
 document.addEventListener("toggle", e => { const d = e.target; if (!d.matches || !d.matches("details.trace")) return; if (d.dataset.tk === "live") LIVE_SHUT = !d.open; else d.open ? TRACE_OPEN.add(d.dataset.tk) : TRACE_OPEN.delete(d.dataset.tk); }, true);
+// The jobs he handed to the Lab (tools/send.py), one line each under the conversation: name, how long, the step it is on.
+const JOB_SURE = new Set();
+function jobsHtml() {
+  const J = ARCH.jobs || []; if (!J.length) return "";
+  return `<div class="jobs-h">${J.length === 1 ? "A job he sent is running" : plural(J.length, "job") + " he sent"} · he is woken when ${J.length === 1 ? "it ends" : "each ends"}</div>` + J.map(j => {
+    const run = j.status === "running", face = pic(faceOf({who: "worker", task: j.task}), 24, 'alt=""');
+    const st = run ? `running <span data-since="${j.started}">${mins(j.started)}</span>` : `waiting to start · <span data-since="${j.queued}">${mins(j.queued)}</span>`;
+    const step = j.stopping ? "stopping…" : run && j.step ? `${esc(j.step)}${j.step_t ? ` · <span data-since="${j.step_t}">${mins(j.step_t)}</span>` : ""}` : "";
+    return `<div class="job" data-job="${esc(j.id)}">${face}<div class="job-t"><b>${esc(j.name || j.id)}</b> <span class="muted">${st}</span>${step ? `<div class="job-s"><i class="ring on"></i> ${step}</div>` : ""}</div>`
+      + (j.stopping ? "" : `<button type="button" class="quiet job-stop" data-stop="${esc(j.id)}" title="Stop this job; the Archmage is told that you stopped it">${JOB_SURE.has(j.id) ? "Stop it? Press again" : "Stop"}</button>`) + `</div>`; }).join("");
+}
+function sinceTick(root) { (root || document).querySelectorAll("[data-since]").forEach(x => { x.textContent = mins(+x.dataset.since); }); }
+// Your message, written by the app when you clicked "Have it finished" on the list of what needs you.
+const finishQ = m => `<div class="owl-q by-button"><div class="why"><span class="corner btn" title="Written by the app from the item you clicked">✓</span> Sent by your click on <b>Have it finished</b></div>${esc(m.headline || "")}<details class="rule-text"><summary>The message</summary>${esc(m.text)}</details></div>`;
 function archLog() {
   const l = $("arch-log"); if (!l || !ARCH) return;
-  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60, n = l.dataset.n, sig = ARCH.chat.length + "|" + ARCH.busy + "|" + ARCH.activity + "|" + (ARCH.partial || "").length + "|" + JSON.stringify(ARCH.trace || []);
-  if (n === sig) { const w = $("arch-since"); if (w && ARCH.busy) w.textContent = mins(ARCH.since); return; }
+  const jb = $("arch-jobs"); if (jb) { const js = JSON.stringify((ARCH.jobs || []).map(j => [j.id, j.status, j.step, j.step_t, j.stopping, j.task, JOB_SURE.has(j.id)])); if (jb.dataset.n !== js) { jb.dataset.n = js; jb.innerHTML = jobsHtml(); jb.hidden = !(ARCH.jobs || []).length; } }
+  const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60, n = l.dataset.n, sig = ARCH.chat.length + "|" + ARCH.busy + "|" + ARCH.activity + "|" + ARCH.activity_t + "|" + (ARCH.partial || "").length + "|" + JSON.stringify(ARCH.trace || []) + "|" + JSON.stringify(ARCH.waiting || []);
+  sinceTick(jb);
+  if (n === sig) { sinceTick(l); return; }
   l.dataset.n = sig;
   const last = ARCH.chat.length - 1, tk = (m, i) => m.turn || "m" + i;
   if (TRACE_ASK && !ARCH.busy && last >= 0 && !l.dataset.asked) { l.dataset.asked = 1; TRACE_OPEN.add(tk(ARCH.chat[last], last)); }
   l.innerHTML = (ARCH.chat.length ? "" : `<p class="muted small">The Archmage is the main agent. He can read and change the project, run commands, use the machines and start the reviewers. Nobody approves his steps here; he works in the permission mode set on <a href="/cast/main#settings">his page</a>. This conversation is kept and continues until you press New conversation. He does not know what was said in the terminal.</p>`)
-    + ARCH.chat.map((m, i) => m.role === "you" ? (m.rule ? `<div class="owl-q by-rule"><div class="why"><span class="corner rule">§</span> Started by a rule, not written by you: <b>${esc(m.rule)}</b></div>${esc(m.text)}</div>` : `<div class="owl-q">${esc(m.text)}</div>`) : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div><div class="prose">${m.html || esc(m.text)}</div>${traceHtml(m.trace, tk(m, i), TRACE_OPEN.has(tk(m, i)))}</div></div>`).join("")
-    + (ARCH.busy ? `<div class="owl-a">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div>${ARCH.partial ? `<div class="prose muted">${ARCH.partial}</div>` : ""}${traceLive()}</div></div>` : "");
+    + ARCH.chat.map((m, i) => m.role === "you" ? (m.rule ? `<div class="owl-q by-rule"><div class="why"><span class="corner rule">§</span> Started by a rule, not written by you: <b>${esc(m.rule)}</b></div>${m.headline ? `${esc(m.headline)}<details class="rule-text"><summary>What the Lab told him</summary>${esc(m.text)}</details>` : esc(m.text)}</div>` : m.via === "finish" ? finishQ(m) : `<div class="owl-q">${esc(m.text)}</div>`) : `<div class="owl-a${m.error ? " err" : ""}">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div><div class="prose">${m.html || esc(m.text)}</div>${traceHtml(m.trace, tk(m, i), TRACE_OPEN.has(tk(m, i)))}</div></div>`).join("")
+    + (ARCH.busy ? `<div class="owl-a">${pic(CAST.main ? CAST.main.img : "archmage", 30)}<div>${ARCH.partial ? `<div class="prose muted">${ARCH.partial}</div>` : ""}${traceLive()}</div></div>` : "")
+    + (ARCH.waiting || []).map(w => `<div class="owl-q waiting"><div class="why"><span class="pill warn">waiting</span> delivered when he ends ${ARCH.busy ? "this turn" : "what he is doing"} <button type="button" class="quiet" data-unwait="${esc(w.id || "")}" title="Take this message back; it has not been delivered">Remove</button></div>${w.via === "finish" ? `${esc(w.headline || "")}<details class="rule-text"><summary>The message</summary>${esc(w.text)}</details>` : esc(w.text)}</div>`).join("");
   if (atEnd || ARCH.busy) l.scrollTop = l.scrollHeight;
   if (window.renderMathInElement) renderMathInElement(l, {delimiters: [{left: "\\(", right: "\\)", display: false}, {left: "\\[", right: "\\]", display: true}]});
-  if ($("arch-stop")) $("arch-stop").hidden = !ARCH.busy; if ($("arch-send")) $("arch-send").disabled = ARCH.busy;
+  if ($("arch-stop")) $("arch-stop").hidden = !ARCH.busy;   // the input is never locked: a message written during a turn waits and is delivered after it
+  if ($("arch-in")) $("arch-in").placeholder = ARCH.busy ? "He is working; what you write now waits and is delivered when he is done…" : "Tell the Archmage what to do, or ask him…";
 }
-async function archLoad() { try { ARCH = await (await fetch("/api/archmage")).json(); archLog(); } catch (e) {} clearTimeout(ARCH_T); if (OPEN === "archmage") ARCH_T = setTimeout(archLoad, ARCH && ARCH.busy ? 1500 : 8000); }
+async function archLoad() { try { ARCH = await (await fetch("/api/archmage")).json(); archLog(); } catch (e) {} clearTimeout(ARCH_T); if (OPEN === "archmage") ARCH_T = setTimeout(archLoad, ARCH && (ARCH.busy || (ARCH.jobs || []).length || (ARCH.waiting || []).length) ? 2000 : 8000); }
 async function archPost(url, body) { try { const d = await (await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})})).json(); if (d.error) { ARCH.chat.push({role: "archmage", text: d.error, error: true}); archLog(); } } catch (e) {} archLoad(); }
-function archSend() { const t = $("arch-in"), text = t.value.trim(); if (!text || (ARCH && ARCH.busy)) return; t.value = ""; if (ARCH) { ARCH.chat.push({role: "you", text}); ARCH.busy = true; ARCH.since = Date.now() / 1000; ARCH.activity = ""; ARCH.partial = ""; archLog(); } archPost("/api/archmage", {text}); }
+function archSend() { const t = $("arch-in"), text = t.value.trim(); if (!text) return; t.value = "";
+  if (ARCH && (ARCH.busy || (ARCH.waiting || []).length)) { ARCH.waiting = (ARCH.waiting || []).concat([{text}]); archLog(); }
+  else if (ARCH) { ARCH.chat.push({role: "you", text}); ARCH.busy = true; ARCH.since = ARCH.activity_t = Date.now() / 1000; ARCH.activity = ""; ARCH.partial = ""; archLog(); }
+  archPost("/api/archmage", {text}); }
 function archBuild() {
   $("drawer-t").textContent = "The Archmage";
   $("drawer-b").innerHTML = `<div class="owl"><div id="arch-log" class="owl-log"></div>
+    <div id="arch-jobs" class="arch-jobs" hidden></div>
     <form id="arch-form"><textarea id="arch-in" rows="3" placeholder="Tell the Archmage what to do, or ask him…"></textarea><div class="owl-f"><button type="button" id="arch-new">New conversation</button><span><button type="button" id="arch-stop" hidden>Stop</button> <button type="submit" id="arch-send">Send</button></span></div></form></div>`;
   $("arch-form").addEventListener("submit", e => { e.preventDefault(); archSend(); });
   $("arch-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); archSend(); } });
   $("arch-stop").addEventListener("click", () => archPost("/api/archmage/stop"));
+  $("arch-log").addEventListener("click", e => { const b = e.target.closest("[data-unwait]"); if (b) { b.disabled = true; archPost("/api/archmage/unwait", {id: b.dataset.unwait}); } });
+  $("arch-jobs").addEventListener("click", e => { const b = e.target.closest("[data-stop]"); if (!b) return; const id = b.dataset.stop;
+    if (!JOB_SURE.has(id)) { JOB_SURE.add(id); archLog(); setTimeout(() => { JOB_SURE.delete(id); archLog(); }, 4000); return; }
+    JOB_SURE.delete(id); b.disabled = true; archPost(`/api/jobs/${id}/stop`); });
   $("arch-new").addEventListener("click", () => { if ($("arch-new").dataset.sure) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; archPost("/api/archmage/new"); } else { $("arch-new").dataset.sure = 1; $("arch-new").textContent = "Forget this one? Press again"; setTimeout(() => { if ($("arch-new")) { delete $("arch-new").dataset.sure; $("arch-new").textContent = "New conversation"; } }, 4000); } });
   archLoad();
 }
@@ -281,13 +309,14 @@ function advListHtml(id) {
 }
 function advLog(id) {
   const a = advSt(id), T = a.thread, l = $("adv-log"), c = CAST[id]; if (!l || !T) return;
-  const sig = T.chat.length + "|" + T.busy + "|" + T.activity + "|" + (T.partial || "").length + "|" + JSON.stringify(T.trace || []) + "|" + l.querySelectorAll(".prop .pill.good").length + "|" + T.title;
+  const sig = T.chat.length + "|" + T.busy + "|" + T.activity + "|" + (T.partial || "").length + "|" + JSON.stringify(T.trace || []) + "|" + l.querySelectorAll(".prop .pill.good").length + "|" + T.title + "|" + T.chat.map(m => (m.html || "").length).join(",");
   if (l.dataset.n === sig) { const w = $("arch-since"); if (w && T.busy) w.textContent = mins(T.since); return; }
   const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 60; l.dataset.n = sig;
   const face = pic(c.img, 30), tk = (m, i) => T.id + ":" + (m.turn || i);
   const live = () => { const rows = T.trace || [], now = `<li><span class="k">now</span><span class="ico"><i class="ring on"></i></span><span class="t">${esc(T.activity || "Thinking")} · <span id="arch-since">${mins(T.since)}</span></span></li>`;
     return `<details class="trace live" data-tk="live"${LIVE_SHUT ? "" : " open"}><summary><i class="ring on"></i> ${rows.length ? traceSum(rows) : "working"}</summary><ul class="steps">${rows.map(r => traceRow(r, id)).join("")}${now}</ul></details>`; };
-  l.innerHTML = (T.chat.length ? "" : `<p class="muted small">${id === "skeptic" ? "The Duelist takes one conclusion and the page it stands on, and looks for the cheapest explanation that would make it wrong. She reads the project and changes nothing. For a rival that no data has tested she names the smallest run that would settle it; it is listed on <a href=\"/proposals\">Proposals</a> and becomes an experiment only through a page, the Judge and your approval."
+  l.innerHTML = (T.chat.length ? "" : `<p class="muted small">${id === "writer" ? "The Writer explains in plain words what this page says and what was done. Tell him which passage is unclear and he proposes a rewording: the old and the new text side by side. He reads the project and changes nothing; only your click on “Place on the page” puts a rewording on the page, and it can be undone."
+      : id === "skeptic" ? "The Duelist takes one conclusion and the page it stands on, and looks for the cheapest explanation that would make it wrong. She reads the project and changes nothing. For a rival that no data has tested she names the smallest run that would settle it; it is listed on <a href=\"/proposals\">Proposals</a> and becomes an experiment only through a page, the Judge and your approval."
       : id === "proof" ? "The Arithmancer explains step by step, with every symbol introduced before it is used. She reads the project and changes nothing. When a point is settled she proposes a line for the <a href=\"/guide/notation.md\">notation page</a>, and you adopt it with one click."
       : "The Librarian answers what is known, checks what a cited work says, and tests whether an idea is new. He marks every claim as read or from memory, says how deep he looked, and keeps a note in the <a href=\"/library/index.md\">Library</a> for each work he reads. His web searches are read by the Lab before they leave."} This thread is kept and continues.</p>`)
     + (T.kind === "consult" ? `<p class="why">A consultation: asked by ${esc(T.by || "someone")} with ask.py.</p>` : "")
@@ -320,7 +349,7 @@ function advBuild(id) {
   if (!a.tid) { $("drawer-b").innerHTML = full ? `<div class="adv-cols">${list}<div class="adv-none">Choose a thread, or start one.</div></div>` : list; advLoad(id); return; }
   const conv = `<div class="owl adv" data-adv-panel="${id}"><div class="adv-head">${full ? "" : '<button type="button" id="adv-back" title="All threads">‹ Threads</button>'}<b id="adv-title"></b><span><button type="button" id="adv-ren" class="quiet">Rename</button><button type="button" id="adv-arch" class="quiet">Archive</button></span></div>
     <div id="adv-log" class="owl-log"></div><div id="adv-quote" class="owl-quote" hidden></div>
-    <form id="adv-form"><textarea id="adv-in" rows="3" placeholder="${id === "skeptic" ? "A conclusion to test, or a question about one…" : id === "proof" ? "Ask about a formula, a symbol, a derivation…" : "Ask what is known, what a work says, whether an idea is new…"}"></textarea><div class="owl-f"><span></span><span><button type="button" id="adv-stop" hidden>Stop</button> <button type="submit" id="adv-send">Send</button></span></div></form></div>`;
+    <form id="adv-form"><textarea id="adv-in" rows="3" placeholder="${id === "writer" ? "Ask what the page says, or name a passage that is unclear…" : id === "skeptic" ? "A conclusion to test, or a question about one…" : id === "proof" ? "Ask about a formula, a symbol, a derivation…" : "Ask what is known, what a work says, whether an idea is new…"}"></textarea><div class="owl-f"><span></span><span><button type="button" id="adv-stop" hidden>Stop</button> <button type="submit" id="adv-send">Send</button></span></div></form></div>`;
   $("drawer-b").innerHTML = full ? `<div class="adv-cols">${list}${conv}</div>` : conv;
   $("adv-form").addEventListener("submit", e => { e.preventDefault(); advSend(id); });
   $("adv-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); advSend(id); } });
@@ -337,7 +366,10 @@ function advBuild(id) {
 // in the drawer of an advisor: choose a thread or an item to discuss, start a thread, adopt a proposed line
 document.addEventListener("click", async e => {
   const panel = e.target.closest("[data-adv-panel]"); if (!panel) return; const id = panel.dataset.advPanel;
-  const th = e.target.closest("[data-thread]"), di = e.target.closest("[data-discuss]"), ad = e.target.closest("button.adopt");
+  const th = e.target.closest("[data-thread]"), di = e.target.closest("[data-discuss]"), ad = e.target.closest("button.adopt"), rw = e.target.closest("button.rw-b");
+  if (rw) { rw.disabled = true; const d = await advPost(id, rw.dataset.rw, {thread: advSt(id).tid, msg: +rw.dataset.msg, k: +rw.dataset.k}), m = rw.parentNode.querySelector(".form-msg");
+    if (d.error && m) { m.textContent = d.error; m.classList.add("bad"); }
+    rw.disabled = false; const l = $("adv-log"); if (l) l.dataset.n = ""; if (!d.error || d.why) advLoad(id); return; }
   if (th) return advOpen(id, th.dataset.thread);
   if (di) { const d = await advPost(id, "new", {discuss: di.dataset.discuss}); if (d.thread) advOpen(id, d.thread); return; }
   if (ad) { ad.disabled = true; const d = await advPost(id, "adopt", {thread: advSt(id).tid, msg: +ad.dataset.msg, k: +ad.dataset.k}), m = ad.parentNode.querySelector(".form-msg");
@@ -353,6 +385,14 @@ document.addEventListener("click", async e => {
   if (el.dataset.discussDone) { await advPost(id, "discuss", {id: el.dataset.discussDone}); location.reload(); return; }
   if (el.dataset.discuss) { const d = await advPost(id, "new", {discuss: el.dataset.discuss}); if (d.thread) advOpen(id, d.thread); return; }
   advOpen(id, el.dataset.thread || null);
+});
+// at the top of a content page: a thread with the Writer about that page (the newest open one, or a new one)
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button.talk-writer"); if (!b) return; e.preventDefault(); const page = b.dataset.writerPage;
+  let L = null; try { L = await (await fetch("/api/advisor/writer")).json(); } catch (x) {}
+  const t = L && (L.threads || []).find(t => t.page === page && !t.archived);
+  if (t) return advOpen("writer", t.id);
+  const d = await advPost("writer", "new", {page, title: "About: " + (b.dataset.title || page)}); if (d.thread) advOpen("writer", d.thread);
 });
 function renderDrawer() {
   if (OPEN === "owl") { if (!$("owl-form")) owlBuild(); return; }
@@ -415,7 +455,7 @@ function setSide(open) {
   if (!open && inside) { const t = side.querySelector(".strip-i [data-side-tog]"); if (t) t.focus({preventScroll: true}); }
 }
 function toggleSide() { if (wideScreen()) setSide(sideClosed()); }
-const drawerOk = k => !!k && (k.startsWith("adv:") ? isAdvisor(k.slice(4)) : k.startsWith("m:") ? !!mOf(k) : ["work", "owl", "archmage", "news", "needs"].includes(k));
+const drawerOk = k => !!k && (k.startsWith("adv:") ? isTalker(k.slice(4)) : k.startsWith("m:") ? !!mOf(k) : ["work", "owl", "archmage", "news", "needs"].includes(k));
 function showChat(on) {
   if (PAGE_CHAT || on === !!OPEN) return;
   togAnim();
@@ -435,11 +475,12 @@ const hms = s => { if (!s) return 0; let d = 0; if (s.includes("-")) { d = +s.sp
 const span = s => s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify(v.slice(-200))); } catch (e) { return []; } };
 // What needs you: the server's list (waiting items, failed runs, what the Herald marked), and failed jobs on a cluster.
-// Each item can be dismissed from the list; items older than a day are folded there and not counted on the marker.
+// Each item can be dismissed from the list; one that did not finish can also be handed to the Archmage ("Have it finished"),
+// which takes it off the list too. Items older than a day are folded there and not counted on the marker.
 function needs() {
-  const ack = store("nb-ack"), out = (S.needs || []).map(x => Object.assign({why: x.title ? x.title + (x.what ? ": " + x.what : "") : x.what}, x));
+  const handed = new Set((S.handed || []).map(h => h.key)), ack = store("nb-ack").concat([...handed]), out = (S.needs || []).map(x => Object.assign({why: x.title ? x.title + (x.what ? ": " + x.what : "") : x.what}, x));
   for (const m of slurms()) for (const j of S.hosts[m.name].done) { const key = "job|" + m.name + "|" + j.id;
-    if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", title: `${j.name} on ${m.label}`, what: j.state.replace(/_/g, " "), why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key, local: true, t: S.now}); }
+    if (!/completed|cancel/.test(j.state) && !ack.includes(key)) out.push({who: "herald", title: `${j.name} on ${m.label}`, what: j.state.replace(/_/g, " "), why: `${j.name} on ${m.label}: ${j.state.replace(/_/g, " ")}`, level: "bad", open: "work", key, local: true, t: S.now, job: {name: j.name, state: j.state}}); }
   return out.sort((x, y) => (x.old ? 1 : 0) - (y.old ? 1 : 0) || (x.level === "bad" ? 0 : 1) - (y.level === "bad" ? 0 : 1) || (y.t || 0) - (x.t || 0));
 }
 const whenWords = t => { if (!t) return ""; const d = new Date(t * 1000), n = new Date(); return d.toDateString() === n.toDateString() ? "today " + d.toTimeString().slice(0, 5) : euWhen(d, d.getFullYear() !== n.getFullYear()); };
@@ -447,16 +488,29 @@ const leadsTo = x => x.open && x.open.startsWith("page:") ? `<a href="${esc(x.op
 function needsDetail() {
   const nd = needs(), fresh = nd.filter(x => !x.old), old = nd.filter(x => x.old);
   const row = x => { const c = CAST[x.who] || CAST.herald; return `<li data-need-key="${esc(x.key || "")}"><span class="face">${pic(c.img, 36)}</span><div class="w-h"><b>${x.open && x.open.startsWith("page:") ? `<a href="${esc(x.open.slice(5))}">${esc(x.title || c.name)}</a>` : esc(x.title || c.name)}</b><span class="pill ${x.level === "bad" ? "bad" : "warn"}">${x.level === "bad" ? "did not finish" : "waits for you"}</span></div>
-    <div class="small">${esc(x.what || "")}</div><div class="muted small">${esc(c.name)} · ${esc(whenWords(x.t))} · ${x.open && x.open.startsWith("page:") ? `<a class="nd-go" href="${esc(x.open.slice(5))}">Open the report →</a>` : "leads to " + leadsTo(x)}${x.key ? ` · <button type="button" class="quiet nd-x" data-dismiss="${esc(x.key)}"${x.local ? ' data-local="1"' : ""}>Dismiss</button>` : ""}</div></li>`; };
+    <div class="small">${esc(x.what || "")}</div><div class="muted small">${esc(c.name)} · ${esc(whenWords(x.t))} · ${x.open && x.open.startsWith("page:") ? `<a class="nd-go" href="${esc(x.open.slice(5))}">Open the report →</a>` : "leads to " + leadsTo(x)}${x.key ? ` · <button type="button" class="quiet nd-x" data-dismiss="${esc(x.key)}"${x.local ? ' data-local="1"' : ""}>Dismiss</button>` : ""}${x.key && x.level === "bad" ? ` <button type="button" class="nd-fin" data-finish="${esc(x.key)}" title="Send this to the Archmage as your message: he finds what was left undone and has it completed">Have it finished</button>` : ""}</div></li>`; };
+  const hd = S.handed || [], hrow = h => { const c = CAST[h.who] || CAST.herald; return `<li><span class="face">${pic(c.img, 28)}</span><div class="w-h"><b>${esc(h.title || c.name)}</b><span class="pill mid">handed ${esc(new Date(h.handed * 1000).toTimeString().slice(0, 5))}</span></div><div class="muted small">${esc(c.name)} · ${esc(h.what || "")}</div></li>`; };
   return (fresh.length ? `<ul class="work">${fresh.map(row).join("")}</ul>` : '<p class="muted">Nothing new waits for you.</p>')
     + (old.length ? `<details><summary>${plural(old.length, "item")} older than a day</summary><ul class="work">${old.map(row).join("")}</ul></details>` : "")
-    + '<p class="muted small">Dismiss takes an item off this list for you; it does not approve or decide anything.</p>';
+    + (hd.length ? `<details class="nd-handed"${ND_HANDED_OPEN ? " open" : ""}><summary>Handed to the Archmage <span class="muted small">(${hd.length} today, latest ${esc(new Date(hd[0].handed * 1000).toTimeString().slice(0, 5))})</span></summary><ul class="work">${hd.map(hrow).join("")}</ul></details>` : "")
+    + '<p class="muted small">Dismiss only takes an item off this list; Have it finished sends it to the Archmage as your message, to find what was left undone and finish it.</p>';
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-dismiss]"); if (!b) return; e.preventDefault(); b.disabled = true;
   if (b.dataset.local) store("nb-ack", store("nb-ack").concat([b.dataset.dismiss]));
   else { try { const d = await (await fetch("/api/needs/dismiss", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key: b.dataset.dismiss})})).json(); if (d.error) { alert(d.error); b.disabled = false; return; } } catch (err) { b.disabled = false; return; } }
   if (S) S.needs = (S.needs || []).filter(x => x.key !== b.dataset.dismiss); render();
+});
+let ND_HANDED_OPEN = false;   // the folded group "Handed to the Archmage" stays as the owner left it when the list is drawn again
+document.addEventListener("toggle", e => { if (e.target.matches && e.target.matches("details.nd-handed")) ND_HANDED_OPEN = e.target.open; }, true);
+document.addEventListener("click", async e => {   // "Have it finished": the item goes to the Archmage as the owner's message and leaves the list
+  const b = e.target.closest("[data-finish]"); if (!b) return; e.preventDefault(); if (b.disabled) return; b.disabled = true; b.textContent = "Sending…";
+  const it = needs().find(x => x.key === b.dataset.finish);
+  try { const d = await (await fetch("/api/needs/finish", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(Object.assign({key: b.dataset.finish}, it && it.job ? {job: it.job} : {}))})).json();
+    if (d.error) { alert(d.error); b.textContent = "Have it finished"; b.disabled = false; return; }
+    if (S) { S.needs = (S.needs || []).filter(x => x.key !== b.dataset.finish); S.handed = [{key: b.dataset.finish, handed: Date.now() / 1000, title: it ? it.title : "", who: it ? it.who : "herald", what: it ? it.what : ""}].concat(S.handed || []); }
+    render(); if (typeof archLoad === "function") archLoad();
+  } catch (err) { b.textContent = "Have it finished"; b.disabled = false; }
 });
 function inbox() { return (S.digest || []).map(asSay); }
 // The Herald's list, grouped by line of inquiry or experiment, newest group first, each group by hour, newest first.
@@ -528,8 +582,8 @@ $("drawer-size").addEventListener("click", stepSize);
 if ($("refresh")) $("refresh").addEventListener("click", () => load(true));
 if (PAGE_CHAT) { const cp = $("chat-page"); if (PAGE_CHAT.startsWith("adv:") && cp && cp.dataset.thread) advSt(PAGE_CHAT.slice(4)).tid = cp.dataset.thread; else if (PAGE_CHAT.startsWith("adv:")) advSt(PAGE_CHAT.slice(4)).tid = null; openDrawer(PAGE_CHAT); }
 else try { const h = decodeURIComponent(location.hash.slice(1)), qs0 = new URLSearchParams(location.search), saved = qs0.has("shot") || qs0.get("chat") === "closed" ? null : objGet("nb-chat").open || null;
-  const av = /^adv:([a-z]+)(?::([a-z0-9]+))?$/.exec(h); if (av && isAdvisor(av[1]) && av[2]) advSt(av[1]).tid = av[2];
-  const d = av && isAdvisor(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news", "needs"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isAdvisor(saved.slice(4)) ? null : saved);
+  const av = /^adv:([a-z]+)(?::([a-z0-9]+))?$/.exec(h); if (av && isTalker(av[1]) && av[2]) advSt(av[1]).tid = av[2];
+  const d = av && isTalker(av[1]) ? "adv:" + av[1] : ["work", "owl", "archmage", "news", "needs"].includes(h) ? h : machines().some(m => m.name === h) ? mKey(h) : (saved && saved.startsWith("m:") && !mOf(saved) ? null : saved && saved.startsWith("adv:") && !isTalker(saved.slice(4)) ? null : saved);
   const qz = new URLSearchParams(location.search).get("size");   // ?size=narrow|half|full with a drawer in the address: the size it opens at (the Painter's pictures of the drawers use it)
   if (d && SIZES.includes(qz)) { const z = objGet("nb-size"); z[sizeKey(d)] = qz; objPut("nb-size", z); }
   if (d) openDrawer(d); } catch (e) {}
@@ -1094,3 +1148,14 @@ addEventListener("load", () => {
   document.addEventListener("pointerdown", e => { if (bar.classList.contains("more-open") && !e.target.closest("#bar-more, #bar-mt")) shut(); });
   addEventListener("keydown", e => { if (e.key === "Escape" && bar.classList.contains("more-open")) { shut(); mt.focus(); } });
 })();
+// ---- a finding page (app/findings_web.py): "Confirm the level" and "Have this test planned", the owner's own clicks only, with the token the page was served with
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-finding] button[data-fconfirm], [data-finding] button[data-fplan]"); if (!b) return;
+  const slug = b.closest("[data-finding]").dataset.finding, m = b.parentNode.querySelector(".form-msg"), plan = b.hasAttribute("data-fplan");
+  if (!plan && !confirm("Confirm this level? The page then shows it as settled, until the statement or the level is changed.")) return;
+  b.disabled = true; if (m) { m.textContent = "…"; m.classList.remove("bad"); }
+  let d; try { d = await (await fetch(`/api/finding/${slug}/${plan ? "plan" : "confirm"}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(plan ? {key: b.dataset.fplan, token: b.dataset.token} : {token: b.dataset.token})})).json(); }
+  catch (err) { d = {error: "The Lab's server did not answer."}; }
+  if (d.error) { if (m) { m.textContent = d.error; m.classList.add("bad"); } else alert(d.error); b.disabled = false; return; }
+  location.reload();
+});

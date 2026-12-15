@@ -140,6 +140,16 @@ details { margin-top: .6rem; } summary { cursor: pointer; color: var(--fg2); fon
 .owl-quote { display: flex; gap: .4rem; align-items: flex-start; background: var(--panel); border-radius: 7px; padding: .4rem .5rem; } .owl-quote span { margin: 0; flex: 1; } .owl-quote button { padding: 0 .4rem; }
 #owl-form, #arch-form, #adv-form { display: flex; flex-direction: column; gap: .4rem; } #owl-in, #arch-in, #adv-in { width: 100%; font: inherit; font-size: .9rem; padding: .5rem .65rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--fg); resize: vertical; }
 .owl-f { display: flex; justify-content: space-between; }
+/* the Archmage's chat: the jobs he handed to the Lab (one line each, above the input), and messages that wait for the end of his turn */
+.arch-jobs { flex: none; display: flex; flex-direction: column; gap: .3rem; max-height: 34vh; overflow-y: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); padding: .4rem .55rem; font-size: .82rem; }
+.arch-jobs .jobs-h { color: var(--fg2); font-size: .74rem; }
+.arch-jobs .job { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: .5rem; align-items: start; }
+.arch-jobs .job img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; display: block; }
+.arch-jobs .job-t { min-width: 0; overflow-wrap: anywhere; } .arch-jobs .job-t .muted { color: var(--fg2); font-size: .76rem; white-space: nowrap; }
+.arch-jobs .job-s { color: var(--fg2); font-size: .76rem; display: flex; gap: .35rem; align-items: center; } .arch-jobs .job-s .ring { flex: none; }
+.owl-q.waiting { opacity: .8; border: 1px dashed var(--warn); } .owl-q.waiting .why { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; font-size: .74rem; color: var(--fg2); white-space: normal; }
+.owl-q.waiting .why button { margin-left: auto; }
+.owl-q details.rule-text { margin-top: .3rem; font-size: .78rem; color: var(--fg2); } .owl-q details.rule-text summary { cursor: pointer; }
 
 .arch-act { display: flex; align-items: center; gap: .4rem; margin-top: .2rem; } .arch-act .ring { flex: none; } .owl-a .prose.muted { opacity: .75; }
 .owl-a .prose pre { overflow-x: auto; font-size: .78rem; } .owl-a .prose table { font-size: .8rem; display: block; overflow-x: auto; } .owl-a .prose h1, .owl-a .prose h2, .owl-a .prose h3 { font-size: 1rem; margin: .6rem 0 .2rem; }
@@ -424,6 +434,11 @@ details.news-g[open] > summary { margin-bottom: .3rem; }
 h4.news-h { margin: .5rem 0 .2rem; font: 600 .74rem var(--mono, monospace); color: var(--fg2); letter-spacing: .03em; }
 .dot-new { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--need); margin-right: .35rem; vertical-align: middle; }
 button.nd-x { font-size: .78rem; padding: 0 .3rem; }
+button.nd-fin { font-size: .78rem; padding: .05rem .5rem; margin-left: .15rem; border-color: var(--mid); color: var(--mid); font-weight: 600; } button.nd-fin:hover { background: var(--mid); color: var(--on-mid); }
+details.nd-handed { margin: .6rem 0 .3rem; border-top: 1px solid var(--rule); padding-top: .35rem; } details.nd-handed > summary { cursor: pointer; font-size: .82rem; color: var(--fg2); }
+details.nd-handed ul.work li { opacity: .8; }
+.owl-q.by-button { border: 1px solid var(--mid); } .owl-q.by-button .why { margin-bottom: .3rem; font-size: .78rem; color: var(--fg2); white-space: normal; } .owl-q.by-button .corner { position: static; display: inline-grid; vertical-align: middle; }
+.corner.btn { border-color: var(--mid); color: var(--mid); }
 /* the open items, the old items, the briefing */
 .oi-page h2 { margin-top: 1.6rem; } .oi-page h2 small { color: var(--fg2); font-weight: 500; }
 ol.oi-list { list-style: none; padding: 0; margin: .4rem 0 1rem; }
@@ -1107,3 +1122,85 @@ a.xt-badge.need { text-decoration: none; cursor: pointer; } a.xt-badge.need:hove
   .inv a.inv-btn, .inv button.inv-btn { white-space: normal; }
   .inv-check li { grid-template-columns: 1.3rem minmax(0, 1fr); } .inv-check .cw { display: none; }
 }
+/* the findings (app/findings_web.py): a page per finding, the list. The level is a word and a shape, readable without color:
+   filled = established, half = supported, dashed outline = tentative, slashed = taken back */
+.fd-lv { display: inline-flex; align-items: center; gap: .3rem; font: 600 .78rem/1.2 var(--body); white-space: nowrap; flex: none; }
+.fd-lv svg { width: .95rem; height: .95rem; flex: none; } .fd-lv small { font-weight: 500; font-size: .92em; opacity: .85; }
+.fd-est { color: var(--good); } .fd-sup { color: var(--mid); } .fd-ten { color: var(--warn); } .fd-wd { color: var(--fg3); font-weight: 500; }
+.fd-no { flex: none; display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.35rem; padding: 0 .3rem; border: 1px solid var(--rule); border-radius: 999px;
+  font: 600 .72rem/1 var(--body); color: var(--fg2); background: var(--bg); font-variant-numeric: tabular-nums; }
+.fd-no.wd { border-style: dashed; color: var(--fg3); }
+.prose.fd h1.fd-q { margin-bottom: .9rem; }
+.fd-level { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; border-left: 4px solid var(--mid); padding: .15rem 0 .15rem 1rem; margin: 0 0 .5rem; }
+.fd-level.fd-b-est { border-left-color: var(--good); } .fd-level.fd-b-ten { border-left-color: var(--warn); border-left-style: dashed; } .fd-level.fd-b-wd { border-left-color: var(--fg3); }
+.fd-level .fd-lv { font: 600 1.05rem/1.3 var(--display); } .fd-level .fd-lv svg { width: 1.15rem; height: 1.15rem; }
+.fd-why { color: var(--fg2); font-size: .92rem; flex: 1 1 18rem; min-width: 0; }
+.prose .fd-set { color: var(--fg3); display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin: .5rem 0 0 1.25rem; }
+.fd-set .cform-f { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; } .fd-set .form-msg:empty { display: none; }
+.prose.fd h2.inv-lbl { margin-top: 1.9rem; }
+.fd-blk p { margin: 0 0 .6rem; }
+.prose .fd-xchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 .6rem; }
+.prose a.fd-xchip { display: inline-flex; gap: .25rem; align-items: baseline; border: 1px solid var(--rule); border-radius: 8px; padding: .15rem .55rem; background: var(--panel); font-size: .82rem; color: var(--fg); text-decoration: none; }
+.prose a.fd-xchip:hover { border-color: var(--fg3); } .fd-xchip small { color: var(--fg3); }
+.prose ul.fd-rests { list-style: none; margin: 0 0 .4rem; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.prose ul.fd-rests li { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; } .fd-rests li > span { flex: 1 1 18rem; min-width: 0; }
+.prose figure.fd-fig { margin: 1rem 0 .4rem; max-width: 400px; } .fd-fig svg, .fd-fig img { width: 100%; height: auto; display: block; }   /* the inline max-width (findings_web.figure_width) is the one the experiment page gives the figure */
+.fd-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .8rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); padding: .4rem .5rem .4rem .7rem; }
+.fd-act-t { color: var(--fg3); font-size: .86rem; } .fd-act-a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; } .fd-act-a .form-msg:empty { display: none; }
+.fd-act-a .cform-f { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.fd-obj li.todo .ck { border-color: var(--warn); border-style: dashed; }
+.fd-ans { font-size: .86rem; }
+.prose .fd-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: .6rem 1.2rem; }
+.prose h3.fd-sub { font: 600 .84rem/1.3 var(--body); color: var(--fg2); margin: 0 0 .35rem; border: 0; padding: 0; }
+.prose ul.fd-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .45rem; }
+.prose ul.fd-refs li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: .45rem; align-items: start; font-size: .9rem; margin: 0; }
+.fd-refs .fd-lv { margin-top: .2rem; } .prose .fd-refs a { text-decoration: none; }
+.fd-role { display: inline-block; font: 600 .68rem/1.5 var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--fg2); border: 1px solid var(--rule); border-radius: 5px; padding: 0 .4rem; white-space: nowrap; }
+.fd-role-claim { border-color: color-mix(in srgb, var(--mid) 60%, var(--rule)); color: var(--mid); } .fd-role-limit { border-color: color-mix(in srgb, var(--warn) 60%, var(--rule)); color: var(--warn); }
+.fd-cond { color: var(--fg2); font-size: .9rem; }
+.prose .fd-src { margin-top: 2.2rem; }
+/* the list */
+.prose .fd-lead { color: var(--fg2); font-size: .92rem; margin-bottom: .5rem; }
+.prose ul.fd-legend { list-style: none; margin: 0 0 1.4rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: .25rem 1.2rem; font-size: .84rem; color: var(--fg3); }
+.prose ul.fd-legend li { margin: 0; display: flex; gap: .5rem; align-items: baseline; } .fd-legend .fd-lv { min-width: 6.6rem; }
+.prose.fd-list h2.inv-lbl small { letter-spacing: 0; text-transform: none; font-weight: 400; font-size: .8rem; }
+.prose ol.fd-rows { list-style: none; margin: 0; padding: 0; max-width: 48rem; } .prose ol.fd-rows > li { margin: 0; border-top: 1px solid var(--rule); } .prose ol.fd-rows > li:first-child { border-top: 0; }
+.prose a.fd-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 8.6rem; gap: .2rem .75rem; align-items: start; padding: .55rem .3rem; color: var(--fg); text-decoration: none; border-radius: 6px; }
+.prose a.fd-row:hover { background: var(--panel); } .fd-row .fd-no { margin-top: .1rem; } .fd-row .fd-lv { margin-top: .15rem; white-space: normal; }
+.fd-st small { display: block; color: var(--fg3); font-size: .84rem; margin-top: .15rem; }
+.fd-wdst { color: var(--fg3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fg3) 70%, transparent); }
+.fd-fold { margin-top: 1.8rem; border-top: 1px solid var(--rule); }
+.fd-fold > summary { cursor: pointer; padding: .7rem 0; font: 600 .74rem/1.4 var(--body); letter-spacing: .09em; text-transform: uppercase; color: var(--fg3); }
+.fd-fold > summary small { letter-spacing: 0; text-transform: none; font-weight: 400; font-size: .8rem; }
+.fd-old { border-left: 3px solid var(--rule); padding-left: 1rem; }
+.fd-navm { margin-right: .1rem; } .side .fd-lv svg { width: .8rem; height: .8rem; }
+/* on an experiment page: the findings that rest on it */
+.fd-on-exp { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: baseline; margin: .5rem 0 0; font-size: .86rem; }
+.fd-on-exp-h { color: var(--fg3); font-weight: 600; }
+.fd-on-exp ul { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: 0; padding: 0; } .fd-on-exp li { margin: 0; }
+.fd-on-exp a { display: inline-flex; gap: .35rem; align-items: center; text-decoration: none; } .fd-on-exp .fd-no { min-width: 1.4rem; height: 1.2rem; }
+@media (max-width: 560px) {
+  .prose a.fd-row { grid-template-columns: auto minmax(0, 1fr); } .fd-row .fd-lv { grid-column: 2; margin-top: 0; }
+  .prose .fd-set { margin-left: 0; }
+  .xt-path .fd-grp { display: none; }
+}
+
+/* the Writer in a chat: the control at the top of a content page, and a proposed rewording as a card */
+.talk-w { display: flex; justify-content: flex-end; margin: 0 0 .4rem; }
+.talk-writer { display: inline-flex; align-items: center; gap: .45rem; font-size: .8rem; padding: .22rem .65rem .22rem .3rem; border-radius: 999px; background: var(--panel); color: var(--fg2); border: 1px solid var(--rule); cursor: pointer; }
+.talk-writer:hover { color: var(--fg); border-color: var(--fg3); }
+.talk-writer .cface { width: 22px; height: 22px; border-radius: 50%; border-width: 1px; }
+.prop.rw { border-left-color: var(--mid); }
+.prop.rw .prop-h a { font-size: .78rem; overflow-wrap: anywhere; }
+.rw-o, .rw-n { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: .5rem; font-size: .85rem; line-height: 1.45; }
+.rw-l { font: 600 .66rem var(--body); letter-spacing: .05em; text-transform: uppercase; color: var(--fg3); padding-top: .15rem; }
+.rw-t { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg2); }
+.rw-n .rw-t { color: var(--fg); }
+.rw-t del { background: var(--badbg); color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
+.rw-t ins { background: var(--goodbg); color: var(--good); text-decoration: none; }
+.prop button.rw-b { font-size: .8rem; padding: .22rem .7rem; }
+.prop button.rw-b:not(.quiet) { background: var(--mid); border-color: var(--mid); color: var(--on-mid); font-weight: 600; }
+.prop .rw-no, .prop .rw-warn { flex-basis: 100%; margin: 0 !important; }
+.prop .rw-no { color: var(--bad); }
+.prop .rw-warn { color: var(--warn); }
+@media (max-width: 520px) { .rw-o, .rw-n { grid-template-columns: minmax(0, 1fr); gap: .1rem; } }

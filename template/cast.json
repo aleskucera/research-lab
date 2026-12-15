@@ -72,7 +72,13 @@
     "model": "",
     "effort": "high",
     "may_interrupt": true
-   }
+   },
+   "also": [
+    {
+     "label": "In a chat about a page",
+     "path": "{{LAB}}/pages/guide/briefs/writer_chat.md"
+    }
+   ]
   },
   {
    "id": "herald",

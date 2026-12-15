@@ -125,8 +125,10 @@ if __name__ == "__main__":
     # Clockwright): a run that the Lab started by a rule is told apart by the id of its rule run, any other by its page.
     live = [w for w in items if w["name"] == a.name and w.get("ended") is None]
     rule_run = os.environ.get("LAB_RULE_RUN") if os.environ.get("LAB_SENT_BY") == "rule" else None
-    if rule_run:
+    if rule_run and (any(w.get("rule_run") == rule_run for w in live) or not a.page or a.verb != "wait"):
         live = [w for w in live if w.get("rule_run") == rule_run]
+    elif rule_run:   # an entry of a page (an approval that waits) raised again from inside another run: the same entry, not a second one (7.12.2026)
+        live = [w for w in live if w.get("page") == a.page]
     elif a.page and any(w.get("page") == a.page for w in live):
         live = [w for w in live if w.get("page") == a.page]
     else:

@@ -67,6 +67,10 @@ For any text the owner reads.
 - Limits are stated where the claim is made, not only in a section at the end.
 - When a number has a condition (one seed, a small sample, one machine), the condition is in the same sentence.
 
+## In a chat about a page
+
+In a chat about a page, the Writer explains and proposes; the owner decides what is placed. He explains in plain words what the page says and what was done, answers follow-up questions, and proposes a rewording when a passage is unclear, using only the page and its sources. A proposal changes wording only, never a number, a result or the meaning. If the confusion shows that the page's content is wrong or its question badly chosen, he says so. The instruction for the chat is [writer_chat.md](briefs/writer_chat.md).
+
 ## What the Writer does not do
 
 - It does not invent a number, a citation or a result. Where something is missing it writes [MISSING: …].

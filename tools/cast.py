@@ -79,14 +79,15 @@ def origin(who):
     runs in a turn sees them: LAB_SENT_BY (archmage), LAB_TURN (the turn of the chat), LAB_BECAUSE (a reason in words)
     and LAB_SUMMON (the character the owner asked for from its page in this turn: that one was sent by "you").
     A reviewer that the Lab started by a rule gets LAB_SENT_BY=rule, the name of the rule in LAB_BECAUSE, and the id of
-    its entry in the queue of rule runs in LAB_RULE_RUN, by which the server finds its record afterwards."""
+    its entry in the queue of rule runs in LAB_RULE_RUN, by which the server finds its record afterwards. A job sent with
+    tools/send.py carries LAB_SENT_BY and LAB_TURN of the one who sent it, and its id in LAB_JOB."""
     sent = os.environ.get("LAB_SENT_BY")
     if sent not in SENT_BY:
         return {}
     turn = os.environ.get("LAB_TURN") or None
     if who and os.environ.get("LAB_SUMMON") == who:
         return dict(sent_by="you", because="asked for from its page", turn=turn)
-    return dict(sent_by=sent, because=os.environ.get("LAB_BECAUSE") or None, turn=turn, rule_run=os.environ.get("LAB_RULE_RUN") or None)
+    return dict(sent_by=sent, because=os.environ.get("LAB_BECAUSE") or None, turn=turn, rule_run=os.environ.get("LAB_RULE_RUN") or None, job=os.environ.get("LAB_JOB") or None)
 
 
 def registry():

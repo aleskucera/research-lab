@@ -9,6 +9,7 @@ guide first and then the page.
 - [Animations](animations.md): when to animate and how.
 - [Experiments](experiments.md): the protocol. Bars first, then the run, then the score.
 - [Investigations](investigations.md): several experiments toward one conclusion; the page of one, and its map.
+- [Findings](findings.md): what we believe and can build on; one page per finding, its level and the owner's confirmation.
 - [What matters to me](what-matters.md): what the Herald tells you at once, what she keeps for later, and what she leaves out.
 - [The cast](cast.md): who does what, and which model each runs on.
 - [Notation](notation.md): every symbol the project uses, in one table.

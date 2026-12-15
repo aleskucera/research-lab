@@ -11,7 +11,7 @@ not. Each profile is an allow-list: what is not on it is refused, and if the inp
 known, or the check itself fails, the call is refused.
 
     archmage (the default)   his own calls: reading, searching, starting helpers, a few commands (the Lab's work.py,
-                             write.py, ask.py and line.py among them). He does not do the work himself. Calls of his helpers pass untouched: they keep everything they could do.
+                             write.py, ask.py, line.py and send.py among them). He does not do the work himself. Calls of his helpers pass untouched: they keep everything they could do.
     librarian                his own calls: reading and searching files, WebSearch and WebFetch, starting a Searcher
                              (subagent type "searcher"; also "web-fetch", through which Claude Code opens a web page)
                              and no other helper, searching files with grep, rg, find, cat, head, tail, wc, writing Markdown files inside
@@ -125,8 +125,9 @@ def bash(cmd, cwd, root, labrel):
     if w[0] in ("python3", "python") and len(w) >= 2:
         tools = os.path.join(root, labrel, "tools")
         tool = os.path.realpath(os.path.join(cwd, w[1]))
-        if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py")), os.path.realpath(os.path.join(tools, "line.py"))):
-            return None   # ask.py: a question to an advisor; line.py: suggestions on investigations (lines in the code), which the owner confirms; its only page write is merge moving the `Line:` row off a suggested one it folds away (it refuses confirmed ones)
+        if tool in (os.path.realpath(os.path.join(tools, "work.py")), os.path.realpath(os.path.join(tools, "ask.py")), os.path.realpath(os.path.join(tools, "line.py")),
+                    os.path.realpath(os.path.join(tools, "send.py"))):
+            return None   # ask.py: a question to an advisor; line.py: suggestions on investigations (lines in the code), which the owner confirms; its only page write is merge moving the `Line:` row off a suggested one it folds away (it refuses confirmed ones); send.py: a job for a Hand, which the Lab runs on its own
         if tool == os.path.realpath(os.path.join(tools, "write.py")):
             drafts = os.path.join(root, labrel, "state", "drafts")
             for i, a in enumerate(w[2:], 2):
@@ -761,9 +762,10 @@ def main():
         return allow("a command the Archmage may run in the Lab's chat")
     note(notes, blocked=str(d.get("tool_name")), what=str(inp.get("command") or inp.get("file_path") or inp.get("subagent_type") or "")[:300])
     print(f"Refused by the Lab: in the Lab's chat the Archmage does not do the work himself; {why}. "
-          f"Do not try another way. For any change or any command, send a Hand (subagent type \"hand\") with a complete brief; for text, use the Writer. "
+          f"Do not try another way. For any change or any command, send a Hand with a complete brief (as a job: python3 {labrel}/tools/send.py hand \"<name>\" '<brief>'); for text, use the Writer. "
           f"What you may run yourself, as one plain command each: python3 {labrel}/tools/work.py ..., python3 {labrel}/tools/write.py ... "
           f"(--out only under {labrel}/state/drafts/), python3 {labrel}/tools/ask.py librarian|arithmancer \"<question>\", python3 {labrel}/tools/line.py list|propose|assign|close-proposal|merge ..., "
+          f"python3 {labrel}/tools/send.py hand|continue|list|status ... (work for a Hand that the Lab runs on its own), "
           "git status, git log, git diff, git show, ls, pwd.", file=sys.stderr)
     return 2
 

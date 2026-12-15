@@ -26,6 +26,8 @@ Anyone may ask an advisor at any time. You talk with one in a chat with a thread
 
 The Archmage sends a Hand to do a piece of work, and the Librarian can send a Searcher to look up sources.
 
+Work longer than about a minute now goes from the Archmage to the Lab as a job, run by a Hand of its own. The Archmage ends the turn with at most two lines: what was sent and what will come back, roughly when. While jobs run, a box above the message field lists each job's name, current step and running time, with a Stop button (press twice). The message field is never locked: a message written during a turn waits, with a Remove button, until the turn ends. When a job ends, the Lab wakes the Archmage, who checks the Hand's report and writes you a short message.
+
 | | Who | What they do | Runs on |
 |---|---|---|---|
 | [![hand](../assets/cast/hand.webp){: width="72"}](/cast/worker) | **The Hand** | A worker the Archmage conjures for one piece of work: code, an experiment, a search, a figure. Several can work at once. You do not talk to them. No Hand can commit: it prepares a proposal, and you commit on the [commit page](/commit). | Claude |
@@ -47,9 +49,11 @@ The Writer, the Herald, and the owl turn work and messages into text for you.
 |---|---|---|---|
 | [![writer](../assets/cast/writer.webp){: width="72"}](/cast/writer) | **The Writer** | Turns finished work into text, following [how the Writer writes](writer.md). The project's cast file states which model it uses. | ChatGPT or Claude |
 | [![herald](../assets/cast/herald.webp){: width="72"}](/cast/herald) | **The Herald** | Every message from an agent or a machine goes to her. She decides by [what matters to me](what-matters.md) whether to tell you now, later or not at all, and writes what you read. | ChatGPT |
-| [![owl](../assets/cast/owl.webp){: width="72"}](/cast/owl) | **The owl** | Explains a page or a passage when you ask. Her chat is not saved. | ChatGPT |
+| [![owl](../assets/cast/owl.webp){: width="72"}](/cast/owl) | **The owl** | Explains a page or a passage when you ask. Her chat is not saved. The project's cast file states which model she uses. | ChatGPT or Claude |
 
 A round frame marks those who run on ChatGPT; a square frame, those who run on Claude. Click a portrait to open the character's page.
+
+You can now talk with the Writer about a page. The control "Talk with the Writer about this page", at the top of experiment, finding and investigation pages, opens a chat with him. He explains in plain words what the page says and what was done, and proposes a rewording when you find a passage unclear. He only reads; you place a rewording or turn it down.
 
 ## A page for each character
 
