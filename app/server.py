@@ -473,7 +473,7 @@ def _mt(path):
 
 def exp_sig():
     """What the index of experiments is computed from: it is computed again when any of it changed."""
-    sig = [_mt(lines.FILE), _mt(experiment.FILE), _mt(os.path.join(PAGES, "experiments", "index.md")), time.strftime("%Y-%m-%d")]
+    sig = [_mt(lines.FILE), _mt(experiment.FILE), _mt(rules.FILE), _mt(os.path.join(PAGES, "experiments", "index.md")), time.strftime("%Y-%m-%d")]
     sig += [(n, _mt(lines.page_path(n))) for n in lines.experiments()]
     logd = os.path.dirname(castlib.log_path("x"))
     sig += [(f, _mt(os.path.join(logd, f))) for f in (sorted(os.listdir(logd)) if os.path.isdir(logd) else []) if f.endswith(".jsonl")]
@@ -546,10 +546,11 @@ def exp_index():
         revs = sorted(by_page.get(page, []), key=lambda r: r.get("ended") or 0)
         ruled = [r for r in revs if r.get("ended") and r.get("ruling")]
         audit = next((r for r in reversed(ruled) if r.get("who") == "audit" and r["ruling"] in ("fine", "flag", "return") and scored and r["ended"] >= scored), None)
-        older = False
+        older, sline = False, None
         if rd and not rd.get("done"):
             try:
-                state = "approval" if experiment.status(name)["needs_approval"] else "ready"
+                est = experiment.status(name)
+                state, sline = ("approval" if est["offer"] else "ready"), experiment.state_line(est)
             except Exception:  # noqa: BLE001
                 state = "ready"
         elif ln and not rec.get("ended"):
@@ -571,7 +572,12 @@ def exp_index():
         prop = pl["proposed"] or {}
         lead = next((p for p in re.split(r"\n\s*\n", text.split("\n## ", 1)[0]) if p.strip() and not p.lstrip().startswith(("#", "Line", "Also", "Repeats", "*Repeats", "**Repeats"))), "")
         asked = next((s.strip() for s in re.findall(r"[^.?!]*\?", re.sub(r"\s+", " ", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", experiment.section(text, "Question"))))), "")
-        out[name] = dict(name=name, url="/" + page, page=page, title=title, state=state, older=older, date=name[:10] if re.match(r"\d{4}-\d\d-\d\d", name) else "",
+        if sline is None:   # one line of state (experiment.state_line); read in full only where it says more than the state
+            try:
+                sline = experiment.state_line(experiment.status(name)) if state in ("running", "ran", "failed") else "being prepared" if state == "notstarted" else "scored"
+            except Exception:  # noqa: BLE001
+                sline = STATE_WORDS.get(state, state)
+        out[name] = dict(name=name, url="/" + page, page=page, title=title, state=state, older=older, sline=sline, date=name[:10] if re.match(r"\d{4}-\d\d-\d\d", name) else "",
                          changed=changed, problem_t=problem_t, scored=scored, scored_today=bool(scored and time.strftime("%Y-%m-%d", time.localtime(scored)) == today),
                          audit=None if older or not scored else ("ok" if audit and audit["ruling"] == "fine" else "bad" if audit else "none"),
                          line=pl["line"], also=pl["also"], line_row=pl["line_row"], also_row=pl["also_row"], pline=prop.get("line"), palso=prop.get("also"),
@@ -724,7 +730,7 @@ def nav_html(cur):
     live = [e for e in X.values() if e["state"] in ("approval", "ready", "running") or (e["state"] == "scored" and e["scored_today"])]
     live = sorted(live, key=lambda e: (rank[e["state"]], -(e["launched"] or e["changed"])))[:5]
     if live:
-        rows = "".join(nav_row(e, cur, "calm", sub=STATE_SHORT[e["state"]] + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in an investigation yet")) for e in live)
+        rows = "".join(nav_row(e, cur, "calm", sub=E(e.get("sline") or STATE_SHORT[e["state"]]) + " · " + E((L.get(placed(e)[0]) or {}).get("title") or "not in an investigation yet")) for e in live)
         o.append(f'<section class="ng" id="nav-now" data-sec="now"><div class="gh">{mark("now")}<span>Now</span></div>{rows}</section>')
 
     # The Investigations tab: one entry per investigation and nothing that unfolds. An entry is its square, its full
@@ -1044,12 +1050,20 @@ def dashboard():
     if pc:
         quiet.append(f"closing {links(pc)}")
     quiet_h = f'<p class="quiet-item">{mark("approval", "calm")} The Archmage suggests ' + "; ".join(quiet) + ". Confirm or decline on each investigation's page.</p>" if quiet else ""
+    try:   # the experiments in flight, each with its one line of state (experiment.state_line)
+        X = exp_index() if os.path.isdir(os.path.join(PAGES, "experiments")) else {}
+    except Exception:  # noqa: BLE001  the front page must not fail on the list
+        X = {}
+    fl = sorted([e for e in X.values() if e["state"] in ("approval", "ready", "running", "ran", "failed")], key=lambda e: (-(e["launched"] or 0), e["name"]), reverse=False)
+    flight = "".join(f'<li class="fl-{"stuck" if (e.get("sline") or "").startswith("stuck") else "need" if e["state"] == "approval" else "on"}"><div><a href="{E(e["url"])}">{E(e["title"])}</a>'
+                     f'<p class="fl-state">{E((e.get("sline") or "")[:1].upper() + (e.get("sline") or "")[1:])}</p></div><span>{eu_date(e["date"]) if e.get("date") else ""}</span></li>' for e in fl)
+    flight_h = f'<section><h2>Experiments in flight</h2><ul class="list recent flight">{flight}</ul></section>' if flight else ""
     bd = chat.briefings()
     brief_h = f'<p class="brief-link">{mark("doc")} <a href="/briefing">The briefing of {E(eu_date(bd[0]))}</a></p>' if bd else ""
     body = f"""<h1>{html.escape(project.config()["project"] or "Research Lab")}</h1>{f'<div class="admonition warning"><p class="admonition-title">lab.json</p><ul>{problems}</ul></div>' if problems else ""}
 <section><h2>Where things stand</h2><div class="prose lead">{stand}</div></section>
 {brief_h}<section><h2>Needs your attention</h2><div class="prose" id="attention">{attn}</div>{quiet_h}<div id="attention-live"></div></section>
-<section><h2>What changed recently</h2><ul class="list recent">{exps}</ul></section>"""
+{flight_h}<section><h2>What changed recently</h2><ul class="list recent">{exps}</ul></section>"""
     return shell("Home", "/", body)
 
 
@@ -1312,7 +1326,7 @@ def herald_view():
 
 # ------------------------------------------------------------------ what needs the owner, as one list for the bar
 NEEDS_FILE = os.path.join(STATE, "needs.json")   # {"dismissed": {key: time}}: what the owner dismissed from the list
-WAIT_FOR_LAUNCH = re.compile(r"(Approval|Request|Flag [^:]+): ([A-Za-z0-9][A-Za-z0-9_-]*)$")
+WAIT_FOR_LAUNCH = re.compile(r"(Approval cancelled|Approval|Stuck|Request|Flag [^:]+): ([A-Za-z0-9][A-Za-z0-9_-]*)$")
 
 
 def needs_load():
@@ -1337,9 +1351,9 @@ def needs_view():
             if m:
                 ln = (X.get(m.group(2)) or {}).get("launch") or {}
                 gone = ln.get("t", 0) >= (w.get("started") or 0) - 5
-                if not gone and m.group(1) == "Approval":
+                if not gone and m.group(1) in ("Approval", "Approval cancelled", "Stuck"):
                     try:
-                        gone = not experiment.status(m.group(2))["needs_approval"]
+                        gone = not experiment.item_needed(m.group(1), m.group(2))
                     except Exception:  # noqa: BLE001
                         gone = False
                 if gone:
@@ -3991,8 +4005,13 @@ def exp_tick():
         if not isinstance(rec, dict):
             continue
         rd, ln = rec.get("ready"), rec.get("launch")
-        if isinstance(rd, dict) and rd.get("argv") and not rd.get("done"):
-            lab_launch(name)
+        if isinstance(rd, dict) and not rd.get("done"):
+            try:   # the Judge again on a changed text, the Hand that answers a "not yet", "stuck", the approval offered or cancelled
+                experiment.settle(name)
+            except Exception as e:  # noqa: BLE001  the next look tries again
+                print(f"rules: settle {name}: {e!r}", flush=True)
+            if rd.get("argv"):
+                lab_launch(name)
         if isinstance(ln, dict) and ln.get("by") == "lab" and ln.get("pid") and not ln.get("exit_t") and name not in EXP_PROCS and not pid_alive(ln["pid"]):
             exp_exited(name, None)   # started by a server before this one, and gone
 
@@ -4553,6 +4572,7 @@ def exp_header(name):
     if live:
         end = (st["estimate"] or {}).get("ends") if st["estimate"] and (st["estimate"].get("t") or 0) >= ln["t"] else (ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None)
     tags = sr_reviews(name, st, reg)
+    sline = experiment.state_line(st)
 
     # ---- the four stages: (state, note, title); state is good, warn, bad, now, todo (not reached) or na (older than the records)
     na = "Not recorded: this page is older than the reviews and the record of runs."
@@ -4575,16 +4595,18 @@ def exp_header(name):
                          + ("." if was.get("own") else f", on the page {was['of']}, which this one repeats."))
         else:
             S["plan"] = ("good", f"Launched {eu_date(ln['t'], year=False)}", "Launched; no approval of yours is recorded for it.")
-    elif j and j["ruling"] == "not yet" and experiment.same(j, st["marks"]):
-        S["plan"] = ("warn", "Judge: not yet", "He ruled “not yet”: " + (j.get("reason") or ""))
+    elif st["stuck"]:
+        S["plan"] = ("warn", "Stuck", st["stuck"]["text"])
+    elif j and j["ruling"] == "not yet" and st["judge_here"]:
+        S["plan"] = ("warn", "Judge: not yet", sline[:1].upper() + sline[1:] + ". " + "; ".join(st["blocking"] or [j.get("reason") or ""]))
     elif not st["judge_ok"]:
-        S["plan"] = ("now", "Waiting for the Judge and you" if st["needs_approval"] else "Waiting for the Judge",
+        S["plan"] = ("now", "Waiting for the Judge",
                      ("He ruled on an older text of the Bars or the Setup; a new ruling is needed." if j else "He has not ruled on the bars and the setup yet.")
-                     + (" Your approval is needed too." if st["needs_approval"] else ""))
+                     + (" Your approval is asked for after his ruling." if st["needs_approval"] else ""))
     elif st["needs_approval"]:
-        S["plan"] = ("now", "Waiting for your approval", "The Judge ruled “may launch”; the launch waits for you.")
+        S["plan"] = ("now", "Waiting for your approval", "The Judge ruled “may launch”; the launch waits for your approval of the bars and the cost.")
     else:
-        S["plan"] = ("good", "Ready to launch", "The Judge ruled “may launch”" + (f" and you approved them on {eu_when(was.get('t'))}." if was else "."))
+        S["plan"] = ("good", "Ready to launch", "The Judge ruled “may launch”" + (f" and you approved the bars and the cost on {eu_when(was.get('t'))}." if was else "."))
     holds = experiment.to_fix(st) if not older else []
     if holds:   # the owner asked for a flag of these scripts to be fixed before the next run
         S["plan"] = ("warn", "Waits for a fix you asked for", "You asked for " + "; ".join(flag_plain(f).rstrip(".…") for f in holds) + " to be fixed before the next run of these scripts.")
@@ -4631,28 +4653,25 @@ def exp_header(name):
     else:
         S["check"] = ("todo", "Not yet checked", "")
 
-    # ---- the badge: how far it got, and the headline outcome
-    if live:
-        badge = ("now", "Running", f"ends about {exp_time(end)}" if end else "")
-    elif st["needs_approval"]:
-        badge = ("need", "Waiting for your approval", "" if st["judge_ok"] else "and for the Judge's ruling")
-    elif pending:
-        badge = ("ready", "Ready to launch", "")
-    elif scored:
+    # ---- the badge: the one line of state (experiment.state_line), the same words as on the front page and in `status`
+    cap = lambda t: t[:1].upper() + t[1:]  # noqa: E731
+    if older:
+        badge = ("todo", "Ran, not scored on the page", "") if not scored else ("scored", "Scored", f"{cnt[0]} of {cnt[1]} bars held" if cnt else "")
+    elif sline.startswith("stuck: "):
+        badge = ("stuck", "Stuck", "")
+        act.append(f'<p class="exp-note warn"><b>{E(sline[len("stuck: "):])}</b> No Hand answers the Judge any more; this needs you.</p>')
+    elif sline == "scored":
         badge = ("scored", "Scored", f"{cnt[0]} of {cnt[1]} bars held" if cnt else "")
-    elif ln and st["ended"]:
-        badge = ("ran", "Ran, not yet scored", "")
-    elif older:
-        badge = ("todo", "Ran, not scored on the page", "")
-    elif st["bars"]:
-        badge = ("todo", "Bars written", "")
     else:
-        badge = ("todo", "Being written", "")
+        badge = ({"waiting for your approval": "need", "ended, being scored": "ran", "starting": "now"}.get(sline, "now" if sline.startswith("running") else "ready" if pending else "todo"), cap(sline), "")
+    if sline == "being prepared" and not pending:
+        badge = ("todo", "Being prepared", "bars written" if st["bars"] else "")
     badge_h = (f'<span class="xt-badge {badge[0]}"><i></i><b>{E(badge[1])}</b>' + (f'<span class="xt-out">{E(badge[2])}</span>' if badge[2] else "") + "</span>")
 
     # ---- what a person acts on, in full, between the badge and the block
     if pending:
-        miss = [m for m in experiment.missing(st)[0] if not m.startswith("the open flag")]
+        # the Judge's "not yet" and the approval are shown in their own boxes, with the badge: not repeated here
+        miss = [m for m in experiment.missing(st)[0] if not m.startswith(("the open flag", "the owner has not approved", "the latest ruling of the Judge is \"not yet\""))]
         if miss:
             act.append(f'<p class="exp-note {"warn" if ln else "act"}">A launch waits for: ' + E("; ".join(m.split(";  python3")[0] for m in miss)) + ".</p>")
     elif st["bars"] and not ln and not older:
@@ -4722,29 +4741,45 @@ def exp_header(name):
                  + (f'<p>Estimated saving: about {r["saving_min"]:g} min.</p>' if r.get("saving_min") is not None else "") + f'<p class="muted small">{what}</p></div>')
     cards_up = []
     for r in st["reviews"]:
-        if r is j and r.get("ended") and r.get("ruling") in ("not yet", "return") and (pending or not ln):
+        if r is j and r.get("ended") and r.get("ruling") in ("not yet", "return") and (pending or not ln) and not (pending and st["judge_here"]):   # a "not yet" on the page as it is now: shown in full below, with its blocking points
             c = reg.get(r["who"]) or {}
             o = origin_html(r)
             cards_up.append(f'<div class="rev">{pic(c.get("portrait") or r["who"], 36, "alt=\"\"")}<div><b><a href="/cast/{r["who"]}">{E(c.get("name") or r["who"])}</a></b><div class="v">{pill_raw(RULING_CLS.get(r["ruling"], "mid"), r["ruling"])}</div>'
                             f'<div class="why">may it launch?{" · " + o if o else ""}</div>' + (f'<div class="muted">{E(r["reason"])}</div>' if r.get("reason") else "") + "</div></div>")
     ask = ""
-    if st["needs_approval"]:
+    cost = st["cost"]
+    cw = experiment.cost_words(cost)
+    cost_h = f'<h4>Cost</h4><p class="exp-cost">{E(cw[:1].upper() + cw[1:])}.</p>'
+    if st["offer"]:
         md = lambda t: with_math(t, lambda x: markdown.markdown(x, extensions=["tables", "fenced_code"]))  # noqa: E731  formulas kept for KaTeX, as in the page
         if st["differs"] is None:
-            shown = ('<p>This is a new experiment, and you have not seen its bars. A launch waits for you.</p><h4>Bars</h4><div class="exp-shown">' + md(st["bars_text"]) + "</div>"
-                     + '<h4>Setup</h4><div class="exp-shown">' + (md(st["setup_text"]) if st["setup"] else '<p class="muted">The page has no Setup section yet.</p>') + "</div>")
+            shown = ('<p>This is a new experiment, and you have not seen its bars. The Judge ruled “may launch”; a launch waits for you.</p><h4>Bars</h4><div class="exp-shown">' + md(st["bars_text"]) + "</div>"
+                     + cost_h + '<h4>Setup</h4><div class="exp-shown">' + (md(st["setup_text"]) if st["setup"] else '<p class="muted">The page has no Setup section yet.</p>') + "</div>")
         else:
             ls = st["last_seen"]
-            lead = ("The start command changed since you approved this page" if st["cmd_changed"] else
-                    f'It repeats <a href="/experiments/{E(ls["of"])}/index.md">{E(ls["of"])}</a>, which you approved on {E(experiment.day(ls["t"]))}, with these changes'
-                    if ls["of"] != name else f"The bars or the setup changed since you approved them on {E(experiment.day(ls['t']))}")
-            shown = f'<p>{lead}. Old value, then new value:</p><ul class="exp-diff">' + "".join(f"<li>{E(x)}</li>" for x in st["differs"]) + "</ul>"
+            lead = (f'It repeats <a href="/experiments/{E(ls["of"])}/index.md">{E(ls["of"])}</a>, which you approved on {E(experiment.day(ls["t"]))}, with these changes'
+                    if ls["of"] != name else f"The bars or the cost changed since you approved them on {E(experiment.day(ls['t']))}")
+            shown = f'<p>{lead}. Old value, then new value:</p><ul class="exp-diff">' + "".join(f"<li>{E(x)}</li>" for x in st["differs"]) + "</ul>" + cost_h
         if pending and st["command"]:
             shown += (f'<h4>Start command</h4><pre class="exp-cmd">{E(st["command"])}</pre><p class="small">Pressing the button lets the Lab run this command, exactly as written, from the top of the project. '
-                      "It starts once the Judge has ruled “may launch” and no open flag holds it; if that is already so, it starts at once.</p>")
+                      "The Judge has ruled “may launch”, so it starts at once unless an open flag holds it.</p>")
         ask = (f'<div class="exp-ask"><h3>Needs your approval</h3>{shown}<div class="cform-f"><button type="button" id="exp-approve" data-name="{E(name)}" data-bars="{E(st["marks"]["bars_hash"] or "")}" '
-               f'data-setup="{E(st["marks"]["setup_hash"] or "")}" data-token="{E(approve_token(name))}">{"I have seen these: start it" if pending and st["command"] else "I have seen these: it may launch"}</button><span class="form-msg muted small"></span></div>'
-               '<p class="muted small">Your approval holds for the Bars and the Setup sections as they are now; a change to either needs a new one. The Judge rules separately.</p></div>')
+               f'data-cost="{E(st["marks"]["cost_hash"] or "")}" data-token="{E(approve_token(name))}">{"I approve the bars and the cost: start it" if pending and st["command"] else "I approve the bars and the cost: it may launch"}</button><span class="form-msg muted small"></span></div>'
+               '<p class="muted small">You approve the bars and the cost, once. Only a change to a bar or to the cost (machine, expected length, the machine request) cancels it, and the page then shows what changed. '
+               'Other corrections of the Setup need a new ruling of the Judge, not a new approval.</p></div>')
+    elif st["needs_approval"] and st["differs"] and st["last_seen"] and st["last_seen"]["of"] == name and pending:
+        ls = st["last_seen"]
+        ask = (f'<div class="exp-judge block"><h3>Your approval of {E(experiment.day(ls["t"]))} was cancelled</h3><p>A bar or the cost changed since. Old value, then new value:</p>'
+               '<ul class="exp-diff">' + "".join(f"<li>{E(x)}</li>" for x in st["differs"]) + "</ul><p class=\"muted small\">You are asked again once the Judge has ruled “may launch” on the new text.</p></div>")
+    # ---- the Judge before a launch: his blocking points, and his notes to fix, which do not block
+    judge_h = ""
+    if pending and j and st["judge_here"] and j["ruling"] == "not yet":
+        judge_h += (f'<div class="exp-judge block"><h3>The Judge ruled “not yet” ({E(eu_when(j.get("ended")))})</h3><ul>' + "".join(f"<li>{E(x)}</li>" for x in st["blocking"] or [j.get("reason") or ""]) + "</ul>"
+                    + ('<p class="muted small">Stuck: no further round is started today.</p></div>' if st["stuck"] or sline.startswith("stuck") else
+                       f'<p class="muted small">{E(cap(sline))}. The Hand fixes these against the records and changes no bar and no cost; you are asked only if it gets stuck.</p></div>'))
+    if st["judge_notes"]:
+        judge_h += ('<div class="exp-judge notes"><h3>Notes from the Judge, to fix</h3><ul>' + "".join(f"<li>{E(x['text'])}</li>" for x in st["judge_notes"]) + "</ul>"
+                    + '<p class="muted small">' + ("They do not hold the launch. The Tracker checks after the run that each was fixed." if pending or not ln else "Given before the run; they did not hold the launch. The Tracker checks after the run that each was fixed.") + "</p></div>")
 
     # ---- the block: four stages, the reviews of each, the opened finding under them
     if why:
@@ -4815,7 +4850,7 @@ def exp_header(name):
     bits = [x for x in (E(date), (f'on {E(where)}' if where else ""), E(dur)) if x]   # the investigation is on the line above the title (xt_path)
     meta = '<div class="xt-meta">' + "".join(f"<span>{b}</span>" for b in bits) + "</div>"
     head = (f'<section class="exp-head xt" data-exp="{E(name)}">{meta}<!--xt-prov--><div class="xt-row">{badge_h}</div>'
-            + "".join(act) + flags_up + back + ask + (f'<div class="reviews">{"".join(cards_up)}</div>' if cards_up else "") + block + "</section>")
+            + "".join(act) + flags_up + back + judge_h + ask + (f'<div class="reviews">{"".join(cards_up)}</div>' if cards_up else "") + block + "</section>")
     rec = "".join(f'<p class="exp-note {cls}">{h}</p>' for cls, h in record) + flags_rec
     return head, rec
 
@@ -4965,7 +5000,7 @@ def exp_combined(rel, srel):
         shown = re.sub(r'<h4>Bars</h4>.*?(?=<h4>Start command</h4>|\Z)', "", shown, flags=re.S)   # the bars and setup are in the fold, shown once
         cmd = shown.find("<h4>Start command</h4>")
         before, after = (shown[:cmd], shown[cmd:]) if cmd >= 0 else (shown, "")
-        fold = (f'<div class="exp-ask xs-ask" id="approve-box">{title}<p class="xs-ask-lead">You approve the exact bars and setup below; the text above is a summary of them.</p>'
+        fold = (f'<div class="exp-ask xs-ask" id="approve-box">{title}<p class="xs-ask-lead">You approve the exact bars below and the cost; the text above is a summary of them. The Setup is in the same fold, for reading: the Judge has checked it.</p>'
                 + before + fold + after + controls + "</div>")
         k = head.find('<span class="xt-badge need">')
         if k >= 0:   # the pill "Waiting for your approval" leads to the box
@@ -6608,7 +6643,7 @@ def launch_page(name):
                 ("Packages", (", ".join(f"{E(m)} {E(v)}" for m, v in sorted(pk.items())) or "none found") + (f' <span class="muted small">({E(r["packages_note"])})</span>' if r.get("packages_note") else ""))]
         setup = r.get("setup") or ""
         out.append(f'<section><h2>Run {k}, launched {exp_time(ln.get("t"))}</h2><table class="cm-rec">' + "".join(f"<tr><th>{a}</th><td>{b}</td></tr>" for a, b in rows) + "</table>"
-                   f'<h3>Setup {"as approved" if r.get("setup_from") == "approval" else "as on the page at the launch (no approval was stored)"}</h3>'
+                   f'<h3>Setup {"as approved" if r.get("setup_from") == "approval" else "as on the page at the launch, as the Judge ruled on it"}</h3>'
                    + (markdown.markdown(setup, extensions=["tables", "fenced_code"]) if setup else '<p class="muted">The page had no Setup section.</p>') + "</section>")
     body = (f'<h1>What produced the runs of {E(name)}</h1><p class="lead">Recorded by the Lab at each launch, so every run can be traced. Versions of Python and packages are read on the computer '
             f'that launched the run; a job on another machine may use others. <a href="/experiments/{E(name)}/index.md">The experiment page</a>.</p>' + "".join(out))
@@ -8406,7 +8441,7 @@ class H(BaseHTTPRequestHandler):
                 if err:
                     print(f"approve {x.group(1)}: {err[:160]}", flush=True)
                     return self.send(json.dumps(dict(error=err)), "application/json", code=403)
-                err = experiment.approve(x.group(1), dict(bars_hash=q.get("bars_hash") or None, setup_hash=q.get("setup_hash") or None))
+                err = experiment.approve(x.group(1), dict(bars_hash=q.get("bars_hash") or None, cost_hash=q.get("cost_hash") or None))
                 if not err:   # the command stored by `experiment.py ready`, never anything of this request, starts if nothing else is missing
                     try:
                         lab_launch(x.group(1))

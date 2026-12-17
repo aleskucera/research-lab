@@ -39,6 +39,11 @@ none is named, the experiment pages of the last seven days that have no audit ye
   same in the Bars and Scored sections.
 - **What the result file records.** Does it hold the settings that matter (device, threads, precision,
   seed), and do they agree with the page?
+- **The Judge's notes to fix.** Before the run the Judge may have left notes that did not block the launch (times,
+  hashes, wording, how something was made). The request lists them, and the page shows them under "Notes from the
+  Judge, to fix". Check each: was it fixed on the page or in the files it names? List each in `audit.md` as fixed or
+  not fixed, with where you looked. A note left unfixed is a `flag`, not a `return`, unless it changes a number or a
+  statement about the method.
 - **Statements carried to other pages.** Search the findings pages and the first page for numbers taken from this
   experiment and check that they still agree.
 

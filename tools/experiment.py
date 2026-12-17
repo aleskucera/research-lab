@@ -2,6 +2,8 @@
 Used from the project root:
 
     python <Lab folder>/tools/experiment.py ready    <page folder> [--where <machine>] [--minutes <expected length>] [--until-exit] [--attempts] -- <the command that starts the run>
+    python <Lab folder>/tools/experiment.py ready    <page folder> --again    the same start command, machine and minutes as the last `ready`
+    python <Lab folder>/tools/experiment.py stuck    <page folder> "<one or two plain sentences for the owner>"   a point of the Judge needs a change of a bar or the cost
     python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>] [-- <the command you start>]
     python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [--attempts] [-- <the command that starts the run>]
     python <Lab folder>/tools/experiment.py attempts <page folder>            further attempts may follow (a repair): the end of a run queues no scoring
@@ -9,7 +11,7 @@ Used from the project root:
     python <Lab folder>/tools/experiment.py end      <page folder>
     python <Lab folder>/tools/experiment.py score    <page folder> [--surprise "<bar>: expected holds, failed" ...]
     python <Lab folder>/tools/experiment.py status   <page folder>
-    python <Lab folder>/tools/experiment.py approved <page folder>            the Bars and Setup as the owner approved them
+    python <Lab folder>/tools/experiment.py approved <page folder>            the Bars, the cost and the Setup as the owner approved them
     python <Lab folder>/tools/experiment.py estimate <page folder> --minutes <minutes from now until the run ends> [--by speed]
     python <Lab folder>/tools/experiment.py family   <page folder> <family>   which card the run belongs to
     python <Lab folder>/tools/experiment.py needs    <family> [--machine M] [--gpus N] [--cores N] [--mem-gb N] [--minutes N] [--note "..."]
@@ -24,17 +26,40 @@ The page folder is the name of the experiment's folder under <Lab folder>/pages/
 The usual way: whoever wrote the page declares it ready with `ready` and the command that starts the run, and does not
 wait. `ready` stores the command, looks for open flags that apply to the script, compares the machine request with the
 card of the script's family, and queues the Judge (a rule run, see tools/rules.py). The Lab's server then starts the
-stored command by itself, from the top of the project, as soon as all of this holds for the page as it is now, which
-means for the text of its two sections `## Bars` and `## Setup` (a mark of each is taken after spaces and line breaks
-are evened out):
+stored command by itself, from the top of the project, as soon as all of this holds for the page as it is now:
 
-1. the latest ruling of the Judge on the page before a launch is "may launch", given on this text (the marks are
-   stored with the ruling by `work.py done --who referee --page <page> --ruling "may launch"`);
-2. the owner of the project has seen this text and approved it with the button on the experiment page, or the page
-   is a repeat (a line `Repeats: <folder of the earlier page>` above its first section) of a page whose approved
-   text is the same;
+1. the latest ruling of the Judge on the page before a launch is "may launch", given on the text of its two sections
+   `## Bars` and `## Setup` as they are now (a mark of each is taken after spaces and line breaks are evened out;
+   the marks are stored with the ruling by `work.py done --who referee --page <page> --ruling "may launch"`). Any
+   change to either section needs a new ruling; the server queues the Judge again by itself when the text changed
+   and has been still for a minute;
+2. the owner of the project has approved the bars and the cost of the run with the button on the experiment page,
+   or the page is a repeat (a line `Repeats: <folder of the earlier page>` above its first section) of a page whose
+   approved bars and cost are the same. The approval is bound to the text of `## Bars` and to the cost: the machine
+   and the expected minutes given to `ready` (--where, --minutes), and what the Setup lines that request machines
+   (a key `machine request`, `machine`, `memory`, `gpus`, `graphics cards`, `cores` or `time limit`) ask for, read
+   from their first sentence without remarks in parentheses: the machine named first, the partition, nodes, cores,
+   graphics cards, memory and time limit (request_of). The first length of an `expected length` line counts only
+   when no minutes were given to `ready`. Only a change to these cancels it; any other edit of the Setup or of the
+   page needs a new ruling, not a new approval. The approval is offered to the owner only once the Judge has ruled "may launch" on
+   the current text;
 3. no open flag that applies to the script and would save 10 minutes or more on this run is left: each is marked
    fixed, or put off for this page with a reason (`flag <id> notnow "<reason>"`).
+
+A ruling of the Judge carries two lists: blocking points (`work.py done ... --blocking "<point>"`, once per point),
+and notes to fix that do not block (`--to-fix "<point>"`). He rules "not yet" only with at least one blocking point.
+The notes are kept with the experiment, shown on its page, and given to the Tracker after the run, who checks that
+each was fixed. On a "not yet" on the current text, the rule "the Judge ruled not yet" (settle(), from the server)
+queues a Hand that answers the blocking points without the owner: it fixes them truthfully, changes no bar and no
+cost, and declares the page ready again (`ready <folder> --again`). At most three such rounds per experiment and
+day; after the third, or when the Hand finds that a point can only be met by changing a bar or the cost
+(`stuck <folder> "<one or two sentences>"`), the experiment is "stuck" and one item asks the owner. While a Hand
+that the Archmage sent with `send.py hand --page <folder>` (or that names the folder) runs, no round is started.
+
+`status` prints first the one line of state that the page and the front page show (state_line()): being prepared,
+waiting for the Judge, the Hand is answering the Judge (round n of 3), waiting for your approval, starting, running
+until HH:MM, ended, being scored, scored, or stuck: <sentence>. The owner gets an item only for: ready for your
+approval, stuck, and an approval cancelled because a bar or the cost changed (with what changed).
 
 `launch` records a launch under the same three conditions for a run that is started by hand right after it, and
 refuses with exit code 2 when one is missing. `--force "<reason>"` records the launch anyway; the page then shows
@@ -95,6 +120,16 @@ EXPECTED = (("referee", "before", "before launch"), ("speed", "running", "while 
 # What the Setup section must name at least: (as it is called, a key holding one of these words counts).
 SETUP_KEYS = (("script", ("script",)), ("machine request", ("machine",)), ("number of plans or cases", ("plans", "cases")), ("seeds", ("seed",)),
               ("training length", ("training",)), ("precision", ("precision",)))
+
+
+# The Setup lines that are part of the cost of a run, which the owner approves with the bars: a key named so, alone or
+# followed by a date ("expected length on 15.12.2026"). "machine check" or "machine moved" are not.
+COST_KEY = re.compile(r"(machine request|machines? requested|machine|memory|gpus?|graphics cards?|cards|cores|expected length|expected run time|expected time|run time|time limit)"
+                      r"(\s+(on|of|from)\b.*)?")
+FIX_ROUNDS = 3                 # rounds of a Hand answering the Judge, per experiment and day
+FIX_LIMIT_S = 45 * 60          # the time limit of one round
+JUDGE_QUIET_S = 60             # the page must have been still this long before the server asks the Judge again by itself
+FIX_FRESH_S = 12 * 3600        # a "not yet" older than this starts no round by itself (a preparation left alone; the Archmage decides)
 
 
 def page_of(text):
@@ -181,6 +216,137 @@ def setup_of(text):
         if m:
             d[m.group(1).lower()] = m.group(2).strip()
     return d
+
+
+NUMBER_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+NUM = r"(\d+(?:[.,]\d+)?|" + "|".join(NUMBER_WORDS) + r"|both)"
+
+
+def _num(w):
+    w = w.lower()
+    return 2.0 if w == "both" else float(NUMBER_WORDS[w]) if w in NUMBER_WORDS else float(w.replace(",", "."))
+
+
+def machine_names():
+    """The names (and labels) of the machines in lab.json, in small letters, and the words for this computer."""
+    try:
+        import project
+        ms = project.config()["machines"]
+    except Exception:  # noqa: BLE001
+        ms = []
+    return sorted({str(x).lower() for m in ms for x in (m.get("name"), m.get("label")) if x} | {"laptop", "local"})
+
+
+def request_of(text):
+    """What a machine request asks for, read from its words: {machines, partition, nodes, cores, cards, memory_gb,
+    hours}, each a sorted list of what is named. Remarks in parentheses and every sentence after the first are left
+    out, so that an explanation added to the line does not count as a change of the request."""
+    t = " ".join(str(text or "").split())
+    while re.search(r"\([^()]*\)", t):
+        t = re.sub(r"\s*\([^()]*\)", "", t)
+    t = re.split(r"(?<=[^.\d])\.\s+(?=[A-Z`])", t, maxsplit=1)[0].lower()
+    out = {}
+
+    def put(k, v):
+        out.setdefault(k, set()).add(v)
+    head = re.split(r"[,;:]", t, maxsplit=1)[0].strip()
+    if re.fullmatch(r"[a-z][\w.@-]*", head) and head not in ("up", "one", "two", "both", "no", "cpu", "gpu", "the", "a", "any", "same", "as"):
+        put("machines", head)   # the request names its machine first: "dasenka, both graphics cards, ..."
+    for m in machine_names():
+        if re.search(rf"(?<![\w-]){re.escape(m)}(?![\w-])", t):
+            put("machines", m)
+    for m in re.finditer(r"partitions?\s+`?([a-z0-9_-]+)", t):
+        put("partition", m.group(1))
+    for k, rx in (("nodes", r"nodes?\b"), ("cores", r"(?:cpu )?cores?\b"), ("cards", r"(?:(?:rtx|a|v|h)\s?\d+\s)?(?:gpus?|graphics cards?)\b"), ("memory_gb", r"(?:gb|gib)\b"), ("hours", r"(?:hours?|h)\b")):
+        for m in re.finditer(r"(?<![\w.,])" + NUM + r"\s*" + rx, t):
+            put(k, _num(m.group(1)))
+    if re.search(r"\bno (?:graphics card|gpu)s?\b|\bcpu only\b|\bwithout (?:a )?(?:graphics card|gpu)", t):
+        put("cards", 0.0)
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*min(?:utes)?\b", t) if "time limit" in t or "at most" in t else ():
+        put("limit_min", float(m.group(1)))
+    if not out and t.strip():
+        out["words"] = {t.strip()[:200]}
+    return {k: sorted(v, key=str) for k, v in out.items()}
+
+
+def first_minutes(text):
+    """The first length in minutes (or hours) a line names: "about 70 minutes in all" gives 70."""
+    t = " ".join(str(text or "").split()).lower()
+    m = re.search(NUM + r"\s*(minutes?|min\b|hours?|h\b)", t)
+    return None if not m else _num(m.group(1)) * (60 if m.group(2).startswith("h") else 1)
+
+
+def cost_of(setup_text, rd=None):
+    """The cost of a run as the owner approves it: the machine and the expected minutes given to `ready` (where,
+    minutes); what the Setup's machine lines ask for (request: machines, partition, nodes, cores, cards, memory,
+    hours, read by request_of); and the first length the Setup's expected-length line names (expected, compared
+    only when no minutes were given to `ready`)."""
+    rd = rd or {}
+    sv = {k: v for k, v in setup_of(setup_text).items() if COST_KEY.fullmatch(k)}
+    req = {}
+    for k, v in sv.items():
+        if not k.startswith(("expected", "run time")):
+            for kk, vv in request_of(v if not k.startswith(("memory", "gpu", "graphics", "cards", "cores", "time limit")) else f"{v} {k}").items():
+                req[kk] = sorted(set(req.get(kk, [])) | set(vv), key=str)
+    exp = next((first_minutes(v) for k, v in sv.items() if k.startswith(("expected", "run time"))), None)
+    return dict(where=(rd.get("where") or None) and str(rd["where"]).lower(), minutes=rd.get("minutes"), request=req, expected=exp)
+
+
+def cost_mark(c):
+    return hashlib.sha256(json.dumps(c or {}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def cost_words(c):
+    """The cost in a few words: "rci, 75 min expected; asks for rci, partition cpufast, 1 node, 32 cores, 64 GB, 2 hours, no graphics card"."""
+    c, r = c or {}, (c or {}).get("request") or {}
+    f = lambda v: ", ".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v)  # noqa: E731
+    bits = []
+    for k, w in (("machines", ""), ("partition", "partition "), ("nodes", " node(s)"), ("cores", " cores"), ("cards", " graphics card(s)"), ("memory_gb", " GB"), ("hours", " hours at most"), ("limit_min", " minutes at most"), ("words", "")):
+        if r.get(k):
+            bits.append("no graphics card" if k == "cards" and r[k] == [0.0] else (w + f(r[k]) if w.endswith(" ") or not w else f(r[k]) + w))
+    lead = f"machine {c.get('where') or '(not given)'}, " + (f"{c['minutes']:g} min expected" if c.get("minutes") is not None else
+                                                             f"{c['expected']:g} min expected (from the Setup)" if c.get("expected") is not None else "length not given")
+    return lead + ("; the Setup asks for " + ", ".join(bits) if bits else "; the Setup names no machine request")
+
+
+COST_WORDS = dict(machines="machine named", partition="partition", nodes="nodes", cores="cores", cards="graphics cards", memory_gb="memory (GB)", hours="time limit (hours)",
+                  limit_min="time limit (minutes)", words="machine request")
+
+
+def cost_changes(old, new, legacy=False):
+    """What differs between two costs, one string each, old value then new. legacy: the old cost was read back from
+    the Setup text of an approval given before the cost was stored, so the machine and minutes given to `ready` are
+    not known for it and are not compared."""
+    out, old, new = [], old or {}, new or {}
+    show = lambda v: "(not given)" if v in (None, "", []) else ", ".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) if isinstance(v, list) else f"{v:g}" if isinstance(v, float) else str(v)  # noqa: E731
+    if not legacy:
+        for k, w in (("where", "machine"), ("minutes", "expected minutes")):
+            if old.get(k) != new.get(k):
+                out.append(f"{w}: {show(old.get(k))} → {show(new.get(k))}")
+    ro, rn = old.get("request") or {}, new.get("request") or {}
+    for k in list(ro) + [k for k in rn if k not in ro]:
+        if ro.get(k) != rn.get(k):
+            out.append(f"{COST_WORDS.get(k, k)} in the machine request: {show(ro.get(k))} → {show(rn.get(k))}")
+    if (legacy or old.get("minutes") is None or new.get("minutes") is None) and old.get("expected") != new.get("expected"):
+        out.append(f"expected length in the Setup (minutes): {show(old.get('expected'))} → {show(new.get('expected'))}")
+    return out
+
+
+def approval_cost(ap):
+    """(the cost an approval was given on, whether it is read back from an approval older than this rule)."""
+    if isinstance(ap.get("cost"), dict):
+        return ap["cost"], False
+    return cost_of(ap.get("setup") or ""), True
+
+
+def approval_holds(ap, bars_hash, cost):
+    """Does an approval still hold for a page whose Bars have this mark and whose cost is this? (holds, what changed)."""
+    if not ap or not ap.get("bars_hash"):
+        return False, []
+    old, legacy = approval_cost(ap)
+    ch = [] if ap["bars_hash"] == bars_hash else ["bars"]
+    cc = cost_changes(old, cost, legacy)
+    return not ch and not cc, ch + cc
 
 
 def setup_lacks(text):
@@ -324,30 +490,66 @@ def flags_for(name, rd):
     return out
 
 
+def live_rules(page):
+    """The entries of the queue of rule runs (and jobs) that wait or run and concern this page:
+    (the Judge before a launch, the Hand answering the Judge, the jobs the Archmage sent for it)."""
+    name = name_of(page) or ""
+    judge, fixer, outside = None, None, []
+    for i in rules.load():
+        if i.get("status") not in ("waiting", "running"):
+            continue
+        if i.get("kind") == "job":
+            if i.get("page") == page or (name and name in " ".join(str(i.get(k) or "") for k in ("name", "request"))):
+                outside.append(i)
+        elif i.get("page") == page and i.get("who") == "referee" and i.get("because") == RULE_BEFORE:
+            judge = i
+        elif i.get("page") == page and i.get("who") == "worker" and i.get("because") == RULE_FIX:
+            fixer = i
+    return judge, fixer, outside
+
+
+def today():
+    return time.strftime("%Y-%m-%d")
+
+
+def judge_notes_since(revs, t0):
+    """The notes to fix of every ruling of the Judge before a launch since t0, each once, oldest first."""
+    out, seen = [], set()
+    for r in revs:
+        if r.get("who") == "referee" and r.get("ruling") in BEFORE and (r.get("ended") or 0) >= t0:
+            for x in r.get("to_fix") or []:
+                k = " ".join(str(x).split())
+                if k and k not in seen:
+                    seen.add(k); out.append(dict(text=k, t=r["ended"], run=r.get("run")))
+    return out
+
+
 def status(name):
     """Everything known about one experiment, for the command line and for the header of its page."""
     page = f"experiments/{name}/index.md"
     text, d = page_text(page), load()
     rec, revs, now = d.get(name) or {}, reviews(page), marks_of(page)
     bars, setup = section(text, "Bars"), section(text, "Setup")
+    rd = rec.get("ready")
+    cost = cost_of(setup, rd)
+    now["cost_hash"] = cost_mark(cost)
     ruled = [r for r in revs if r.get("ended") and r.get("ruling")]
     judge = next((r for r in reversed(ruled) if r["who"] == "referee" and r["ruling"] in BEFORE), None)
     judge_ok = bool(judge and judge["ruling"] == "may launch" and same(judge, now))
+    judge_here = bool(judge and same(judge, now))   # the latest ruling was given on the text as it is now
     ap, ap_page = last_seen(name, d)
-    seen = dict(t=ap["t"], of=ap_page, own=ap_page == name) if same(ap, now) else None
+    holds, changed = approval_holds(ap, now["bars_hash"], cost)
+    seen = dict(t=ap["t"], of=ap_page, own=ap_page == name) if holds else None
     repeats = repeats_of(text)
     launch, scored = rec.get("launch"), rec.get("scored")
-    rd = rec.get("ready")
     pending = bool(rd and not rd.get("done"))   # declared ready, and no launch since
     cmd = command_words((rd or {}).get("argv"))
-    # the owner approved this page with a start command shown, and the command is another one now: it is shown again
-    cmd_changed = bool(pending and cmd and seen and seen["own"] and ap.get("cmd") is not None and ap["cmd"] != cmd)
-    if cmd_changed:
-        differs = [f"start command: {cut(ap['cmd'], 200)} → {cut(cmd, 200)}"]
-    elif seen or not bars:
+    if seen or not bars:
         differs = []
     elif ap:
-        differs = differences(ap.get("bars", ""), ap.get("setup", ""), bars, setup)
+        old, legacy = approval_cost(ap)
+        differs = differences(ap.get("bars", ""), "", bars, "") if "bars" in changed else []
+        differs += cost_changes(old, cost, legacy)
     else:
         differs = None   # nothing was ever seen
     audit = next((r for r in reversed(ruled) if r["who"] == "audit" and r["ruling"] not in BEFORE and scored and r["ended"] >= scored), None)
@@ -366,28 +568,68 @@ def status(name):
     reading = (rd or {}).get("reading")
     if pending and reading == "pending" and time.time() - (rd.get("t") or 0) > 300:
         reading = "left out: the reading check did not finish"
-    if seen and cmd_changed:
-        seen = None
+    needs_approval = bool(now["bars_hash"]) and not seen and not older and (not launch or pending)
+    jq, fx, outside = live_rules(page)
+    fixer = rec.get("fixer") or {}
+    rounds_today = [r for r in fixer.get("rounds") or [] if r.get("day") == today()]
+    stuck = fixer.get("stuck") if pending else None
+    t0 = (launch or {}).get("t", 0)   # the notes of the rulings of this preparation: since the last launch
     return dict(name=name, page=page, exists=text is not None, bars=bool(now["bars_hash"]), setup=bool(now["setup_hash"]), marks=now, bars_text=bars, setup_text=setup,
-                setup_lacks=setup_lacks(setup) if setup else [], judge=judge, judge_ok=judge_ok, stale=bool(judge and judge["ruling"] == "may launch" and not judge_ok),
-                repeats=repeats, seen=seen, last_seen=dict(t=ap["t"], of=ap_page) if ap else None, differs=differs,
+                setup_lacks=setup_lacks(setup) if setup else [], judge=judge, judge_ok=judge_ok, judge_here=judge_here, stale=bool(judge and judge["ruling"] == "may launch" and not judge_ok),
+                repeats=repeats, seen=seen, last_seen=dict(t=ap["t"], of=ap_page) if ap else None, differs=differs, cost=cost,
                 launch=launch, ended=rec.get("ended"), scored=scored, scored_on_page=(not rec or scored_before) and on_page, audit=audit, reviews=revs, older=older, scored_before=scored_before,
-                needs_approval=bool(now["bars_hash"]) and not seen and not older and (not launch or pending),
-                ready=rd, pending=pending, command=cmd, cmd_changed=cmd_changed, flags=flags, reading=reading, request=(rd or {}).get("request") or [],
+                needs_approval=needs_approval, offer=bool(needs_approval and pending and judge_ok and not stuck),
+                ready=rd, pending=pending, command=cmd, cmd_changed=False, flags=flags, reading=reading, request=(rd or {}).get("request") or [],
                 family=rec.get("family") or (rd or {}).get("family"), estimate=rec.get("estimate"), returned=returned, stopped=rec.get("stopped"),
                 bars_changed=bool(launch and launch.get("bars_hash") and now["bars_hash"] != launch["bars_hash"]), approved=ap, approved_on=ap_page,
                 attempts=rec.get("attempts"), attempt=len([h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")]) + 1 if launch else 0,
-                earlier=[h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")])
+                earlier=[h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")],
+                judge_queued=jq, fixer_live=fx, outside=outside, rounds_today=len(rounds_today), stuck=stuck,
+                judge_notes=(launch or {}).get("judge_notes") if launch and not pending else judge_notes_since(revs, t0),
+                blocking=(judge or {}).get("blocking") or [] if judge_here and (judge or {}).get("ruling") == "not yet" else [])
+
+
+def state_line(st):
+    """The one line of state of an experiment, as the page, the front page and `status` show it."""
+    if st["older"] or st["scored"] or st["scored_on_page"]:
+        return "scored"
+    ln = st["launch"]
+    if ln and not st["pending"]:
+        if not st["ended"]:
+            e = st["estimate"]
+            end = e["ends"] if e and e.get("ends") and (e.get("t") or 0) >= ln["t"] else ln["t"] + ln["minutes"] * 60 if ln.get("minutes") else None
+            if not end:
+                return "running"
+            return "running until " + (time.strftime("%H:%M", time.localtime(end)) if time.strftime("%Y-%m-%d", time.localtime(end)) == today() else day(end) + " " + time.strftime("%H:%M", time.localtime(end)))
+        return "ended, being scored"
+    if not st["pending"]:
+        return "being prepared"
+    if st["stuck"]:
+        return "stuck: " + st["stuck"]["text"]
+    j = st["judge"]
+    if st["fixer_live"]:
+        return f"the Hand is answering the Judge (round {st['fixer_live'].get('round') or st['rounds_today'] or 1} of {FIX_ROUNDS})"
+    if j and st["judge_here"] and j["ruling"] == "not yet":
+        if st["outside"] or time.time() - (j.get("ended") or 0) > FIX_FRESH_S:
+            return "being prepared"   # a Hand of the Archmage works on it, or the preparation was left alone
+        if st["rounds_today"] < FIX_ROUNDS:
+            return f"the Hand is answering the Judge (round {st['rounds_today'] + 1} of {FIX_ROUNDS})"
+        return "stuck: the Judge still rules \"not yet\" after three rounds today"
+    if not st["judge_ok"]:
+        return "waiting for the Judge"
+    if st["needs_approval"]:
+        return "waiting for your approval"
+    if missing(st)[0]:
+        return "being prepared"
+    return "starting"
 
 
 def differs_words(st):
-    """One sentence saying what differs from what the owner last saw."""
+    """One sentence saying what differs from what the owner last approved (the bars and the cost)."""
     if st["differs"] is None:
         return "new experiment: the bars have not been seen"
     ls = st["last_seen"]
-    if st.get("cmd_changed"):
-        return "the start command changed since you approved it: " + "; ".join(st["differs"])
-    lead = (f"repeats {ls['of']} with changes" if ls["of"] != st["name"] else f"changed since you approved it on {day(ls['t'])}")
+    lead = (f"repeats {ls['of']} with changes" if ls["of"] != st["name"] else f"the bars or the cost changed since you approved them on {day(ls['t'])}")
     return f"{lead}: " + "; ".join(st["differs"])
 
 
@@ -483,7 +725,8 @@ def missing(st):
         out.append("the Bars or the Setup section changed after the Judge ruled \"may launch\", so a new ruling is needed")
     need = st["bars"] and not st["seen"]
     if need:
-        out.append("the owner has not approved the bars and the setup as they are now (" + differs_words(st) + ")")
+        out.append("the owner has not approved the bars and the cost as they are now (" + differs_words(st) + ")"
+                   + ("" if st["judge_ok"] else "; the approval is asked for once the Judge has ruled \"may launch\""))
     for f in to_fix(st):
         out.append(f"the owner asked for flag {f['id']} ({cut(f.get('plain') or f.get('what') or '', 120)}) to be fixed before the next run of these scripts; "
                    f"fix it and mark it fixed:  python3 {LABREL}/tools/experiment.py flag {f['id']} fixed \"<what was changed>\"")
@@ -522,12 +765,13 @@ def item_close(title, note):
 
 
 def item_raise(st):
-    """Put (or refresh) the item that asks the owner to look at the bars of this page. Never for a page scored before
-    the Lab kept runs."""
-    if st.get("older"):
+    """Put (or refresh) the item that asks the owner to approve the bars and the cost of this page: only once the
+    Judge has ruled "may launch" on the page as it is now. Never for a page scored before the Lab kept runs."""
+    if st.get("older") or not st.get("offer"):
         return
     w = differs_words(st)
-    item_wait(item_name(st["name"]), "referee", st["page"], "before an experiment starts", st["name"] + " waits for your approval. " + w[:1].upper() + w[1:])
+    item_wait(item_name(st["name"]), "referee", st["page"], "before an experiment starts",
+              st["name"] + " is ready for your approval: the Judge ruled \"may launch\". " + w[:1].upper() + w[1:] + ".")
 
 
 def item_clear(name, note):
@@ -537,27 +781,202 @@ def item_clear(name, note):
 def items_done(name, note):
     """Close everything that waited for a launch of this page."""
     item_clear(name, note)
-    item_close(item_name(name, "Request"), note)
-    item_close(item_name(name, "Attempt"), note)
+    for what in ("Request", "Attempt", "Approval cancelled", "Stuck"):
+        item_close(item_name(name, what), note)
     for f in cards.all_flags():
         item_close(item_name(name, f"Flag {f['id']}"), note)
 
 
+def item_needed(kind, name):
+    """Does an item of this kind ("Approval", "Approval cancelled", "Stuck") still wait for the owner on this page?"""
+    st = status(name)
+    if st["launch"] and not st["pending"]:
+        return False
+    if kind == "Approval":
+        return st["offer"]
+    if kind == "Approval cancelled":
+        return bool(st["needs_approval"] and st["last_seen"] and st["last_seen"]["of"] == name)
+    if kind == "Stuck":
+        return bool(st["stuck"])
+    return True
+
+
 def approve(name, marks=None):
-    """Record that the owner has seen the Bars and the Setup of this page as they are now and lets it start.
-    `marks` are those of the text that was shown; an error in words is returned when the page changed since.
-    The start command that was shown with them is kept with the approval."""
+    """Record that the owner has approved the bars and the cost of this page as they are now and lets it start.
+    `marks` are those that were shown (bars_hash, cost_hash); an error in words is returned when the bars or the cost
+    changed since, or when the Judge has not ruled "may launch" on the page as it is now. The Setup text and the start
+    command shown with them are kept with the approval, for the record."""
     st = status(name)
     if not st["exists"] or not st["bars"]:
         return "This page has no bars to approve."
-    if marks is not None and not same(marks, st["marks"]):
-        return "The page changed after it was shown to you. Load it again and look at the bars as they are now."
+    if not st["judge_ok"]:
+        return "The Judge has not ruled \"may launch\" on this page as it is now; the approval is asked for after his ruling. Load the page again."
+    if marks is not None and (marks.get("bars_hash") != st["marks"]["bars_hash"] or (marks.get("cost_hash") and marks["cost_hash"] != st["marks"]["cost_hash"])):
+        return "The bars or the cost changed after the page was shown to you. Load it again and look at them as they are now."
 
     def put(d):
-        d.setdefault(name, {})["approval"] = dict(st["marks"], t=time.time(), bars=st["bars_text"], setup=st["setup_text"], cmd=st["command"] if st["pending"] and st["command"] else None)
+        d.setdefault(name, {})["approval"] = dict(st["marks"], t=time.time(), bars=st["bars_text"], setup=st["setup_text"], cost=st["cost"],
+                                                  cmd=st["command"] if st["pending"] and st["command"] else None, judge_run=(st["judge"] or {}).get("run"))
     change(put)
-    item_clear(name, "seen and approved by the owner")
+    item_clear(name, "approved by the owner")
+    item_close(item_name(name, "Approval cancelled"), "approved again by the owner")
     return None
+
+
+# ------------------------------------------------------------------ settling with the Judge without the owner
+def fix_ask(name, st, n):
+    """What the Hand that answers a "not yet" of the Judge is asked (the rule "the Judge ruled not yet")."""
+    page, tool, j = f"{LABREL}/pages/experiments/{name}/index.md", f"python3 {LABREL}/tools/experiment.py", st["judge"]
+    pts = "".join(f"\n  - {x}" for x in j.get("blocking") or [j.get("reason") or "(no point given)"])
+    notes = "".join(f"\n  - {x['text']}" for x in st["judge_notes"])
+    return (f"The Lab started you by a rule ({RULE_FIX}); nobody reads your last message. This is round {n} of {FIX_ROUNDS} today for the experiment page {page}. "
+            f"The Judge ruled \"not yet\" on its Bars and Setup at {when(j.get('ended'))}. His blocking points:{pts}\n"
+            + (f"His notes to fix (they do not block; fix them too where it is quick and true):{notes}\n" if notes else "")
+            + "\nWhat you do, and nothing else:\n"
+            "1. Fix each blocking point truthfully against the records (the files, logs, job records and git). Write nothing the records do not show; where the records "
+            "cannot settle a point, say so on the page in plain words instead of guessing.\n"
+            "2. Change no bar, no threshold, no expectation, and nothing of the cost: the machine, the expected minutes, the cores, cards or memory asked for "
+            "(the Setup lines `machine request`, `memory`, `expected length` and the like). If a blocking point can only be met by changing one of these, change nothing, "
+            f"run  {tool} stuck {name} \"<one or two plain sentences for the owner: what is stuck and why>\"  and finish.\n"
+            "3. Never approve anything and start no job; the owner approves, and the Lab starts the run.\n"
+            f"4. When the points are answered, declare the page ready again with the same command, machine and minutes:  {tool} ready {name} --again\n"
+            f"5. Wait for the new ruling: look at `{tool} status {name}` once a minute, for at most 12 minutes. If it is \"not yet\" again, do not start another round "
+            "yourself; the Lab does that. Finish.\n"
+            f"Announce yourself with `python3 {LABREL}/tools/work.py start \"Answering the Judge: {name}\" --who worker --task code --page experiments/{name} --note \"round {n}\"` "
+            "and close the same entry with `work.py done` (or `fail`), naming in the note each point and what you changed for it.")
+
+
+def stuck_set(name, text, by="the Hand"):
+    """Record that this page is stuck before its launch, and raise one item for the owner."""
+    text = " ".join(str(text).split())
+
+    def put(d):
+        r = d.setdefault(name, {})
+        f = r.setdefault("fixer", {})
+        if f.get("stuck"):
+            return False
+        f["stuck"] = dict(t=time.time(), text=text, by=by)
+        return True
+    if change(put):
+        item_wait(item_name(name, "Stuck"), "referee", f"experiments/{name}/index.md", RULE_FIX, f"{name} is stuck: {text}")
+        return True
+    return False
+
+
+def stuck_clear(name, note):
+    def put(d):
+        f = (d.get(name) or {}).get("fixer") or {}
+        if f.get("stuck"):
+            f.setdefault("was_stuck", []).append(dict(f.pop("stuck"), cleared=time.time(), note=note))
+            return True
+        return False
+    if change(put):
+        item_close(item_name(name, "Stuck"), note)
+
+
+def page_still(page, secs):
+    try:
+        return time.time() - os.path.getmtime(os.path.join(PAGES, page)) >= secs
+    except OSError:
+        return False
+
+
+def settle(name):
+    """Look at one page that waits for its launch and do what the rules say, once per change: ask the Judge again when
+    the Bars or Setup changed, start the Hand that answers a "not yet" (at most FIX_ROUNDS rounds a day), say "stuck"
+    to the owner, offer the approval after "may launch", and say when an approval was cancelled by a change of the
+    bars or the cost. Called by the server every few seconds; returns what it did, in words (for tests)."""
+    st = status(name)
+    did = []
+    if not st["exists"] or not st["pending"] or st["older"]:
+        return did
+    page, now = st["page"], time.time()
+    key = f"{st['marks']['bars_hash']}|{st['marks']['setup_hash']}"
+    rec = load().get(name) or {}
+    # notes of the Judge, kept with the experiment
+    if [x["text"] for x in st["judge_notes"]] != [x.get("text") for x in rec.get("judge_notes") or []]:
+        def keep(d):
+            d.setdefault(name, {})["judge_notes"] = st["judge_notes"]
+        change(keep)
+    # an approval of this page that no longer holds: say so once, with what changed
+    ap = rec.get("approval")
+    if ap and st["needs_approval"] and st["last_seen"] and st["last_seen"]["of"] == name and st["differs"]:
+        ck = f"{st['marks']['bars_hash']}|{st['marks']['cost_hash']}"
+
+        def mark_cancel(d):
+            a = (d.get(name) or {}).get("approval") or {}
+            if a.get("cancelled_for") == ck:
+                return False
+            a["cancelled_for"], a["cancelled_t"] = ck, now
+            return True
+        if change(mark_cancel):
+            item_close(item_name(name), "the bars or the cost changed")
+            what = "a bar" if "bars" in approval_holds(ap, st["marks"]["bars_hash"], st["cost"])[1] else "the cost"
+            item_wait(item_name(name, "Approval cancelled"), "referee", page, "before an experiment starts",
+                      f"Your approval of {name} was cancelled, because {what} changed: " + "; ".join(st["differs"]) + ". It is asked for again once the Judge has ruled on the new text.")
+            did.append("approval cancelled")
+    j = st["judge"]
+    # the Judge has not ruled on the text as it is now: ask him, once per text, when the page has been still a while
+    if not st["judge_here"] and not st["judge_queued"] and not st["fixer_live"] and not st["outside"] and page_still(page, JUDGE_QUIET_S) and rec.get("judge_asked") != key:
+        def asked(d):
+            r = d.setdefault(name, {})
+            if r.get("judge_asked") == key:
+                return False
+            r["judge_asked"] = key
+            return True
+        if change(asked):
+            rules.put("referee", RULE_BEFORE, page, ask("before", name))
+            did.append("judge queued")
+    if j and st["judge_here"] and j["ruling"] == "may launch":
+        if st["stuck"]:
+            stuck_clear(name, "the Judge ruled \"may launch\"")
+            st = status(name)
+            did.append("stuck cleared")
+        if st["offer"] and rec.get("offered") != f"{st['marks']['bars_hash']}|{st['marks']['cost_hash']}|{j.get('run')}":
+            def offered(d):
+                d.setdefault(name, {})["offered"] = f"{st['marks']['bars_hash']}|{st['marks']['cost_hash']}|{j.get('run')}"
+            change(offered)
+            item_raise(st)
+            did.append("approval offered")
+    elif j and st["judge_here"] and j["ruling"] == "not yet" and not st["stuck"] and not st["fixer_live"] and not st["outside"] and now - (j.get("ended") or 0) <= FIX_FRESH_S:
+        jr = j.get("run")
+        rounds = (rec.get("fixer") or {}).get("rounds") or []
+        if rounds and rounds[-1].get("ruling") == jr:
+            return did   # this ruling is answered already, or being answered
+        if st["rounds_today"] >= FIX_ROUNDS:
+            first = (j.get("blocking") or [j.get("reason") or ""])[0]
+            stuck_set(name, f"The Judge still rules \"not yet\" after {FIX_ROUNDS} rounds of fixes today. His remaining point: {cut(first, 220)}", by="the Lab")
+            did.append("stuck")
+            return did
+        n = st["rounds_today"] + 1
+
+        def add_round(d):
+            f = d.setdefault(name, {}).setdefault("fixer", {})
+            rs = f.setdefault("rounds", [])
+            if rs and rs[-1].get("ruling") == jr:
+                return False
+            rs.append(dict(day=today(), t=now, n=n, ruling=jr, bars_hash=st["marks"]["bars_hash"], cost_hash=st["marks"]["cost_hash"]))
+            return True
+        if change(add_round):
+            it = rules.put("worker", RULE_FIX, page, fix_ask(name, st, n), limit_s=FIX_LIMIT_S)
+            if it:
+                rules.change(lambda items: [i.update(round=n) for i in items if i.get("id") == it["id"]])
+                def keep_id(d):
+                    d[name]["fixer"]["rounds"][-1]["run"] = it["id"]
+                change(keep_id)
+            did.append(f"round {n} queued")
+    # a round that ended with the bars or the cost changed: the Hand went beyond what it may do
+    rounds = (load().get(name) or {}).get("fixer", {}).get("rounds") or []
+    if rounds and not st["fixer_live"] and not st["stuck"] and not rounds[-1].get("checked"):
+        last = rounds[-1]
+        if last.get("run") and not any(i.get("id") == last["run"] and i.get("status") in ("waiting", "running") for i in rules.load()):
+            def checked(d):
+                d[name]["fixer"]["rounds"][-1]["checked"] = now
+            change(checked)
+            if last.get("bars_hash") != st["marks"]["bars_hash"] or last.get("cost_hash") != st["marks"]["cost_hash"]:
+                stuck_set(name, "The Hand that answered the Judge changed the bars or the cost, which it may not do; please look at the change.", by="the Lab")
+                did.append("stuck: bars changed by the Hand")
+    return did
 
 
 # ------------------------------------------------------------------ what the reviewers are asked when a rule starts them
@@ -566,7 +985,9 @@ def ask(kind, name):
     tail = (f" Name the page at the start and at the end with `--page experiments/{name}`. The Lab started you by a rule and nobody reads your last message: "
             "the ruling, its reason and the report are what is kept.")
     if kind == "before":
-        return f"Before launch: rule \"may launch\" or \"not yet\" on the experiment page {page}, on its Bars and Setup sections as they are now." + tail
+        return (f"Before launch: rule \"may launch\" or \"not yet\" on the experiment page {page}, on its Bars and Setup sections as they are now. "
+                "Sort what you find into blocking points (`--blocking \"<point>\"`, once each) and notes to fix that do not block (`--to-fix \"<point>\"`, once each), "
+                "as your brief says; rule \"not yet\" only when there is at least one blocking point." + tail)
     if kind == "speed":
         return (f"An experiment is running: {page}. First, fast, estimate when it ends and record it; then find where the time goes, and write `time.md` in the folder of the page. "
                 f"`{tool} status {name}` prints the machine, the start command, the file with the run's output, the expected length and the card of its family." + tail)
@@ -576,11 +997,16 @@ def ask(kind, name):
     if kind == "after":
         return (f"After scoring: the experiment page {page} has been scored. Check it against the bars as they were approved, which `{tool} approved {name}` prints; "
                 f"`{tool} status {name}` prints how long the run took against what was expected." + tail)
-    return f"After scoring: audit the experiment page {page}." + tail
+    notes = ((load().get(name) or {}).get("launch") or {}).get("judge_notes") or []
+    return (f"After scoring: audit the experiment page {page}."
+            + (" Before the run the Judge left these notes to fix, which did not block the launch:" + "".join(f" ({i}) {x['text']}" for i, x in enumerate(notes, 1))
+               + " Check for each whether it was fixed (on the page or in the files it names), and list each in audit.md as fixed or not fixed, with where you looked." if notes else "")
+            + tail)
 
 
 RULE_BEFORE, RULE_RUNNING, RULE_AFTER = "before an experiment starts", "an experiment is running", "after scoring"
 RULE_ENDED = "a run has ended"
+RULE_FIX = "the Judge ruled not yet"
 SCORING_LIMIT_S = 60 * 60   # the scoring Hand's time limit
 
 
@@ -709,11 +1135,12 @@ def make_ready(name, argv, where=None, minutes=None, until_exit=False, sync=Fals
     others = [f for f in cards.open_flags() if f["id"] not in {e["id"] for e in found if e["how"] == "code"} and f.get("recognize")]   # imported only, or not followed: read for too
     rd = dict(t=now, argv=list(argv) if argv else None, where=where, minutes=minutes, until_exit=bool(until_exit), script=script, family=family, flags=found,
               reading="pending" if others and script else ("no other open flag to look for" if script else "the Setup names no script that is a file of the project"),
-              request=note, relaunch=bool(relaunch), done=False, **st["marks"])
+              request=note, relaunch=bool(relaunch), done=False, bars_hash=st["marks"]["bars_hash"], setup_hash=st["marks"]["setup_hash"])
 
     def put(d):
         d.setdefault(name, {})["ready"] = rd
     change(put)
+    stuck_clear(name, "declared ready again")
     if rd["reading"] == "pending":
         if sync:
             scan_reading(name)
@@ -727,6 +1154,10 @@ def make_ready(name, argv, where=None, minutes=None, until_exit=False, sync=Fals
     st = status(name)
     if not st["judge_ok"]:
         rules.put("referee", RULE_BEFORE, st["page"], ask("before", name))
+
+        def asked(d):
+            d.setdefault(name, {})["judge_asked"] = f"{st['marks']['bars_hash']}|{st['marks']['setup_hash']}"
+        change(asked)
     return st
 
 
@@ -838,8 +1269,7 @@ def provenance(name, st, command=None, where=None, by="hand"):
     mods = script_modules(script)
     rec["script"] = script
     rec["python"], rec["packages"], rec["python_path"], rec["packages_note"] = versions(mods) if mods or script else (None, {}, None, "no Python script is named in Setup")
-    apv = st.get("approved") if st else None
-    rec["setup"], rec["setup_from"] = (apv["setup"], "approval") if apv and apv.get("setup") is not None else (st.get("setup_text") if st else None, "page")
+    rec["setup"], rec["setup_from"] = (st.get("setup_text") if st else None, "page")   # the Setup as the Judge ruled on it at the launch; the owner approves the bars and the cost
     return rec
 
 
@@ -870,7 +1300,8 @@ def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss
         for k in RUN_KEYS:
             rec.pop(k, None)
         rec.update(launch=dict(st["marks"], bars=st["bars_text"], setup=st["setup_text"], t=now, where=where, job=job, minutes=minutes, forced=force if force and miss else None, missing=list(miss) if force else [],
-                               judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None, record=prov), ended=None, scored=None)
+                               judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None, record=prov,
+                               judge_notes=st.get("judge_notes") or [], cost=st.get("cost")), ended=None, scored=None)
         if rec.get("ready"):
             rec["ready"]["done"] = True
             rec.setdefault("family", rec["ready"].get("family"))
@@ -912,12 +1343,26 @@ def audit_marks():
 
 
 def say(st):
-    j, ln, out = st["judge"], st["launch"], [f"{st['name']}  ({LABREL}/pages/{st['page']})" + (f"  repeats {st['repeats']}" if st["repeats"] else "")]
+    j, ln = st["judge"], st["launch"]
+    out = [state_line(st), f"{st['name']}  ({LABREL}/pages/{st['page']})" + (f"  repeats {st['repeats']}" if st["repeats"] else "")]
     out.append("  bars written:  " + ("yes" if st["bars"] else "no") + ("" if st["setup"] else "; no Setup section") + ("; the Setup section does not name: " + ", ".join(st["setup_lacks"]) if st["setup_lacks"] else ""))
     out.append("  the Judge:     " + (f"\"{j['ruling']}\" at {when(j['ended'])}" + (f": {j['reason']}" if j.get("reason") else "")
-                                      + ("; the Bars or the Setup changed since, a new ruling is needed" if st["stale"] else "") if j else "no ruling"))
+                                      + ("" if st["judge_here"] else "; the Bars or the Setup changed since, a new ruling is needed") if j else "no ruling")
+               + ("; he is asked again (queued)" if st["judge_queued"] else ""))
+    for b in st["blocking"]:
+        out.append(f"    blocking:    {b}")
+    for x in st["judge_notes"] or []:
+        out.append(f"    note to fix: {x['text']}")
+    if st["rounds_today"] or st["fixer_live"]:
+        out.append(f"  answering:     {st['rounds_today']} of {FIX_ROUNDS} rounds of a Hand answering the Judge today" + ("; one runs now" if st["fixer_live"] else ""))
+    if st["outside"]:
+        out.append("  a Hand of the Archmage works on this page: " + ", ".join(f"job {i['id']} ({i.get('name')})" for i in st["outside"]) + "; no round is started meanwhile")
     s = st["seen"]
-    out.append("  seen by owner: " + ((f"approved at {when(s['t'])}" if s["own"] else f"same bars and setup as {s['of']}, approved at {when(s['t'])}") if s else "no" + ("; " + differs_words(st) if st["bars"] and not st["older"] else "")))
+    c = st["cost"]
+    out.append("  cost:          " + cost_words(c))
+    out.append("  approved:      " + ((f"bars and cost approved at {when(s['t'])}" if s["own"] else f"same bars and cost as {s['of']}, approved at {when(s['t'])}") if s else "no"
+                                      + ("; " + differs_words(st) if st["bars"] and not st["older"] else "")
+                                      + ("" if not st["needs_approval"] or st["offer"] else "; it is asked for once the Judge has ruled \"may launch\" on the page as it is now")))
     if st["older"]:
         out.append("  note:          " + ("this page was scored before the Lab kept a record of runs, so it needs no approval and no launch" if st.get("scored_before")
                                           else "this page is older than the reviews: no launch and no review was recorded for it"))
@@ -973,10 +1418,12 @@ def say(st):
 
 def refusal(name, st, miss, need_owner, running, rec, verb="launch"):
     return (f"Not launched: {name} may not start yet. Do not start the job. Missing:\n" + "".join(f"  - {m}\n" for m in miss)
-            + "An experiment starts only when the Judge has ruled \"may launch\" on its Bars and Setup as they are now, the owner of the project has approved them "
-            "(or the page repeats, with a line `Repeats: <folder>`, a page whose approved Bars and Setup are the same), and no open flag that would save 10 minutes or more is left.\n"
+            + "An experiment starts only when the Judge has ruled \"may launch\" on its Bars and Setup as they are now, the owner of the project has approved its bars and its cost "
+            "(or the page repeats, with a line `Repeats: <folder>`, a page whose approved bars and cost are the same), and no open flag that would save 10 minutes or more is left. "
+            "The owner is asked only after the Judge's \"may launch\"; on a \"not yet\" the Lab sends a Hand to answer his blocking points.\n"
             + ("For the ruling: the Lab has queued the Judge by a rule; he rules within a few minutes" + ("" if rules.server_alive() else " after the Lab's server is started") + ".\n" if not st["judge_ok"] else "")
-            + (f"For the approval: the owner has been asked in the Lab and approves on the page /{st['page']}; say so in your report and stop.\n" if need_owner and not running else "")
+            + (f"For the approval: the owner has been asked in the Lab and approves on the page /{st['page']}; say so in your report and stop.\n" if need_owner and not running and st["offer"]
+               else "For the approval: the owner is asked once the Judge has ruled \"may launch\"; say so in your report and stop.\n" if need_owner and not running else "")
             + (f"A run of it is also recorded as running since {when(rec['launch']['t'])}; record its end first with `end`.\n" if running else "")
             + "Then run this command again. If the owner said to start without these, give their reason:  --force \"<reason>\"  (it is recorded and shown on the page).")
 
@@ -1015,12 +1462,13 @@ def main():
     if "--" in argv:
         k = argv.index("--"); argv, cmd = argv[:k], argv[k + 1:]
     ap = argparse.ArgumentParser(description="Record the state of an experiment, declare it ready with its start command, and keep the flags and cards of families of scripts. See the top of this file.")
-    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan", "attempts", "complete"])
+    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan", "attempts", "complete", "stuck", "settle"])
     ap.add_argument("args", nargs="*", help="the folder name of the experiment under pages/experiments/; for `flag`, `needs` and `family` see the top of the file")
     ap.add_argument("--where", default=None, help="ready, launch: the machine")
     ap.add_argument("--job", default=None, help="launch: the job id or process id there")
     ap.add_argument("--minutes", type=float, default=None, help="ready, launch: how long the run is expected to take; estimate: minutes from now until it ends; needs: the time a run needs")
     ap.add_argument("--force", default=None, metavar="REASON", help="launch: record the launch without the ruling, the approval or the flags, with the reason; with a stored start command, the Lab starts it")
+    ap.add_argument("--again", action="store_true", help="ready: the same start command, machine, minutes and --until-exit as the last `ready` of this page")
     ap.add_argument("--until-exit", action="store_true", help="ready: the start command runs for the whole experiment; the Lab records the end when it exits")
     ap.add_argument("--attempts", action="store_true", help="ready, relaunch: a repair that may need further attempts under the same bars; nobody scores the page until `complete`")
     ap.add_argument("--page", default=None, help="flag <id> notnow: the experiment page it is put off for")
@@ -1072,10 +1520,13 @@ def main():
             return
         if not apv:
             sys.exit(f"The owner has not approved {name} or a page it repeats, so no approved bars are stored.")
-        print(f"The Bars and Setup of {name} as the owner approved them at {when(apv['t'])}" + (f" on the page {st['approved_on']}, which it repeats" if st["approved_on"] != name else "") + ".")
-        print("The Bars section of the page as it is now is " + ("the same text" if apv.get("bars_hash") == st["marks"]["bars_hash"] else "NOT the same text") + "; the Setup section is "
-              + ("the same text." if apv.get("setup_hash") == st["marks"]["setup_hash"] else "NOT the same text."))
-        print("\n## Bars (as approved)\n\n" + (apv.get("bars") or "") + "\n\n## Setup (as approved)\n\n" + (apv.get("setup") or ""))
+        ln = (load().get(name) or {}).get("launch") or {}
+        print(f"The Bars and the cost of {name} as the owner approved them at {when(apv['t'])}" + (f" on the page {st['approved_on']}, which it repeats" if st["approved_on"] != name else "") + ". "
+              "The approval is bound to the bars and the cost; the Setup may have been corrected afterwards without a new approval, and the Judge ruled on the Setup as launched.")
+        print("The Bars section of the page as it is now is " + ("the same text." if apv.get("bars_hash") == st["marks"]["bars_hash"] else "NOT the same text."))
+        lsetup = ln.get("setup") if ln.get("setup") is not None else None
+        print("\n## Bars (as approved)\n\n" + (apv.get("bars") or "")
+              + ("\n\n## Setup (as launched, ruled \"may launch\" by the Judge)\n\n" + lsetup if lsetup is not None else "\n\n## Setup (as on the page when approved)\n\n" + (apv.get("setup") or "")))
         return
     if a.verb == "estimate":
         if a.minutes is None or a.minutes < 0:
@@ -1106,7 +1557,38 @@ def main():
     running = bool(rec.get("launch") and not rec.get("ended"))
     if a.verb in ("attempts", "complete"):
         return attempts_verb(a.verb, name, rec, running, tool)
+    if a.verb == "stuck":
+        text = " ".join(a.args[1:]).strip()
+        if not text:
+            sys.exit(f"Say in one or two plain sentences what is stuck and why:  {tool} stuck {name} \"<sentences>\"")
+        if not st["pending"]:
+            sys.exit(f"{name} does not wait for a launch, so it cannot be stuck before one.")
+        if stuck_set(name, text, by=os.environ.get("LAB_SENT_BY") or "hand"):
+            print(f"Recorded: {name} is stuck: {text} The owner has one item that says so. No further round is started; finish now.")
+        else:
+            print(f"{name} was already recorded as stuck: {(status(name)['stuck'] or {}).get('text')}. Nothing more was recorded.")
+        return
+    if a.verb == "settle":   # what the server does every few seconds, by hand (for tests and repairs)
+        print("; ".join(settle(name)) or "nothing to do")
+        print(state_line(status(name)))
+        return
     if a.verb == "ready":
+        prev = rec.get("ready") or {}
+        if a.again:
+            if cmd or not prev:
+                sys.exit("`ready --again` takes no command after `--`, and needs an earlier `ready` of this page." if prev else f"No earlier `ready` of {name} is recorded; give the command:  {tool} ready {name} -- <command>")
+            cmd = prev.get("argv")
+            a.where = a.where or prev.get("where")
+            a.minutes = a.minutes if a.minutes is not None else prev.get("minutes")
+            a.until_exit = a.until_exit or bool(prev.get("until_exit"))
+        elif prev and not prev.get("done"):   # declared ready again: what is not given is kept, so that the cost does not change by an omission
+            kept = []
+            if a.where is None and prev.get("where"):
+                a.where = prev["where"]; kept.append(f"machine {a.where}")
+            if a.minutes is None and prev.get("minutes") is not None:
+                a.minutes = prev["minutes"]; kept.append(f"{a.minutes:g} minutes")
+            if kept:
+                print("Kept from the earlier `ready`: " + ", ".join(kept) + ". Give --where or --minutes to change them (a change of the cost cancels the owner's approval).")
         early = [m for m in missing(dict(st, judge=dict(ruling="may launch"), judge_ok=True, seen=True, pending=False))[0]]
         if early:
             sys.exit("Not ready: " + "; ".join(early) + ". Complete the page first; the Judge was not called.")
@@ -1140,7 +1622,7 @@ def main():
             if not ln:
                 sys.exit(f"No launch of {name} is recorded, so there is nothing to launch again. Use `ready`.")
             if not same(ln, st["marks"]):
-                sys.exit(f"Not relaunched: the Bars or the Setup of {name} changed since its launch. A changed page needs a new ruling and a new approval: use `ready`.")
+                sys.exit(f"Not relaunched: the Bars or the Setup of {name} changed since its launch. A changed page needs a new ruling of the Judge (and a new approval only when a bar or the cost changed): use `ready {name} --again`.")
             if running:
                 end_record(name, stopped="stopped to be launched again")
             if a.attempts:

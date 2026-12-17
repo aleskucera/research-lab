@@ -26,12 +26,24 @@ Whoever wrote the page declares it ready, from the top of the project, with the 
 
 The command returns at once, and nobody waits. From there the Lab does the rest by rules:
 
-1. **The Judge rules** "may launch" or "not yet" on the **Bars** and **Setup** sections as they are now. The Lab
-   starts him by itself.
-2. **The owner approves** the two sections with the button at the top of the page, where the start command is shown
-   too. A page that repeats an earlier one, with the same bars and the same setup as the owner approved there, needs
-   no new approval. A change to either section afterwards needs a new ruling and a new approval.
-3. **Open flags are checked.** A flag is a known problem that a reviewer found in a similar script and wrote into
+1. **The Judge rules first**, "may launch" or "not yet", on the **Bars** and **Setup** sections. The Lab starts him
+   at `ready`, and again whenever either section changes and the page has been still for a minute. Each ruling lists
+   blocking points, such as a bar that cannot be met or missed, and notes to fix, such as times or wording; notes
+   block nothing and are checked by the Tracker after the run. One state line shows where the experiment stands, on
+   the page's badge, in "Experiments in flight", in the "Now" tab and in `experiment.py status`: "being prepared",
+   "waiting for the Judge", "the Hand is answering the Judge (round n of 3)", "waiting for your approval",
+   "starting", "running until HH:MM", "ended, being scored", "scored" or "stuck: <one sentence>".
+2. **On "not yet"**, the Lab starts a Hand with the blocking points. It fixes them truthfully against the records,
+   changes no bar or cost, declares the page ready again (`ready --again`) and waits up to 12 minutes for the ruling;
+   it never approves and starts no job. At most three rounds run per experiment and day. The experiment becomes stuck
+   when the Judge says "not yet" after the third round, when a point can only be met by changing a bar or the cost,
+   or when a round ends with either changed; the owner gets one item in one or two plain sentences. One fixer at a
+   time: no round starts while another Hand sent about the same experiment waits or runs.
+3. **The owner approves the bars and the cost, once**, only after "may launch" on the current text. The cost is the
+   machine and minutes given to `ready` and what the Setup's machine lines ask for (machine, partition, nodes, cores,
+   graphics cards, memory, time limit). Only a change to a bar or the cost cancels the approval; the page lists each
+   change, old value then new. Other corrections of the Setup need a new ruling, not a new approval.
+4. **Open flags are checked.** A flag is a known problem that a reviewer found in a similar script and wrote into
    the [card](../cards/index.md) of its family. The Lab looks for open flags in the new script in two ways: by use in
    the code (the script is the flagged file, or it runs the flagged function, directly or through what it calls; a
    flag that is only in a file the script imports is listed and holds nothing) and by a fast model that reads the
@@ -40,9 +52,9 @@ The command returns at once, and nobody waits. From there the Lab does the rest 
    `python3 {{LAB}}/tools/experiment.py flag <id> fixed "<what was changed>"` or `flag <id> notnow "<reason>" --page <folder>`.
    A flag that would save less is shown and holds nothing. The machine request is compared with what the card says
    the family needs; a request of more than about twice as much is shown and holds nothing.
-4. **The Lab starts the run.** When the three hold, the Lab runs the stored command itself, exactly as it was given,
+5. **The Lab starts the run.** When the three hold, the Lab runs the stored command itself, exactly as it was given,
    from the top of the project, and records the launch. Its output goes to `{{LAB}}/state/experiments/<folder>/run.log`.
-5. **While it runs**, the Clockwright looks at every run at once: he estimates the end, finds where the time goes,
+6. **While it runs**, the Clockwright looks at every run at once: he estimates the end, finds where the time goes,
    and writes `time.md` in the experiment's folder. The Vaultwarden looks a few minutes in, compares what the run
    uses with what it asked for, and writes `resources.md`. Either may return a run when stopping, fixing and
    launching it again saves at least 10 minutes; otherwise they flag what they found for the next run. A return is
@@ -56,7 +68,7 @@ The command returns at once, and nobody waits. From there the Lab does the rest 
    it off, only runs launched after that decision count. On the flag's page the owner chooses "Fix before the next
    run" (the next launch of these scripts then waits until the flag is marked fixed, unless it is launched with
    `--force` and a reason, and an open item asks an agent to fix it) or "Put off", with a reason.
-6. **After the run**, `experiment.py end <folder>` records its end (the Lab records it itself when `ready` was given
+7. **After the run**, `experiment.py end <folder>` records its end (the Lab records it itself when `ready` was given
    `--until-exit`, for a command that runs as long as the experiment). The end starts a Hand by the rule "a run has
    ended", which scores the page by [its brief](briefs/scoring.md) and records `experiment.py score <folder>`; a run
    that ended with an error is reported, not scored. Scoring is against the bars as they were approved; `experiment.py approved <folder>`

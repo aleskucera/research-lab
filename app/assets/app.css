@@ -1204,3 +1204,9 @@ a.xt-badge.need { text-decoration: none; cursor: pointer; } a.xt-badge.need:hove
 .prop .rw-no { color: var(--bad); }
 .prop .rw-warn { color: var(--warn); }
 @media (max-width: 520px) { .rw-o, .rw-n { grid-template-columns: minmax(0, 1fr); gap: .1rem; } }
+/* the one line of state of an experiment (experiment.state_line): on the front page's list and in the page's header */
+.flight .fl-state { font-weight: 600; color: var(--fg); } .flight .fl-need .fl-state { color: var(--need); } .flight .fl-stuck .fl-state { color: var(--warn); }
+.xt-badge.stuck { --k: var(--warn); } .xt-badge.stuck b { color: var(--warn); }
+.exp-judge { margin: .9rem 0; padding: .7rem 1rem; border-left: 3px solid var(--k, var(--fg3)); background: color-mix(in srgb, var(--k, var(--fg3)) 7%, transparent); border-radius: 0 6px 6px 0; }
+.exp-judge.block { --k: var(--warn); } .exp-judge.notes { --k: var(--fg3); }
+.exp-judge h3 { margin: 0 0 .35rem; font-size: 1rem; } .exp-judge ul { margin: .2rem 0 .2rem 1.1rem; padding: 0; } .exp-judge li { margin: .2rem 0; } .exp-judge p { margin: .3rem 0 0; }

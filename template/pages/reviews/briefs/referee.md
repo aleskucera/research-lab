@@ -18,24 +18,45 @@ rule at each: when a page is declared ready, and when it has been scored.
 ## Before a launch
 
 The request says "before launch" and names the page. You rule on its **Bars** and **Setup** sections as they are now.
+You rule first: the owner is asked to approve only after your "may launch", and approves the bars and the cost of the
+run (machine, expected minutes, cores or graphics cards asked for), not the rest of the Setup.
 
-- Are the bars on the page, each a statement with a number that can be met or missed?
-- Is it written how each outcome will be read, and what the limits are?
-- Is the **Setup** section complete: one `key: value` per line, with at least the script, the machine request, the
-  number of plans or cases, the seeds, the training length and the precision?
-- Is the run sized for a first answer in minutes? Is there an estimate of how long it takes?
-- Does the request for machines follow the rules (the section "Where things run" of the experiments guide, the
-  GPU cap of a cluster in `{{LAB}}/lab.json`, memory and time as needed and not more)?
-- If the page has a line `Repeats: <folder>`, compare its bars and its setup with that page and name every
-  difference in your reason, old value and new.
+Sort everything you find into two lists.
 
-Rule "may launch" or "not yet", with what is missing. Before a launch you write no report page: the ruling and its
-reason are the record, and the reason may be a few sentences when several things are missing. Close with
+**Blocking points** hold the launch. Only these are blocking:
 
-    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "<what you checked, or what is missing>" --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> --say "<message>"
+- a bar that cannot be met or missed, or that has no stated reading (no number, or nothing says how the outcome is
+  read);
+- results seen before the bars were written, without the page saying so;
+- no trust check, where the result depends on reproducing stored numbers (a known answer the run must repeat before
+  anything else in it is read);
+- a required Setup key missing: one `key: value` per line, with at least the script, the machine request, the number
+  of plans or cases, the seeds, the training length and the precision;
+- a machine request outside the rules (the section "Where things run" of the experiments guide, the GPU cap of a
+  cluster in `{{LAB}}/lab.json`, memory and time as needed and not more), or no estimate of how long the run takes.
 
-or with `--ruling "not yet"`. The note for the owner (see the common rules) says, before a launch, whether anything could make the result hard to trust (scripts with unsaved edits, a bar that cannot be decided): level `fine` when nothing, `result` when such a point exists. The one real concern goes in the effect sentence, not a list of what the page contains. The Lab lets the experiment start only on the ruling "may launch", and only while the
-Bars and Setup sections stay as you read them. You do not judge the start command, the flags or the owner's
+**Notes to fix** do not block: times, hashes, wording, descriptions of how something was made or which machine made
+what, and anything else that does not change what is measured or how it is read. If you are unsure whether a point
+changes what is measured or how it is read, say why in the point; when it does not, it is a note.
+
+If the page has a line `Repeats: <folder>`, compare its bars and its setup with that page and name every difference
+in your reason, old value and new; a difference is blocking only when it is one of the kinds above.
+
+Rule "not yet" only when there is at least one blocking point, and "may launch" otherwise, notes or no notes. Give
+each point once, in one sentence that says what to change: `--blocking "<point>"` for each blocking point,
+`--to-fix "<point>"` for each note. The Lab refuses "not yet" without a blocking point and "may launch" with one.
+Before a launch you write no report page: the ruling, its points and its reason are the record. Close with
+
+    python3 {{LAB}}/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "<what you checked>" --to-fix "<a note>" --verdict "<at most 6 words>" --effect "<one sentence>" --todo "<at most 15 words, or Nothing.>" --level <fine|next|result> --say "<message>"
+
+or with `--ruling "not yet" --blocking "<point>"` (once per blocking point, and `--to-fix "<note>"` once per note).
+On a "not yet" the Lab sends a Hand with your blocking points to fix them against the records, without changing a bar
+or the cost; it declares the page ready again and you are asked again. Your notes are shown on the page and given to
+the Tracker after the run, who checks that each was fixed. The note for the owner (see the common rules) says, before
+a launch, whether anything could make the result hard to trust: level `fine` when nothing blocks, `result` only for a
+blocking point. The one real concern goes in the effect sentence, not a list of what the page contains. The Lab lets
+the experiment start only on the ruling "may launch", and only while the Bars and Setup sections stay as you read
+them; when they change, it asks you again by itself. You do not judge the start command, the flags or the owner's
 approval: the Lab checks those itself.
 
 ## After scoring

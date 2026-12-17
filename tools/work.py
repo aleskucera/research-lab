@@ -23,6 +23,13 @@ from its page). A review ends with a ruling and one sentence of reason:
 
     python <Lab folder>/tools/work.py done "Protocol check" --who referee --page experiments/<folder> --ruling "may launch" --reason "Three bars, each with a number."
 
+Before a launch the Judge sorts what he found into blocking points and notes to fix, each given once per point:
+
+    ... --ruling "not yet" --blocking "<a point that must be settled before the run>" --to-fix "<a point that does not block>"
+
+"not yet" needs at least one --blocking, and "may launch" takes none. The notes are kept with the experiment and
+checked by the Tracker after the run.
+
 A review also leaves a note for the owner, three short lines and a level (tools/ownernote.py has the limits; a note
 that breaks them is refused with what to shorten):
 
@@ -103,10 +110,21 @@ if __name__ == "__main__":
     ap.add_argument("--todo", default=None, help="line 3: at most 15 words, or exactly \"Nothing.\"")
     ap.add_argument("--level", default=None, choices=list(ownernote.LEVELS), help="fine: nothing found, or settled with nothing left to do; next: the result stands, do something differently later; result: bears on a result or conclusion and is still open (change it later with ownernote.py level)")
     ap.add_argument("--flag", action="append", default=None, metavar="ID", help="with the note: the id of a flag on the family's card that the note is about (may be given twice)")
+    ap.add_argument("--blocking", action="append", default=None, metavar="POINT", help="the Judge before a launch: a point that blocks it (once per point); \"not yet\" needs at least one")
+    ap.add_argument("--to-fix", action="append", default=None, metavar="POINT", help="the Judge before a launch: a note to fix that does not block (once per point)")
     ap.add_argument("--saves", type=float, default=None, metavar="MINUTES", help="with the ruling return on a running experiment: the minutes that stopping, fixing and relaunching saves")
     a = ap.parse_args()
     if a.ruling in experiment.BEFORE and a.who != "referee":
         ap.error(f"only the Judge (--who referee) rules \"{a.ruling}\"")
+    a.blocking = [" ".join(x.split()) for x in a.blocking or [] if x.strip()] or None
+    a.to_fix = [" ".join(x.split()) for x in a.to_fix or [] if x.strip()] or None
+    if (a.blocking or a.to_fix) and a.ruling not in experiment.BEFORE:
+        ap.error("--blocking and --to-fix go with a ruling of the Judge before a launch (\"may launch\" or \"not yet\")")
+    if a.ruling == "not yet" and not a.blocking:
+        ap.error("\"not yet\" needs at least one blocking point: --blocking \"<point>\" once per point. A point that does not change what is measured or how it is read "
+                 "(times, hashes, wording, how something was made) is a note: --to-fix \"<point>\", and with only notes the ruling is \"may launch\". Nothing was recorded; run the command again.")
+    if a.ruling == "may launch" and a.blocking:
+        ap.error("a blocking point means \"not yet\"; with only notes to fix (--to-fix) the ruling is \"may launch\". Nothing was recorded; run the command again.")
     note = None
     if any(x is not None for x in (a.verdict, a.effect, a.todo, a.level)):
         note = ownernote.make(a.verdict, a.effect, a.todo, a.level, a.flag)
@@ -141,7 +159,7 @@ if __name__ == "__main__":
     cur["status"] = STATUS[a.verb]
     if a.verb in ("done", "fail"):
         cur["ended"] = now
-    for k in ("where", "note", "link", "who", "say", "task", "sent_by", "because", "page", "ruling", "reason"):
+    for k in ("where", "note", "link", "who", "say", "task", "sent_by", "because", "page", "ruling", "reason", "blocking", "to_fix"):
         if getattr(a, k) is not None:
             cur[k] = getattr(a, k)
     if a.asked is not None or (a.verb == "start" and a.note):
@@ -163,7 +181,7 @@ if __name__ == "__main__":
             new = dict(run=cur["run"], who=cur["who"], name=cur["name"], asked=cur.get("asked"), started=cur["started"], ended=cur["ended"], status=cur["status"],
                        result=cur.get("result") or cur.get("say") or (cur.get("note") if cur["ended"] else None), link=cur.get("link"), model=cur.get("model"),
                        tokens_in=cur.get("tokens_in"), tokens_out=cur.get("tokens_out"), tokens_total=cur.get("tokens_total"), cost_usd=cur.get("cost_usd"), blocked=cur.get("blocked"),
-                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min", "usage_scope", "session", "owner_note")})
+                       **{k: cur.get(k) for k in ("sent_by", "because", "page", "ruling", "reason", "blocking", "to_fix", "bars_hash", "setup_hash", "turn", "task", "rule_run", "saving_min", "usage_scope", "session", "owner_note")})
             cast.log_change(cur["who"], cur["run"], lambda old: cast.record(**dict({k: v for k, v in (old or {}).items() if v is not None}, **{k: v for k, v in new.items() if v is not None or k in ("ended",)})), add=True)
         except Exception as e:  # noqa: BLE001  the list of work must not fail because the log could not be written
             print(f"(log not written: {e!r})")

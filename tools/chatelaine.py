@@ -292,7 +292,7 @@ def waiting_for_owner():
             st = experiment.status(name)
         except Exception:  # noqa: BLE001
             continue
-        if st["needs_approval"] and st["pending"] and not any(name in (x["what"] or "") for x in out):
+        if st["offer"] and not any(name in (x["what"] or "") for x in out):   # asked only once the Judge ruled "may launch"
             out.append(dict(what=f"Approval: {name}", note="waits for your approval", since=(st["ready"] or {}).get("t"), link=f"/experiments/{name}/index.md"))
     return out
 

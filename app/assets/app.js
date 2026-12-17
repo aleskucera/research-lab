@@ -619,7 +619,7 @@ if (CP) {
 // ---- an experiment page: the button with which the owner approves its bars and setup
 if ($("exp-approve")) $("exp-approve").addEventListener("click", async e => {
   const b = e.currentTarget, m = b.parentNode.querySelector(".form-msg"); b.disabled = true;
-  try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, setup_hash: b.dataset.setup, token: b.dataset.token})})).json();
+  try { const d = await (await fetch("/api/experiment/" + encodeURIComponent(b.dataset.name) + "/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bars_hash: b.dataset.bars, cost_hash: b.dataset.cost, token: b.dataset.token})})).json();
     if (d.error) { m.textContent = d.error; m.classList.add("bad"); b.disabled = false; } else location.reload();
   } catch (err) { m.textContent = "The Lab's server did not answer."; m.classList.add("bad"); b.disabled = false; }
 });

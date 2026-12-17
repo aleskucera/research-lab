@@ -61,7 +61,12 @@ write `short.md` as the proposal the owner reads before approving ("The short pr
 question. You do not send the Judge, the Clockwright, the Vaultwarden or the
 Tracker for it, because the Lab starts them by rules: the Judge before the launch, the Clockwright and the
 Vaultwarden while it runs, the Judge and the Tracker after scoring. The Lab runs the stored command itself once the
-Judge has ruled "may launch", the owner has approved where that is needed, and no open flag holds it. A flag that
+Judge has ruled "may launch", the owner has approved the bars and the cost where that is needed, and no open flag
+holds it. The owner is asked only after the Judge's "may launch". On a "not yet", the Lab itself sends a Hand with
+the Judge's blocking points (at most three rounds a day; then the page says "stuck" and the owner gets one item), so
+do not send a second one; `python3 {{LAB}}/tools/experiment.py status <folder>` prints the state in its first line. When
+you send a Hand about one experiment, name it: `send.py hand "<name>" '<brief>' --page <folder>`; while it runs, the
+Lab starts no round of its own on that page. A flag that
 holds a launch waits in the list of work: have a Hand fix it and mark it fixed, or put it off with a reason
 (`experiment.py flag <id> notnow "<reason>" --page <folder>`) when the fix is not worth it now. When the run has
 ended, the Lab starts a Hand by the rule "a run has ended", which scores the page against the bars as approved
