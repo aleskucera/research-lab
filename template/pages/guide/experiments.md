@@ -79,7 +79,8 @@ The command returns at once, and nobody waits. From there the Lab does the rest 
 `experiment.py status <folder>` prints where the experiment stands and what is missing. A job that is started by
 hand is recorded with `experiment.py launch <folder> --where <machine> --job <id> --minutes <expected length>`, run
 right before the job; it refuses under the same three conditions. `--force "<reason>"` overrides them and is shown
-on the page in amber.
+on the page in amber. A page that was declared ready and is no longer wanted is taken out of the queue with
+`python3 {{LAB}}/tools/experiment.py withdraw <folder> "<reason>"`; a later `ready` brings it back for a new ruling and a new approval.
 
 ## Size
 

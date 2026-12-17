@@ -347,5 +347,115 @@ class StateLine(Base):
         self.assertEqual(r.stdout.splitlines()[0], "stuck: A bar needs a change.")
 
 
+class Withdraw(Base):
+    """(f) `withdraw` takes a page out of the queue; a later `ready` brings it back for a new ruling and approval."""
+
+    def run_tool(self, *args, env=None):
+        return subprocess.run([sys.executable, os.path.join(APP, "tools", "experiment.py"), *args], capture_output=True, text=True, env=dict(os.environ, **(env or {})), cwd=PROJECT)
+
+    def test_withdraw_clears_offer_and_items(self):
+        ready()
+        judge("may launch")
+        X.settle(NAME)
+        self.assertTrue([w for w in open_items() if w["name"] == f"Approval: {NAME}"])
+        X.stuck_set(NAME, "A bar needs a change.")
+        self.assertTrue([w for w in open_items() if w["name"] == f"Stuck: {NAME}"])
+        r = self.run_tool("withdraw", NAME, "superseded by another page; not run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st = X.status(NAME)
+        self.assertFalse(st["pending"])
+        self.assertFalse(st["offer"])
+        self.assertFalse(st["needs_approval"])
+        self.assertEqual(X.state_line(st), "withdrawn: superseded by another page; not run")
+        self.assertFalse([w for w in open_items() if NAME in w["name"]], "every item of the page is closed")
+        self.assertIsNone(X.load()[NAME].get("ready"))
+        self.assertEqual(X.load()[NAME]["withdrawn"]["ready"]["argv"], ["echo", "run"], "the ready record is kept with the withdrawal")
+        self.assertEqual(X.settle(NAME), [])
+        self.assertFalse(X.item_needed("Approval", NAME))
+        r = self.run_tool("status", NAME)
+        self.assertEqual(r.stdout.splitlines()[0], "withdrawn: superseded by another page; not run")
+        self.assertIn("withdrawn:     at", r.stdout)
+        r = self.run_tool("withdraw", NAME, "again")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("already withdrawn", r.stdout)
+
+    def test_withdraw_stops_waiting_rounds(self):
+        ready()
+        judge("not yet", blocking=["point"])
+        self.assertIn("round 1 queued", X.settle(NAME))
+        self.assertTrue([i for i in rules.load() if i.get("because") == X.RULE_FIX and i["status"] == "waiting"])
+        words, ok = X.withdraw(NAME, "not needed")
+        self.assertTrue(ok)
+        self.assertFalse([i for i in rules.load() if i.get("page") == PAGE and i["status"] in ("waiting", "running")])
+        judge("not yet", blocking=["point 2"])
+        self.assertEqual(X.settle(NAME), [], "no further round")
+        r = self.run_tool("ready", NAME, "--again", env=dict(LAB_BECAUSE=X.RULE_FIX, LAB_SENT_BY="rule"))
+        self.assertNotEqual(r.returncode, 0, "the fixer cannot bring it back")
+        self.assertTrue(X.status(NAME)["withdrawn"])
+
+    def test_approval_given_before_cannot_launch(self):
+        self.ruled_may_launch()
+        self.assertIsNone(X.approve(NAME))
+        self.assertEqual(X.state_line(X.status(NAME)), "starting")
+        X.withdraw(NAME, "withdrawn")
+        st = X.status(NAME)
+        self.assertFalse(st["pending"], "the server starts only a pending ready record")
+        self.assertIsNone(st["seen"])
+        r = self.run_tool("launch", NAME, "--where", "dasenka")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("withdrawn", r.stderr)
+        self.assertFalse(X.load()[NAME].get("launch"))
+        r = self.run_tool("relaunch", NAME)
+        self.assertNotEqual(r.returncode, 0)
+        ready()
+        st = X.status(NAME)
+        self.assertTrue(st["pending"])
+        self.assertIsNone(st["seen"], "the approval given before the withdrawal does not count")
+        self.assertFalse(st["judge_ok"], "nor does the ruling")
+        self.assertTrue(X.missing(st)[0])
+        self.assertTrue(X.missing(st)[1])
+
+    def test_ready_afterwards_waits_for_the_judge(self):
+        self.ruled_may_launch()
+        X.approve(NAME)
+        X.withdraw(NAME, "withdrawn")
+        finish_rule_runs()
+        r = self.run_tool("ready", NAME, "--again")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("brings it back", r.stdout)
+        st = X.status(NAME)
+        self.assertIsNone(st["withdrawn"])
+        self.assertEqual(X.state_line(st), "waiting for the Judge")
+        self.assertTrue(any(i["who"] == "referee" and i["status"] == "waiting" and i["page"] == PAGE for i in rules.load()), "the Judge is asked again")
+        self.assertEqual(len(X.load()[NAME]["withdrawals"]), 1)
+        judge("may launch")
+        st = X.status(NAME)
+        self.assertEqual(X.state_line(st), "waiting for your approval", "a new approval is needed")
+        self.assertIsNone(X.approve(NAME))
+        self.assertEqual(X.state_line(X.status(NAME)), "starting")
+
+    def test_withdrawn_page_with_a_placeholder_scored_section(self):
+        """A page whose Scored section says "Not yet run." is not taken for one scored before the record."""
+        path = os.path.join(LAB, "pages", PAGE)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n## Scored\n\nNot yet run.\n")
+        ready()
+        X.withdraw(NAME, "the investigation was concluded")
+        st = X.status(NAME)
+        self.assertFalse(st["older"])
+        self.assertEqual(X.state_line(st), "withdrawn: the investigation was concluded")
+
+    def test_refuses_a_running_or_scored_page(self):
+        self.ruled_may_launch()
+        X.approve(NAME)
+        X.launch_record(NAME, X.status(NAME), where="dasenka", minutes=10)
+        words, ok = X.withdraw(NAME, "x")
+        self.assertFalse(ok)
+        self.assertIn("running", words)
+        X.end_record(NAME)
+        X.change(lambda d: d[NAME].update(scored=time.time()))
+        self.assertFalse(X.withdraw(NAME, "x")[1])
+
+
 if __name__ == "__main__":
     unittest.main()

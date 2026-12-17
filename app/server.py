@@ -547,7 +547,9 @@ def exp_index():
         ruled = [r for r in revs if r.get("ended") and r.get("ruling")]
         audit = next((r for r in reversed(ruled) if r.get("who") == "audit" and r["ruling"] in ("fine", "flag", "return") and scored and r["ended"] >= scored), None)
         older, sline = False, None
-        if rd and not rd.get("done"):
+        if rec.get("withdrawn") and not scored:   # withdrawn (experiment.py withdraw): out of the queue, not in flight
+            state = "notstarted"
+        elif rd and not rd.get("done"):
             try:
                 est = experiment.status(name)
                 state, sline = ("approval" if est["offer"] else "ready"), experiment.state_line(est)
@@ -572,6 +574,8 @@ def exp_index():
         prop = pl["proposed"] or {}
         lead = next((p for p in re.split(r"\n\s*\n", text.split("\n## ", 1)[0]) if p.strip() and not p.lstrip().startswith(("#", "Line", "Also", "Repeats", "*Repeats", "**Repeats"))), "")
         asked = next((s.strip() for s in re.findall(r"[^.?!]*\?", re.sub(r"\s+", " ", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", experiment.section(text, "Question"))))), "")
+        if sline is None and rec.get("withdrawn") and not scored:   # withdrawn (experiment.py withdraw): out of the queue, not in flight
+            sline = "withdrawn: " + str((rec.get("withdrawn") or {}).get("reason") or "no reason given")
         if sline is None:   # one line of state (experiment.state_line); read in full only where it says more than the state
             try:
                 sline = experiment.state_line(experiment.status(name)) if state in ("running", "ran", "failed") else "being prepared" if state == "notstarted" else "scored"

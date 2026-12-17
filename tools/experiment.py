@@ -8,6 +8,7 @@ Used from the project root:
     python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [--attempts] [-- <the command that starts the run>]
     python <Lab folder>/tools/experiment.py attempts <page folder>            further attempts may follow (a repair): the end of a run queues no scoring
     python <Lab folder>/tools/experiment.py complete <page folder>            the last attempt has run (or runs now): the page is scored after it
+    python <Lab folder>/tools/experiment.py withdraw <page folder> "<reason>"   take a page that was declared ready out of the queue
     python <Lab folder>/tools/experiment.py end      <page folder>
     python <Lab folder>/tools/experiment.py score    <page folder> [--surprise "<bar>: expected holds, failed" ...]
     python <Lab folder>/tools/experiment.py status   <page folder>
@@ -60,6 +61,16 @@ that the Archmage sent with `send.py hand --page <folder>` (or that names the fo
 waiting for the Judge, the Hand is answering the Judge (round n of 3), waiting for your approval, starting, running
 until HH:MM, ended, being scored, scored, or stuck: <sentence>. The owner gets an item only for: ready for your
 approval, stuck, and an approval cancelled because a bar or the cost changed (with what changed).
+
+`withdraw <page folder> "<reason>"` takes a page that was declared ready (and is not running and not scored) out of the
+queue: it records the time and the reason, moves the pending `ready` record and the stored approval into the record
+of the withdrawal (so that nothing can start it), stops the Judge and the Hand that answers him where they still wait
+in the queue (a run already under way is left to end), closes the Lab's own items for the page (Approval, Approval
+cancelled, Stuck, Request, Attempt, Flag) with the note "withdrawn: <reason>", and makes the state line "withdrawn:
+<reason>". A later `ready` brings the page back: rulings of the Judge and approvals given before the withdrawal no
+longer count, so it waits for a new ruling and a new approval. `launch` and `relaunch` refuse a withdrawn page
+(`launch --force` still records the owner's override); a Hand started by the rule "the Judge ruled not yet" cannot
+declare it ready again.
 
 `launch` records a launch under the same three conditions for a run that is started by hand right after it, and
 refuses with exit code 2 when one is missing. `--force "<reason>"` records the launch anyway; the page then shows
@@ -534,10 +545,14 @@ def status(name):
     cost = cost_of(setup, rd)
     now["cost_hash"] = cost_mark(cost)
     ruled = [r for r in revs if r.get("ended") and r.get("ruling")]
-    judge = next((r for r in reversed(ruled) if r["who"] == "referee" and r["ruling"] in BEFORE), None)
+    wd = rec.get("withdrawn") or None
+    cut_t = withdrawn_since(rec)   # rulings and approvals given before the last withdrawal no longer count
+    judge = next((r for r in reversed(ruled) if r["who"] == "referee" and r["ruling"] in BEFORE and r["ended"] > cut_t), None)
     judge_ok = bool(judge and judge["ruling"] == "may launch" and same(judge, now))
     judge_here = bool(judge and same(judge, now))   # the latest ruling was given on the text as it is now
     ap, ap_page = last_seen(name, d)
+    if ap and cut_t and (ap.get("t") or 0) <= cut_t:
+        ap, ap_page = None, None
     holds, changed = approval_holds(ap, now["bars_hash"], cost)
     seen = dict(t=ap["t"], of=ap_page, own=ap_page == name) if holds else None
     repeats = repeats_of(text)
@@ -556,7 +571,7 @@ def status(name):
     on_page = bool(section(text, "Scored"))   # a page written before this record existed says so itself
     # A page that was scored before the Lab kept runs (a Scored section with text, and no launch and no `ready` in the
     # record) is finished: it never asks for approval and raises no item, whatever reviews were logged on it since.
-    scored_before = on_page and not launch and not rd and not scored
+    scored_before = on_page and not launch and not rd and not scored and not wd   # a withdrawn page is not one scored before the record
     older = scored_before or (not rec and not revs and (on_page or bool(section(text, "Results"))))
     returned = []
     if launch:
@@ -568,12 +583,12 @@ def status(name):
     reading = (rd or {}).get("reading")
     if pending and reading == "pending" and time.time() - (rd.get("t") or 0) > 300:
         reading = "left out: the reading check did not finish"
-    needs_approval = bool(now["bars_hash"]) and not seen and not older and (not launch or pending)
+    needs_approval = bool(now["bars_hash"]) and not seen and not older and (not launch or pending) and not wd
     jq, fx, outside = live_rules(page)
     fixer = rec.get("fixer") or {}
     rounds_today = [r for r in fixer.get("rounds") or [] if r.get("day") == today()]
     stuck = fixer.get("stuck") if pending else None
-    t0 = (launch or {}).get("t", 0)   # the notes of the rulings of this preparation: since the last launch
+    t0 = max((launch or {}).get("t", 0), cut_t)   # the notes of the rulings of this preparation: since the last launch
     return dict(name=name, page=page, exists=text is not None, bars=bool(now["bars_hash"]), setup=bool(now["setup_hash"]), marks=now, bars_text=bars, setup_text=setup,
                 setup_lacks=setup_lacks(setup) if setup else [], judge=judge, judge_ok=judge_ok, judge_here=judge_here, stale=bool(judge and judge["ruling"] == "may launch" and not judge_ok),
                 repeats=repeats, seen=seen, last_seen=dict(t=ap["t"], of=ap_page) if ap else None, differs=differs, cost=cost,
@@ -586,11 +601,29 @@ def status(name):
                 earlier=[h for h in rec.get("history") or [] if isinstance(h, dict) and h.get("launch")],
                 judge_queued=jq, fixer_live=fx, outside=outside, rounds_today=len(rounds_today), stuck=stuck,
                 judge_notes=(launch or {}).get("judge_notes") if launch and not pending else judge_notes_since(revs, t0),
-                blocking=(judge or {}).get("blocking") or [] if judge_here and (judge or {}).get("ruling") == "not yet" else [])
+                blocking=(judge or {}).get("blocking") or [] if judge_here and (judge or {}).get("ruling") == "not yet" else [],
+                withdrawn=wd)
+
+
+def withdrawn_since(rec):
+    """The time of the last withdrawal of a page (0 if it was never withdrawn): what was ruled or approved before it
+    no longer counts."""
+    ws = [w for w in [(rec or {}).get("withdrawn")] + list((rec or {}).get("withdrawals") or []) if isinstance(w, dict)]
+    return max([w.get("t") or 0 for w in ws] or [0])
+
+
+def unwithdraw(rec, now, how):
+    """In a record being changed: the page is brought back (by `ready`, or by a forced launch); the withdrawal is kept
+    in the list of earlier ones."""
+    w = rec.pop("withdrawn", None)
+    if w:
+        rec.setdefault("withdrawals", []).append(dict(w, until=now, how=how))
 
 
 def state_line(st):
     """The one line of state of an experiment, as the page, the front page and `status` show it."""
+    if st.get("withdrawn") and not st["scored"]:
+        return "withdrawn: " + (st["withdrawn"].get("reason") or "no reason given")
     if st["older"] or st["scored"] or st["scored_on_page"]:
         return "scored"
     ln = st["launch"]
@@ -790,7 +823,7 @@ def items_done(name, note):
 def item_needed(kind, name):
     """Does an item of this kind ("Approval", "Approval cancelled", "Stuck") still wait for the owner on this page?"""
     st = status(name)
-    if st["launch"] and not st["pending"]:
+    if st["launch"] and not st["pending"] or st["withdrawn"]:
         return False
     if kind == "Approval":
         return st["offer"]
@@ -1138,7 +1171,9 @@ def make_ready(name, argv, where=None, minutes=None, until_exit=False, sync=Fals
               request=note, relaunch=bool(relaunch), done=False, bars_hash=st["marks"]["bars_hash"], setup_hash=st["marks"]["setup_hash"])
 
     def put(d):
-        d.setdefault(name, {})["ready"] = rd
+        r = d.setdefault(name, {})
+        unwithdraw(r, now, "declared ready again")
+        r["ready"] = rd
     change(put)
     stuck_clear(name, "declared ready again")
     if rd["reading"] == "pending":
@@ -1299,6 +1334,7 @@ def launch_record(name, st, where=None, job=None, minutes=None, force=None, miss
             rec.setdefault("history", []).append({k: rec.get(k) for k in RUN_KEYS})
         for k in RUN_KEYS:
             rec.pop(k, None)
+        unwithdraw(rec, now, "launched")
         rec.update(launch=dict(st["marks"], bars=st["bars_text"], setup=st["setup_text"], t=now, where=where, job=job, minutes=minutes, forced=force if force and miss else None, missing=list(miss) if force else [],
                                judge=bool(st["judge_ok"]), seen=s, note=note, by=by, pid=pid, command=st["command"] if by == "lab" else None, record=prov,
                                judge_notes=st.get("judge_notes") or [], cost=st.get("cost")), ended=None, scored=None)
@@ -1345,6 +1381,9 @@ def audit_marks():
 def say(st):
     j, ln = st["judge"], st["launch"]
     out = [state_line(st), f"{st['name']}  ({LABREL}/pages/{st['page']})" + (f"  repeats {st['repeats']}" if st["repeats"] else "")]
+    w = st.get("withdrawn")
+    if w:
+        out.append(f"  withdrawn:     at {when(w.get('t'))}: {w.get('reason')}. Nothing starts it; `ready` brings it back, with a new ruling of the Judge and a new approval.")
     out.append("  bars written:  " + ("yes" if st["bars"] else "no") + ("" if st["setup"] else "; no Setup section") + ("; the Setup section does not name: " + ", ".join(st["setup_lacks"]) if st["setup_lacks"] else ""))
     out.append("  the Judge:     " + (f"\"{j['ruling']}\" at {when(j['ended'])}" + (f": {j['reason']}" if j.get("reason") else "")
                                       + ("" if st["judge_here"] else "; the Bars or the Setup changed since, a new ruling is needed") if j else "no ruling")
@@ -1361,7 +1400,7 @@ def say(st):
     c = st["cost"]
     out.append("  cost:          " + cost_words(c))
     out.append("  approved:      " + ((f"bars and cost approved at {when(s['t'])}" if s["own"] else f"same bars and cost as {s['of']}, approved at {when(s['t'])}") if s else "no"
-                                      + ("; " + differs_words(st) if st["bars"] and not st["older"] else "")
+                                      + ("; " + differs_words(st) if st["bars"] and not st["older"] and not st.get("withdrawn") else "")
                                       + ("" if not st["needs_approval"] or st["offer"] else "; it is asked for once the Judge has ruled \"may launch\" on the page as it is now")))
     if st["older"]:
         out.append("  note:          " + ("this page was scored before the Lab kept a record of runs, so it needs no approval and no launch" if st.get("scored_before")
@@ -1389,6 +1428,8 @@ def say(st):
             out.append(f"  start command: ended at {when(ln['exit_t'])}" + (f" with code {ln['exit']}" if ln.get("exit") is not None else ""))
     elif st.get("scored_before"):
         out.append("  launched:      not recorded; none is needed")
+    elif st.get("withdrawn"):
+        out.append("  launched:      no; withdrawn, so nothing is missing for a launch")
     else:
         miss = missing(st)[0]
         out.append("  launched:      no" + ("; it may be launched" if not miss else ""))
@@ -1457,12 +1498,53 @@ def attempts_verb(verb, name, rec, running, tool):
                                                               else " No ended run waits for scoring (it is already scored or queued, or nothing was launched)."))
 
 
+def withdraw(name, reason, by=None):
+    """Take a page that was declared ready out of the queue (see the top of the file). Returns (what happened in
+    words, whether something was recorded); refuses a page that runs or was scored."""
+    reason = " ".join(str(reason or "").split())
+    page, now = f"experiments/{name}/index.md", time.time()
+
+    def put(d):
+        r = d.setdefault(name, {})
+        if r.get("withdrawn"):
+            return "already"
+        if r.get("launch") and not r.get("ended"):
+            return "running"
+        if r.get("scored"):
+            return "scored"
+        w = dict(t=now, reason=reason, by=by, ready=r.pop("ready", None), approval=r.pop("approval", None))
+        for k in ("offered", "judge_asked"):
+            r.pop(k, None)
+        f = r.get("fixer") or {}
+        if f.get("stuck"):
+            f.setdefault("was_stuck", []).append(dict(f.pop("stuck"), cleared=now, note="withdrawn: " + reason))
+        r["withdrawn"] = w
+        return "done"
+    got = change(put)
+    if got == "already":
+        w = load()[name]["withdrawn"]
+        return f"{name} was already withdrawn at {when(w.get('t'))}: {w.get('reason')}. Nothing more was recorded.", False
+    if got == "running":
+        return f"Not withdrawn: a run of {name} is recorded as running. Record its end first (`end`), then withdraw it.", False
+    if got == "scored":
+        return f"Not withdrawn: {name} has been scored; a scored page stays as it is.", False
+    stopped = rules.change(lambda items: [i.update(status="stopped", ended=now, seconds=0, note="withdrawn: " + reason, stop="withdraw") or i.get("who")
+                                          for i in items if i.get("status") == "waiting" and i.get("page") == page
+                                          and (i.get("who"), i.get("because")) in (("referee", RULE_BEFORE), ("worker", RULE_FIX))])
+    live = [i for i in rules.load() if i.get("status") == "running" and i.get("page") == page and (i.get("who"), i.get("because")) in (("referee", RULE_BEFORE), ("worker", RULE_FIX))]
+    items_done(name, "withdrawn: " + reason)
+    return (f"{name} is withdrawn: {reason}. Its pending `ready` record and any stored approval are kept in the record of the withdrawal; nothing can start it."
+            + (f" Stopped in the queue before they started: {', '.join(stopped)}." if stopped else "")
+            + (f" Still running, left to end (its ruling or `ready` no longer counts): {', '.join(i.get('who') + ' ' + i.get('id', '') for i in live)}." if live else "")
+            + f" Its open items were closed. `ready` brings it back, with a new ruling of the Judge and a new approval."), True
+
+
 def main():
     argv, cmd = sys.argv[1:], None
     if "--" in argv:
         k = argv.index("--"); argv, cmd = argv[:k], argv[k + 1:]
     ap = argparse.ArgumentParser(description="Record the state of an experiment, declare it ready with its start command, and keep the flags and cards of families of scripts. See the top of this file.")
-    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan", "attempts", "complete", "stuck", "settle"])
+    ap.add_argument("verb", choices=["ready", "launch", "relaunch", "end", "score", "status", "approved", "estimate", "family", "needs", "flag", "flagscan", "attempts", "complete", "stuck", "settle", "withdraw"])
     ap.add_argument("args", nargs="*", help="the folder name of the experiment under pages/experiments/; for `flag`, `needs` and `family` see the top of the file")
     ap.add_argument("--where", default=None, help="ready, launch: the machine")
     ap.add_argument("--job", default=None, help="launch: the job id or process id there")
@@ -1568,12 +1650,28 @@ def main():
         else:
             print(f"{name} was already recorded as stuck: {(status(name)['stuck'] or {}).get('text')}. Nothing more was recorded.")
         return
+    if a.verb == "withdraw":
+        reason = " ".join(a.args[1:]).strip()
+        if not reason:
+            sys.exit(f"Give the reason in words:  {tool} withdraw {name} \"<reason>\"")
+        words, ok = withdraw(name, reason, by=os.environ.get("LAB_SENT_BY") or "hand")
+        if not ok and words.startswith("Not withdrawn"):
+            sys.exit(words)
+        print(words)
+        return
     if a.verb == "settle":   # what the server does every few seconds, by hand (for tests and repairs)
         print("; ".join(settle(name)) or "nothing to do")
         print(state_line(status(name)))
         return
+    if a.verb == "ready" and rec.get("withdrawn") and os.environ.get("LAB_BECAUSE") == RULE_FIX:
+        sys.exit(f"Not ready: {name} was withdrawn at {when(rec['withdrawn'].get('t'))} ({rec['withdrawn'].get('reason')}). Answer nothing more; finish.")
+    if a.verb in ("launch", "relaunch") and rec.get("withdrawn") and not (a.verb == "launch" and a.force):
+        sys.exit(f"Not {a.verb}ed: {name} was withdrawn at {when(rec['withdrawn'].get('t'))} ({rec['withdrawn'].get('reason')}). Declare it ready again first:  {tool} ready {name} -- <command>")
     if a.verb == "ready":
-        prev = rec.get("ready") or {}
+        if rec.get("withdrawn"):
+            print(f"{name} was withdrawn at {when(rec['withdrawn'].get('t'))} ({rec['withdrawn'].get('reason')}); declaring it ready brings it back. "
+                  "Rulings and approvals given before the withdrawal no longer count.")
+        prev = rec.get("ready") or (rec.get("withdrawn") or {}).get("ready") or {}
         if a.again:
             if cmd or not prev:
                 sys.exit("`ready --again` takes no command after `--`, and needs an earlier `ready` of this page." if prev else f"No earlier `ready` of {name} is recorded; give the command:  {tool} ready {name} -- <command>")
