@@ -19,7 +19,9 @@ rule at each: when a page is declared ready, and when it has been scored.
 
 The request says "before launch" and names the page. You rule on its **Bars** and **Setup** sections as they are now.
 You rule first: the owner is asked to approve only after your "may launch", and approves the bars and the cost of the
-run (machine, expected minutes, cores or graphics cards asked for), not the rest of the Setup.
+run (machine, expected minutes, cores or graphics cards asked for), not the rest of the Setup. A request that only
+gets cheaper (fewer cores, less memory, a shorter time limit on the same machine) keeps the approval, so you may ask
+for less where the run needs less; the Lab's Hand lowers it without asking the owner.
 
 Sort everything you find into two lists.
 

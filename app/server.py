@@ -4610,7 +4610,8 @@ def exp_header(name):
     elif st["needs_approval"]:
         S["plan"] = ("now", "Waiting for your approval", "The Judge ruled “may launch”; the launch waits for your approval of the bars and the cost.")
     else:
-        S["plan"] = ("good", "Ready to launch", "The Judge ruled “may launch”" + (f" and you approved the bars and the cost on {eu_when(was.get('t'))}." if was else "."))
+        S["plan"] = ("good", "Ready to launch", "The Judge ruled “may launch”" + (f" and you approved the bars and the cost on {eu_when(was.get('t'))}." if was else ".")
+                     + (f" The cost went down since ({', '.join(seen['lowered'])}); your approval still covers it." if seen and seen.get("lowered") else ""))
     holds = experiment.to_fix(st) if not older else []
     if holds:   # the owner asked for a flag of these scripts to be fixed before the next run
         S["plan"] = ("warn", "Waits for a fix you asked for", "You asked for " + "; ".join(flag_plain(f).rstrip(".…") for f in holds) + " to be fixed before the next run of these scripts.")
@@ -4769,7 +4770,7 @@ def exp_header(name):
                       "The Judge has ruled “may launch”, so it starts at once unless an open flag holds it.</p>")
         ask = (f'<div class="exp-ask"><h3>Needs your approval</h3>{shown}<div class="cform-f"><button type="button" id="exp-approve" data-name="{E(name)}" data-bars="{E(st["marks"]["bars_hash"] or "")}" '
                f'data-cost="{E(st["marks"]["cost_hash"] or "")}" data-token="{E(approve_token(name))}">{"I approve the bars and the cost: start it" if pending and st["command"] else "I approve the bars and the cost: it may launch"}</button><span class="form-msg muted small"></span></div>'
-               '<p class="muted small">You approve the bars and the cost, once. Only a change to a bar or to the cost (machine, expected length, the machine request) cancels it, and the page then shows what changed. '
+               '<p class="muted small">You approve the bars and the cost, once. A change to a bar, a higher cost or another machine or partition cancels it, and the page then shows what changed; a cost that only goes down (fewer cores, less memory, a shorter time limit) keeps it. '
                'Other corrections of the Setup need a new ruling of the Judge, not a new approval.</p></div>')
     elif st["needs_approval"] and st["differs"] and st["last_seen"] and st["last_seen"]["of"] == name and pending:
         ls = st["last_seen"]
@@ -4780,7 +4781,7 @@ def exp_header(name):
     if pending and j and st["judge_here"] and j["ruling"] == "not yet":
         judge_h += (f'<div class="exp-judge block"><h3>The Judge ruled “not yet” ({E(eu_when(j.get("ended")))})</h3><ul>' + "".join(f"<li>{E(x)}</li>" for x in st["blocking"] or [j.get("reason") or ""]) + "</ul>"
                     + ('<p class="muted small">Stuck: no further round is started today.</p></div>' if st["stuck"] or sline.startswith("stuck") else
-                       f'<p class="muted small">{E(cap(sline))}. The Hand fixes these against the records and changes no bar and no cost; you are asked only if it gets stuck.</p></div>'))
+                       f'<p class="muted small">{E(cap(sline))}. The Hand fixes these against the records; it changes no bar, may only lower the cost, and you are asked only if it gets stuck.</p></div>'))
     if st["judge_notes"]:
         judge_h += ('<div class="exp-judge notes"><h3>Notes from the Judge, to fix</h3><ul>' + "".join(f"<li>{E(x['text'])}</li>" for x in st["judge_notes"]) + "</ul>"
                     + '<p class="muted small">' + ("They do not hold the launch. The Tracker checks after the run that each was fixed." if pending or not ln else "Given before the run; they did not hold the launch. The Tracker checks after the run that each was fixed.") + "</p></div>")

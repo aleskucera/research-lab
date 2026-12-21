@@ -3,7 +3,7 @@ Used from the project root:
 
     python <Lab folder>/tools/experiment.py ready    <page folder> [--where <machine>] [--minutes <expected length>] [--until-exit] [--attempts] -- <the command that starts the run>
     python <Lab folder>/tools/experiment.py ready    <page folder> --again    the same start command, machine and minutes as the last `ready`
-    python <Lab folder>/tools/experiment.py stuck    <page folder> "<one or two plain sentences for the owner>"   a point of the Judge needs a change of a bar or the cost
+    python <Lab folder>/tools/experiment.py stuck    <page folder> "<one or two plain sentences for the owner>"   a point of the Judge needs a change of a bar, a higher cost or another machine
     python <Lab folder>/tools/experiment.py launch   <page folder> [--where <machine>] [--job <id>] [--minutes <expected length>] [-- <the command you start>]
     python <Lab folder>/tools/experiment.py relaunch <page folder> [--minutes <expected length>] [--attempts] [-- <the command that starts the run>]
     python <Lab folder>/tools/experiment.py attempts <page folder>            further attempts may follow (a repair): the end of a run queues no scoring
@@ -41,8 +41,11 @@ stored command by itself, from the top of the project, as soon as all of this ho
    (a key `machine request`, `machine`, `memory`, `gpus`, `graphics cards`, `cores` or `time limit`) ask for, read
    from their first sentence without remarks in parentheses: the machine named first, the partition, nodes, cores,
    graphics cards, memory and time limit (request_of). The first length of an `expected length` line counts only
-   when no minutes were given to `ready`. Only a change to these cancels it; any other edit of the Setup or of the
-   page needs a new ruling, not a new approval. The approval is offered to the owner only once the Judge has ruled "may launch" on
+   when no minutes were given to `ready`. A cost that only gets cheaper keeps the approval: the same machine and
+   partition, and every quantity (nodes, cores, graphics cards, memory, time limit, the expected minutes) the same or
+   lower, each read as one number on both sides; `status` then says what went down. Any quantity higher or not read
+   on either side, another machine or partition, or any change of a bar cancels it. Any other edit of the Setup or of
+   the page needs a new ruling, not a new approval. The approval is offered to the owner only once the Judge has ruled "may launch" on
    the current text;
 3. no open flag that applies to the script and would save 10 minutes or more on this run is left: each is marked
    fixed, or put off for this page with a reason (`flag <id> notnow "<reason>"`).
@@ -51,10 +54,13 @@ A ruling of the Judge carries two lists: blocking points (`work.py done ... --bl
 and notes to fix that do not block (`--to-fix "<point>"`). He rules "not yet" only with at least one blocking point.
 The notes are kept with the experiment, shown on its page, and given to the Tracker after the run, who checks that
 each was fixed. On a "not yet" on the current text, the rule "the Judge ruled not yet" (settle(), from the server)
-queues a Hand that answers the blocking points without the owner: it fixes them truthfully, changes no bar and no
-cost, and declares the page ready again (`ready <folder> --again`). At most three such rounds per experiment and
-day; after the third, or when the Hand finds that a point can only be met by changing a bar or the cost
-(`stuck <folder> "<one or two sentences>"`), the experiment is "stuck" and one item asks the owner. While a Hand
+queues a Hand that answers the blocking points without the owner: it fixes them truthfully, changes no bar, may
+lower the nodes, cores, graphics cards, memory or time limit when the Judge asks for it (saying on the page what it
+changed and why), and declares the page ready again (`ready <folder> --again`). At most three such rounds per
+experiment and day; after the third, or when the Hand finds that a point can only be met by changing a bar, raising
+the cost or changing the machine or partition (`stuck <folder> "<one or two sentences>"`), the experiment is "stuck"
+and one item asks the owner. A round that ends with a bar changed or the cost changed in any way but down makes the
+experiment "stuck" by itself. While a Hand
 that the Archmage sent with `send.py hand --page <folder>` (or that names the folder) runs, no round is started.
 
 `status` prints first the one line of state that the page and the front page show (state_line()): being prepared,
@@ -324,23 +330,58 @@ COST_WORDS = dict(machines="machine named", partition="partition", nodes="nodes"
                   limit_min="time limit (minutes)", words="machine request")
 
 
-def cost_changes(old, new, legacy=False):
-    """What differs between two costs, one string each, old value then new. legacy: the old cost was read back from
-    the Setup text of an approval given before the cost was stored, so the machine and minutes given to `ready` are
-    not known for it and are not compared."""
-    out, old, new = [], old or {}, new or {}
-    show = lambda v: "(not given)" if v in (None, "", []) else ", ".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) if isinstance(v, list) else f"{v:g}" if isinstance(v, float) else str(v)  # noqa: E731
+# The quantities of a cost that may go down without the owner (a request that only gets cheaper keeps the approval),
+# with the words and unit the status uses to say what went down.
+LOWER_OK = dict(nodes=("nodes", ""), cores=("cores", ""), cards=("graphics cards", ""), memory_gb=("memory", " GB"), hours=("time limit", " h"),
+                limit_min=("time limit", " min"), minutes=("expected minutes", ""), expected=("expected length in the Setup", " min"))
+
+
+def cost_compare(old, new, legacy=False):
+    """Two costs compared: (every change, old value then new, one string each; what went down, one short string each;
+    what changed in any other way, from the first list). A change "went down" only when the quantity is one of
+    LOWER_OK, is read as one number on both sides, and the new number is lower. Anything else that differs counts as
+    other: a higher number, a quantity named on one side only or read as several numbers, another machine or
+    partition, or a request read only as words. legacy: the old cost was read back from the Setup text of an approval
+    given before the cost was stored, so the machine and minutes given to `ready` are not known for it and are not
+    compared."""
+    out, down, other, old, new = [], [], [], old or {}, new or {}
+    show = lambda v: "(not given)" if v in (None, "", []) else ", ".join(f"{x:g}" if isinstance(x, float) else str(x) for x in v) if isinstance(v, list) else f"{v:g}" if isinstance(v, (int, float)) else str(v)  # noqa: E731
+
+    def one(v):   # the single number of a side, or None
+        v = v[0] if isinstance(v, list) and len(v) == 1 else v
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    def put(k, a, b, line):
+        out.append(line)
+        x, y = one(a), one(b)
+        if k in LOWER_OK and x is not None and y is not None and y < x:
+            w, u = LOWER_OK[k]
+            down.append(f"{w} {x:g} → {y:g}{u}")
+        else:
+            other.append(line)
     if not legacy:
         for k, w in (("where", "machine"), ("minutes", "expected minutes")):
             if old.get(k) != new.get(k):
-                out.append(f"{w}: {show(old.get(k))} → {show(new.get(k))}")
+                put(k, old.get(k), new.get(k), f"{w}: {show(old.get(k))} → {show(new.get(k))}")
     ro, rn = old.get("request") or {}, new.get("request") or {}
     for k in list(ro) + [k for k in rn if k not in ro]:
         if ro.get(k) != rn.get(k):
-            out.append(f"{COST_WORDS.get(k, k)} in the machine request: {show(ro.get(k))} → {show(rn.get(k))}")
+            put(k, ro.get(k), rn.get(k), f"{COST_WORDS.get(k, k)} in the machine request: {show(ro.get(k))} → {show(rn.get(k))}")
     if (legacy or old.get("minutes") is None or new.get("minutes") is None) and old.get("expected") != new.get("expected"):
-        out.append(f"expected length in the Setup (minutes): {show(old.get('expected'))} → {show(new.get('expected'))}")
-    return out
+        put("expected", old.get("expected"), new.get("expected"), f"expected length in the Setup (minutes): {show(old.get('expected'))} → {show(new.get('expected'))}")
+    return out, down, other
+
+
+def cost_changes(old, new, legacy=False):
+    """What differs between two costs, one string each, old value then new (see cost_compare)."""
+    return cost_compare(old, new, legacy)[0]
+
+
+def only_cheaper(old, new, legacy=False):
+    """What went down from cost `old` to cost `new`, when nothing else changed: a list of short strings ([] when the
+    two are the same), or None when anything went up or changed in another way."""
+    _, down, other = cost_compare(old, new, legacy)
+    return None if other else down
 
 
 def approval_cost(ap):
@@ -351,13 +392,17 @@ def approval_cost(ap):
 
 
 def approval_holds(ap, bars_hash, cost):
-    """Does an approval still hold for a page whose Bars have this mark and whose cost is this? (holds, what changed)."""
+    """Does an approval still hold for a page whose Bars have this mark and whose cost is this? (holds, what changed).
+    A cost that only got cheaper keeps it: the same machine and partition, and every quantity (nodes, cores, graphics
+    cards, memory, time limit, expected minutes) the same or lower; what went down is then the list of changes. Any
+    change of a bar, any quantity higher or not read as one number on both sides, or another machine or partition
+    cancels it."""
     if not ap or not ap.get("bars_hash"):
         return False, []
     old, legacy = approval_cost(ap)
     ch = [] if ap["bars_hash"] == bars_hash else ["bars"]
-    cc = cost_changes(old, cost, legacy)
-    return not ch and not cc, ch + cc
+    cc, down, other = cost_compare(old, cost, legacy)
+    return not ch and not other, ch + (cc if (ch or other) else down)
 
 
 def setup_lacks(text):
@@ -554,7 +599,7 @@ def status(name):
     if ap and cut_t and (ap.get("t") or 0) <= cut_t:
         ap, ap_page = None, None
     holds, changed = approval_holds(ap, now["bars_hash"], cost)
-    seen = dict(t=ap["t"], of=ap_page, own=ap_page == name) if holds else None
+    seen = dict(t=ap["t"], of=ap_page, own=ap_page == name, lowered=changed) if holds else None   # lowered: what went down since the approval
     repeats = repeats_of(text)
     launch, scored = rec.get("launch"), rec.get("scored")
     pending = bool(rd and not rd.get("done"))   # declared ready, and no launch since
@@ -868,8 +913,11 @@ def fix_ask(name, st, n):
             + "\nWhat you do, and nothing else:\n"
             "1. Fix each blocking point truthfully against the records (the files, logs, job records and git). Write nothing the records do not show; where the records "
             "cannot settle a point, say so on the page in plain words instead of guessing.\n"
-            "2. Change no bar, no threshold, no expectation, and nothing of the cost: the machine, the expected minutes, the cores, cards or memory asked for "
-            "(the Setup lines `machine request`, `memory`, `expected length` and the like). If a blocking point can only be met by changing one of these, change nothing, "
+            "2. Change no bar, no threshold and no expectation. Of the cost (the Setup lines `machine request`, `memory`, `time limit`, `expected length` and the like), "
+            "you may only lower what the Judge asks you to lower: the nodes, cores, graphics cards, memory or time limit asked for. A request that only gets cheaper keeps "
+            "the owner's approval. When you lower one, write on the page, under the Setup, a line saying what you changed and why (old value, new value, the Judge's point). "
+            "Raise nothing, change no machine and no partition, and keep the expected minutes; lower a quantity only as one plain number replaced by a lower one on the same "
+            "line, in the same unit. If a blocking point can only be met by raising a quantity, by another machine or partition, or by changing a bar, change nothing, "
             f"run  {tool} stuck {name} \"<one or two plain sentences for the owner: what is stuck and why>\"  and finish.\n"
             "3. Never approve anything and start no job; the owner approves, and the Lab starts the run.\n"
             f"4. When the points are answered, declare the page ready again with the same command, machine and minutes:  {tool} ready {name} --again\n"
@@ -988,7 +1036,7 @@ def settle(name):
             rs = f.setdefault("rounds", [])
             if rs and rs[-1].get("ruling") == jr:
                 return False
-            rs.append(dict(day=today(), t=now, n=n, ruling=jr, bars_hash=st["marks"]["bars_hash"], cost_hash=st["marks"]["cost_hash"]))
+            rs.append(dict(day=today(), t=now, n=n, ruling=jr, bars_hash=st["marks"]["bars_hash"], cost_hash=st["marks"]["cost_hash"], cost=st["cost"]))
             return True
         if change(add_round):
             it = rules.put("worker", RULE_FIX, page, fix_ask(name, st, n), limit_s=FIX_LIMIT_S)
@@ -998,17 +1046,31 @@ def settle(name):
                     d[name]["fixer"]["rounds"][-1]["run"] = it["id"]
                 change(keep_id)
             did.append(f"round {n} queued")
-    # a round that ended with the bars or the cost changed: the Hand went beyond what it may do
+    # a round that ended with the bars changed, or the cost changed in any way but down: the Hand went beyond what it may do
     rounds = (load().get(name) or {}).get("fixer", {}).get("rounds") or []
     if rounds and not st["fixer_live"] and not st["stuck"] and not rounds[-1].get("checked"):
         last = rounds[-1]
         if last.get("run") and not any(i.get("id") == last["run"] and i.get("status") in ("waiting", "running") for i in rules.load()):
+            lowered = None
+            if last.get("cost_hash") != st["marks"]["cost_hash"] and isinstance(last.get("cost"), dict):
+                lowered = only_cheaper(last["cost"], st["cost"])
+
             def checked(d):
-                d[name]["fixer"]["rounds"][-1]["checked"] = now
+                r = d[name]["fixer"]["rounds"][-1]
+                r["checked"] = now
+                if lowered:
+                    r["lowered"] = lowered
             change(checked)
-            if last.get("bars_hash") != st["marks"]["bars_hash"] or last.get("cost_hash") != st["marks"]["cost_hash"]:
-                stuck_set(name, "The Hand that answered the Judge changed the bars or the cost, which it may not do; please look at the change.", by="the Lab")
+            if last.get("bars_hash") != st["marks"]["bars_hash"]:
+                stuck_set(name, "The Hand that answered the Judge changed the bars, which it may not do; please look at the change.", by="the Lab")
                 did.append("stuck: bars changed by the Hand")
+            elif last.get("cost_hash") != st["marks"]["cost_hash"] and lowered is None:
+                stuck_set(name, "The Hand that answered the Judge changed the cost in a way other than lowering it ("
+                          + ("; ".join(cost_compare(last["cost"], st["cost"])[2]) if isinstance(last.get("cost"), dict) else "the cost before the round is not recorded")
+                          + "), which it may not do; please look at the change.", by="the Lab")
+                did.append("stuck: cost changed by the Hand")
+            elif lowered:
+                did.append("cost lowered by the Hand: " + ", ".join(lowered))
     return did
 
 
@@ -1399,7 +1461,9 @@ def say(st):
     s = st["seen"]
     c = st["cost"]
     out.append("  cost:          " + cost_words(c))
-    out.append("  approved:      " + ((f"bars and cost approved at {when(s['t'])}" if s["own"] else f"same bars and cost as {s['of']}, approved at {when(s['t'])}") if s else "no"
+    out.append("  approved:      " + ((f"bars and cost approved at {when(s['t'])}" if s["own"] else f"same bars and cost as {s['of']}, approved at {when(s['t'])}")
+                                      + (f"; the cost went down since: {', '.join(s['lowered'])}; the approval of {day(s['t'])} still covers it" if s.get("lowered") else "")
+                                      if s else "no"
                                       + ("; " + differs_words(st) if st["bars"] and not st["older"] and not st.get("withdrawn") else "")
                                       + ("" if not st["needs_approval"] or st["offer"] else "; it is asked for once the Judge has ruled \"may launch\" on the page as it is now")))
     if st["older"]:

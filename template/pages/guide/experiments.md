@@ -34,15 +34,18 @@ The command returns at once, and nobody waits. From there the Lab does the rest 
    "waiting for the Judge", "the Hand is answering the Judge (round n of 3)", "waiting for your approval",
    "starting", "running until HH:MM", "ended, being scored", "scored" or "stuck: <one sentence>".
 2. **On "not yet"**, the Lab starts a Hand with the blocking points. It fixes them truthfully against the records,
-   changes no bar or cost, declares the page ready again (`ready --again`) and waits up to 12 minutes for the ruling;
-   it never approves and starts no job. At most three rounds run per experiment and day. The experiment becomes stuck
-   when the Judge says "not yet" after the third round, when a point can only be met by changing a bar or the cost,
-   or when a round ends with either changed; the owner gets one item in one or two plain sentences. One fixer at a
+   changes no bar, declares the page ready again (`ready --again`) and waits up to 12 minutes for the ruling; it
+   never approves and starts no job. Of the cost it may only lower the nodes, cores, graphics cards, memory or time
+   limit, when the Judge asks for it, and it writes on the page what it changed and why. At most three rounds run per
+   experiment and day. The experiment becomes stuck when the Judge says "not yet" after the third round, when a point
+   can only be met by changing a bar, raising the cost or changing the machine or partition, or when a round ends
+   with a bar changed or the cost changed in any way but down; the owner gets one item in one or two plain sentences. One fixer at a
    time: no round starts while another Hand sent about the same experiment waits or runs.
 3. **The owner approves the bars and the cost, once**, only after "may launch" on the current text. The cost is the
    machine and minutes given to `ready` and what the Setup's machine lines ask for (machine, partition, nodes, cores,
-   graphics cards, memory, time limit). Only a change to a bar or the cost cancels the approval; the page lists each
-   change, old value then new. Other corrections of the Setup need a new ruling, not a new approval.
+   graphics cards, memory, time limit). A cost that only gets cheaper keeps the approval: the same machine and
+   partition, and every quantity, the expected minutes included, the same or lower. A change to a bar, any quantity
+   higher or unreadable, or another machine or partition cancels it; the page lists each change, old value then new. Other corrections of the Setup need a new ruling, not a new approval.
 4. **Open flags are checked.** A flag is a known problem that a reviewer found in a similar script and wrote into
    the [card](../cards/index.md) of its family. The Lab looks for open flags in the new script in two ways: by use in
    the code (the script is the flagged file, or it runs the flagged function, directly or through what it calls; a

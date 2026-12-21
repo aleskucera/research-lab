@@ -178,6 +178,97 @@ class ApprovalBinding(Base):
         self.assertIn("machine named in the machine request: dasenka → karel", st["differs"])
 
 
+CHEAP_SETUP = SETUP.replace("- machine request: dasenka, 4 cores pinned with taskset",
+                            "- machine request: rci, partition cpufast, 1 node, 32 cores\n- memory: 64 GB\n- time limit: 2 hours")
+
+
+class CheaperKeepsApproval(Base):
+    """A request that only gets cheaper keeps the owner's approval; anything else cancels it."""
+
+    def approved(self, minutes=70):
+        write_page(setup=CHEAP_SETUP)
+        ready("rci", minutes)
+        judge("may launch")
+        X.settle(NAME)
+        self.assertIsNone(X.approve(NAME))
+        self.assertTrue(X.status(NAME)["seen"])
+
+    def test_only_lower_keeps_approval(self):
+        self.approved()
+        write_page(setup=CHEAP_SETUP.replace("64 GB", "16 GB").replace("32 cores", "16 cores").replace("2 hours", "1 hours"))
+        ready("rci", 50)
+        st = X.status(NAME)
+        self.assertTrue(st["seen"], st["differs"])
+        self.assertFalse(st["needs_approval"])
+        low = st["seen"]["lowered"]
+        for x in ("memory 64 → 16 GB", "cores 32 → 16", "time limit 2 → 1 h", "expected minutes 70 → 50"):
+            self.assertIn(x, low)
+        X.settle(NAME)
+        self.assertFalse([w for w in open_items() if w["name"].startswith("Approval cancelled")])
+        r = subprocess.run([sys.executable, os.path.join(APP, "tools", "experiment.py"), "status", NAME], capture_output=True, text=True, env=dict(os.environ))
+        self.assertIn("memory 64 → 16 GB", r.stdout)
+        self.assertIn("still covers it", r.stdout)
+
+    def test_one_up_one_down_cancels(self):
+        """The case of 17.12.2026: cores 32 → 16, but the time limit 2 → 3 h and the expected minutes 70 → 110."""
+        self.approved()
+        write_page(setup=CHEAP_SETUP.replace("32 cores", "16 cores").replace("2 hours", "3 hours"))
+        ready("rci", 110)
+        st = X.status(NAME)
+        self.assertIsNone(st["seen"])
+        self.assertIn("time limit (hours) in the machine request: 2 → 3", st["differs"])
+        self.assertIn("expected minutes: 70 → 110", st["differs"])
+        self.assertIn("cores in the machine request: 32 → 16", st["differs"], "the full list of changes is shown")
+        X.settle(NAME)
+        self.assertIn("the cost changed", [w for w in open_items() if w["name"].startswith("Approval cancelled")][0]["note"])
+
+    def test_unreadable_cancels(self):
+        self.approved()
+        write_page(setup=CHEAP_SETUP.replace("- memory: 64 GB", "- memory: as much as the node has"))
+        st = X.status(NAME)
+        self.assertIsNone(st["seen"], "memory read on one side only")
+        self.assertIn("memory (GB) in the machine request: 64 → (not given)", st["differs"])
+
+    def test_machine_change_cancels(self):
+        self.approved()
+        ready("dasenka", 70)
+        self.assertIsNone(X.status(NAME)["seen"])
+        self.approved()
+        write_page(setup=CHEAP_SETUP.replace("cpufast", "cpu").replace("32 cores", "16 cores"))
+        st = X.status(NAME)
+        self.assertIsNone(st["seen"], "another partition cancels, even with fewer cores")
+        self.assertIn("partition in the machine request: cpufast → cpu", st["differs"])
+
+    def test_bars_change_cancels_even_with_cheaper_cost(self):
+        self.approved()
+        write_page(bars=BARS.replace("below 0.1", "below 0.2"), setup=CHEAP_SETUP.replace("64 GB", "16 GB"))
+        st = X.status(NAME)
+        self.assertIsNone(st["seen"])
+        self.assertTrue(any("0.1" in d and "0.2" in d for d in st["differs"]), st["differs"])
+        self.assertIn("memory (GB) in the machine request: 64 → 16", st["differs"])
+        X.settle(NAME)
+        self.assertIn("a bar changed", [w for w in open_items() if w["name"].startswith("Approval cancelled")][0]["note"])
+
+    def test_fixer_may_lower_not_raise(self):
+        write_page(setup=CHEAP_SETUP)
+        ready("rci", 70)
+        judge("not yet", blocking=["64 GB of memory is four times what the run needs; ask for 16 GB"])
+        X.settle(NAME)
+        req = [i for i in rules.load() if i.get("because") == X.RULE_FIX and i["status"] == "waiting"][0]["request"]
+        self.assertIn("may only lower", req)
+        write_page(setup=CHEAP_SETUP.replace("64 GB", "16 GB") + "\n- memory lowered: 64 → 16 GB, as the Judge asked")
+        finish_rule_runs()
+        did = X.settle(NAME)
+        self.assertIn("cost lowered by the Hand: memory 64 → 16 GB", did)
+        self.assertIsNone(X.status(NAME)["stuck"])
+        judge("not yet", blocking=["the time limit is too short"])
+        X.settle(NAME)
+        write_page(setup=CHEAP_SETUP.replace("64 GB", "16 GB").replace("2 hours", "4 hours"))
+        finish_rule_runs()
+        self.assertIn("stuck: cost changed by the Hand", X.settle(NAME))
+        self.assertIn("time limit (hours) in the machine request: 2 → 4", X.status(NAME)["stuck"]["text"])
+
+
 class JudgeFirst(Base):
     """(b) no approval is offered before "may launch"."""
 
