@@ -4,7 +4,7 @@ The Lab starts the Scribe or the Arithmancer by a rule with the id of a check in
 They do not edit the file. They record each finding with this tool, and when their run has ended the Lab does the
 rest: it applies the Scribe's mechanical fixes (or prepares them as a change for the owner, for a file that leaves
 the Lab), sends the passages that need judgment to the Writer once, and asks the Scribe for one second look; it asks
-the ChatGPT model for a second derivation of each equation of a report file; and it writes the report page.
+the second model (second_model in lab.json) for a second derivation of each equation of a report file; and it writes the report page.
 
 The Scribe:
 

@@ -16,7 +16,9 @@ project is read from that folder; the app's own folder holds no project data.
               "current" (Current neutral, the default), "slate" (Night slate), "oak" (Lamp and oak) or "desk" (Lit desk)), and
               chatelaine_morning and chatelaine_evening (when the Chatelaine looks at the open items and when the daily
               log is written; "07:00" and "19:00"), and screen_width (the width in pixels of the owner's screen, at which the
-              Painter's pictures of pages are taken; 1500). In watch, "who" names characters by id or by name
+              Painter's pictures of pages are taken; 1500), and second_model (the model of the two calls that belong to no
+              character, the reading check for flags and the second derivation of equations: {"family": "chatgpt" | "claude",
+              "model": "..."}; without it, ChatGPT through Codex. tools/cast.py second_model() reads it). In watch, "who" names characters by id or by name
               ("scribe", "arithmancer", "duelist", "painter", "librarian"); tools/cast.py resolve() turns names into ids.
 """
 import json
@@ -29,6 +31,7 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*")   # a machine name, an ssh alias, a partition: never starts with a dash
 KINDS = ("box", "slurm")
 POLL_S = 90
+CLAUDE_MODEL = "claude-opus-5-6"   # the Claude model of the Herald and of the second model when none is named
 SCHEMES = {"current": "Current neutral", "slate": "Night slate", "oak": "Lamp and oak", "desk": "Lit desk"}   # app/assets/app.css holds their colors
 
 
@@ -66,7 +69,7 @@ def check_config(raw):
     problems = []
     if not isinstance(raw, dict):
         return dict(project="", port=8000, machines=[], private_words=[], watch=[], commit_large_file_mb=1, builder_evening="18:00", report_dir=None, colors="current",
-                    chatelaine_morning="07:00", chatelaine_evening="19:00", screen_width=1500), ["lab.json must hold one object"]
+                    chatelaine_morning="07:00", chatelaine_evening="19:00", screen_width=1500, second_model=dict(family="chatgpt", model="")), ["lab.json must hold one object"]
     port = raw.get("port", 8000)
     if not isinstance(port, int) or not 1024 <= port <= 65535:
         problems.append(f"port {port!r} is not a number from 1024 to 65535; 8000 is used"); port = 8000
@@ -122,8 +125,15 @@ def check_config(raw):
     width = raw.get("screen_width", 1500)
     if isinstance(width, bool) or not isinstance(width, int) or not 600 <= width <= 4000:
         problems.append(f"screen_width {width!r} is not a whole number of pixels from 600 to 4000; 1500 is used"); width = 1500
+    second = raw.get("second_model", {"family": "chatgpt"})
+    if not isinstance(second, dict) or second.get("family") not in ("chatgpt", "claude"):
+        problems.append(f"second_model {second!r} must be an object with \"family\": \"chatgpt\" or \"claude\"; ChatGPT through Codex is used"); second = {"family": "chatgpt"}
+    family, model = second["family"], second.get("model") or ""
+    if not isinstance(model, str) or not re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._\[\]-]{0,79})?", model):
+        problems.append(f"second_model: {model!r} is not the name of a model; the default model is used"); model = ""
+    second = dict(family=family, model=model or (CLAUDE_MODEL if family == "claude" else ""))
     return dict(project=str(raw.get("project") or "")[:80], port=port, machines=machines, private_words=[w.strip() for w in words if w.strip()], watch=watch,
-                commit_large_file_mb=big, builder_evening=eve, report_dir=rep, colors=colors, screen_width=width, **hours), problems
+                commit_large_file_mb=big, builder_evening=eve, report_dir=rep, colors=colors, screen_width=width, second_model=second, **hours), problems
 
 
 def config():

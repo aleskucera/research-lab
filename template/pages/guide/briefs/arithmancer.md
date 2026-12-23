@@ -105,12 +105,13 @@ Lab writes the page at `/proof/<check>`:
     python3 {{LAB}}/tools/edit.py symbol <check> --old '<the line as written>' --new '<the line with the symbol as the notation page writes it>' --why "<one sentence>"
 
 A symbol that disagrees with the notation page is recorded as the corrected line; it is shown to the owner and is
-never applied by the Lab. **For a report file, each equation you record is derived a second time** by the ChatGPT
-model, on its own: it is given the text up to and including the equation and the notation page, and not your
-derivation. The page of the check then shows, for each equation, the equation as written, your derivation and the
+never applied by the Lab. **For a report file, each equation you record is derived a second time** by the
+second model of the Lab (`second_model` in `lab.json`; ChatGPT unless the project names Claude), on its own: it is
+given the text up to and including the equation and the notation page, and not your derivation. The page of the check then shows, for each equation, the equation as written, your derivation and the
 second one, with a verdict: all agree, two agree (which two), or all differ. An equation that you or the second
-derivation cannot confirm reaches the owner as "needs you", with the versions side by side. When Codex is not
-available, the second derivation is left out and the page says so.
+derivation cannot confirm reaches the owner as "needs you", with the versions side by side. When that model is
+not available, the second derivation is left out and the page says so. On Claude the second derivation is a fresh,
+separate call of the same model family as you, which is a weaker form of independence than another family.
 
 For each numbered or displayed equation:
 

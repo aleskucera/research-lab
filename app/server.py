@@ -1219,7 +1219,10 @@ def herald_today():
 
 
 def herald_once():
-    """Hand every message not yet judged to Codex in one call, and keep what she wrote."""
+    """Hand every message not yet judged to the Herald in one call, and keep what she wrote. The engine follows
+    her family in cast.json: "claude" runs the claude command line, "chatgpt" runs Codex."""
+    her = castlib.registry().get("herald") or {}
+    family, s = her.get("family"), her.get("settings") or {}
     digests = herald_load()
     raw = news_today() + [a for a in work_file() if a.get("ended") and a.get("who") != "main" and (a.get("say") or a.get("link"))]
     pend = [w for w in raw if item_key(w) not in digests]
@@ -1233,7 +1236,7 @@ def herald_once():
         matters = open(os.path.join(PAGES, "guide", "what-matters.md"), encoding="utf-8").read()
     except OSError:
         matters = "(no page)"
-    if castlib.codex_problem():   # she cannot judge without Codex: every message is passed on as it is, at once
+    if castlib.family_problem(family):   # she cannot judge without her command line: every message is passed on as it is, at once
         new = {item_key(w): dict(key=item_key(w), importance="now" if w.get("urgent") and may_interrupt(w.get("who")) else "later", headline=w.get("name", ""), text=w.get("say") or w.get("note") or "",
                                  needs_you=bool(w.get("urgent")) or (w.get("who") == castlib.ADVISORS["arithmancer"] and w.get("ruling") == "return") or scribe_return_on_file(w), unjudged=True,
                                  source=w.get("who"), link=w.get("link"), page=w.get("page"), t=w.get("ended") or time.time(), raw=w.get("say") or "", run=None) for w in pend}
@@ -1244,12 +1247,16 @@ def herald_once():
     sch, out = os.path.join(STATE, "herald_schema.json"), os.path.join(STATE, "herald_out.json")
     json.dump(HERALD_SCHEMA, open(sch, "w"))
     prompt = with_lessons("herald", brief("herald") + "\n\nTheir own statement of what matters, which you follow:\n\n" + matters) + "\n\nItems:\n" + json.dumps(items, indent=1)
-    got, r, run, t0 = {}, None, castlib.new_run(), time.time()
+    got, r, a, run, t0 = {}, None, None, castlib.new_run(), time.time()
     HERALD_RUN.update(busy=True, since=t0, n=len(pend))
     try:
-        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--color", "never", "--json", "-C", ROOT, *castlib.codex_args("herald"), "--output-schema", sch, "-o", out, prompt],
-                           capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
-        got = {d["key"]: d for d in json.load(open(out, encoding="utf-8")).get("items", [])}
+        if family == "claude":   # her items may name report files: the tools that only read
+            a = castlib.claude_json(prompt, HERALD_SCHEMA, s.get("model"), s.get("effort"), read=True, timeout=300)
+            got = {d["key"]: d for d in (a["answer"] or {}).get("items", [])}
+        else:
+            r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--color", "never", "--json", "-C", ROOT, *castlib.codex_args("herald"), "--output-schema", sch, "-o", out, prompt],
+                               capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+            got = {d["key"]: d for d in json.load(open(out, encoding="utf-8")).get("items", [])}
     except Exception:  # noqa: BLE001
         got = {}
     finally:
@@ -1270,11 +1277,11 @@ def herald_once():
         if d.get("importance") == "now" and not may_interrupt(w.get("who")):
             got[k] = dict(d, importance="later", held=True)
     try:
-        tin, tout = castlib.codex_usage(r.stdout if r else "")
+        tin, tout = (a["tokens_in"], a["tokens_out"]) if a else castlib.codex_usage(r.stdout if r else "")
         n = {i: sum(d.get("importance") == i for d in got.values()) for i in ("now", "later", "skip")}
         castlib.log_put(castlib.record(run=run, who="herald", name="Judging", asked=f"{len(pend)} message{'s' if len(pend) != 1 else ''}", started=t0, ended=time.time(),
-                                       status="done" if got else "failed", result=f"{n['now']} now, {n['later']} later, {n['skip']} left out" if got else "no answer",
-                                       model=castlib.codex_model("herald"), tokens_in=tin, tokens_out=tout, keys=[item_key(w) for w in pend if item_key(w) in got]))
+                                       status="done" if got else "failed", result=f"{n['now']} now, {n['later']} later, {n['skip']} left out" if got else "no answer" + (": " + a["error"] if a and a["error"] else ""),
+                                       model=a["model"] if a else castlib.codex_model("herald"), tokens_in=tin, tokens_out=tout, keys=[item_key(w) for w in pend if item_key(w) in got]))
     except Exception:  # noqa: BLE001
         pass
     new = {}
@@ -2967,7 +2974,7 @@ def model_words(c, recs):
     if c.get("kind") == "main":
         return f"Claude, through Claude Code: {E(s.get('model') or 'the default model')}" + (f" (the last run used {E(last)})" if last and not s.get("model") else "") + "."
     if claude_cli(c):
-        return (f"Claude, through the claude command line: {E(s.get('model') or 'opus, the newest Opus')}" + (f" (the last run used {E(last)})" if last and not s.get("model") else "")
+        return (f"Claude, through the claude command line: {E(s.get('model') or claude_default(c)[1])}" + (f" (the last run used {E(last)})" if last and not s.get("model") else "")
                 + f", thinking effort {E(str(s.get('effort') or 'default'))}.")
     m = agent_model(c)
     if castlib.tier(c) == "advisor":
@@ -2976,8 +2983,13 @@ def model_words(c, recs):
 
 
 def claude_cli(c):
-    """A Claude character with no agent file that the Lab calls with `claude -p` itself (the Writer, the owl): its model and effort are in cast.json."""
+    """A Claude character with no agent file that the Lab calls with `claude -p` itself (the Writer, the Herald, the owl): its model and effort are in cast.json."""
     return c.get("family") == "claude" and not c.get("agent") and c.get("kind") != "main"
+
+
+def claude_default(c):
+    """The model of such a character when its settings name none: (what is passed on, in words)."""
+    return (project.CLAUDE_MODEL, project.CLAUDE_MODEL) if c.get("kind") == "herald" else ("opus", "opus, the newest Opus")
 
 
 def settings_html(c):
@@ -2989,9 +3001,9 @@ def settings_html(c):
         o.append("<label>Thinking effort" + sel("effort", s.get("effort") or "medium", [(e, e) for e in castlib.EFFORTS]) + "</label>")
         note = "Used from the next call. The models are those that Codex lists on this machine."
     elif claude_cli(c):
-        o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="opus" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="claude-opus-5-5"></datalist></label>')
+        o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="{claude_default(c)[0]}" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="claude-opus-5-6"><option value="claude-opus-5-5"></datalist></label>')
         o.append("<label>Thinking effort" + sel("effort", s.get("effort") or "medium", [(e, e) for e in castlib.EFFORTS]) + "</label>")
-        note = "Used from the next call. Leave the model empty for the alias opus, the newest Opus."
+        note = "Used from the next call. Leave the model empty for " + ("the alias opus, the newest Opus." if claude_default(c)[0] == "opus" else claude_default(c)[1] + ".")
     elif c.get("kind") == "main":
         o.append(f'<label>Model<input name="model" type="text" value="{E(str(s.get("model") or ""))}" placeholder="default" list="claude-models" autocomplete="off"><datalist id="claude-models"><option value="opus"><option value="sonnet"><option value="haiku"></datalist></label>')
         o.append("<label>Permission mode" + sel("permission_mode", s.get("permission_mode") or "auto", [("auto", "auto: an automatic check approves his steps"), ("acceptEdits", "acceptEdits: file edits pass, other steps that need approval are refused"), ("plan", "plan: he reads and plans, and changes nothing")]) + "</label>")
@@ -3111,15 +3123,23 @@ DIAGRAM = """<figure class="cast-map"><svg viewBox="0 0 780 250" role="img" aria
 </g>
 <g class="nodes">
 <rect class="you" x="20" y="100" width="100" height="40" rx="8"/><text x="70" y="125">You</text>
-<a href="/cast/owl"><rect class="OWL_CLS" x="20" y="14" width="100" height="40" rx="20"/><text x="70" y="39">The owl</text></a>
+<a href="/cast/owl"><rect class="OWL_CLS" x="20" y="14" width="100" height="40" rx="OWL_RX"/><text x="70" y="39">The owl</text></a>
 <a href="/cast/main"><rect x="210" y="100" width="120" height="40" rx="8"/><text x="270" y="125">The Archmage</text></a>
 <a href="#advisors"><rect class="adv" x="210" y="14" width="120" height="40" rx="8"/><text x="270" y="39">The advisors</text></a>
 <a href="/cast/worker"><rect x="430" y="30" width="110" height="40" rx="8"/><text x="485" y="55">Hands</text></a>
 <a href="#reviewers"><rect x="430" y="100" width="110" height="40" rx="8"/><text x="485" y="125">N_REVIEWERS</text></a>
-<a href="/cast/writer"><rect class="WRITER_CLS" x="640" y="30" width="110" height="40" rx="20"/><text x="695" y="55">The Writer</text></a>
+<a href="/cast/writer"><rect class="WRITER_CLS" x="640" y="30" width="110" height="40" rx="WRITER_RX"/><text x="695" y="55">The Writer</text></a>
 <a href="/machines"><rect class="you" x="640" y="100" width="110" height="40" rx="8"/><text x="695" y="125">Machines</text></a>
-<a href="/cast/herald"><rect class="gpt" x="430" y="190" width="110" height="40" rx="20"/><text x="485" y="215">The Herald</text></a>
-</g></svg><figcaption>Who calls whom. A solid arrow is a call; a dashed arrow is a report; a brown arrow is a question to an advisor (the Librarian, the Arithmancer or the Duelist), which you, the Archmage, a Hand or a reviewer may ask at any time. Round boxes run on ChatGPT, square boxes on Claude.</figcaption></figure>"""
+<a href="/cast/herald"><rect class="HERALD_CLS" x="430" y="190" width="110" height="40" rx="HERALD_RX"/><text x="485" y="215">The Herald</text></a>
+</g></svg><figcaption>Who calls whom. A solid arrow is a call; a dashed arrow is a report; a brown arrow is a question to an advisor (the Librarian, the Arithmancer or the Duelist), which you, the Archmage, a Hand or a reviewer may ask at any time. WHO_RUNS_ON</figcaption></figure>"""
+
+
+def diagram(reg):
+    """The figure of who calls whom, with a round box for each of the owl, the Writer and the Herald that runs on ChatGPT."""
+    out, gpt = DIAGRAM, [cid for cid in ("owl", "writer", "herald") if (reg.get(cid) or {}).get("family") == "chatgpt"]
+    for cid in ("owl", "writer", "herald"):
+        out = out.replace(cid.upper() + "_CLS", "gpt" if cid in gpt else "").replace(cid.upper() + "_RX", "20" if cid in gpt else "8")
+    return out.replace("WHO_RUNS_ON", "Round boxes run on ChatGPT, square boxes on Claude." if gpt else "All of them run on Claude.")
 
 
 def cast_index():
@@ -3143,8 +3163,7 @@ def cast_index():
                  voice="They speak to you: the Writer writes the text you read, the Herald brings the news, the owl explains.")
     grids = "".join(f'<h2 id="{k}s">{E(name)}</h2><p class="muted">{words[k]}</p><div class="cast-grid">{"".join(card(c) for c in by_tier[k])}</div>' for k, name in castlib.TIERS if by_tier[k])
     body = ('<h1>The cast</h1><p class="lead">Who does what in this project. Each is an agent or a part of the Lab. A page per character shows what it does, what it did and what it cost, and lets you change its instruction, its lessons and its settings.</p>'
-            + DIAGRAM.replace("N_REVIEWERS", f"{nrev} reviewer{'s' if nrev != 1 else ''}")
-            .replace("OWL_CLS", "gpt" if (reg.get("owl") or {}).get("family") == "chatgpt" else "").replace("WRITER_CLS", "gpt" if (reg.get("writer") or {}).get("family") == "chatgpt" else "") + grids)
+            + diagram(reg).replace("N_REVIEWERS", f"{nrev} reviewer{'s' if nrev != 1 else ''}") + grids)
     return shell("The cast", "/cast", body)
 
 
@@ -6844,8 +6863,8 @@ def open_items_post(handler, q):
 # request. The reviewer records what it finds with tools/edit.py or tools/look.py; when its run has ended, checks_tick
 # moves the check on. The Scribe's mechanical fixes are applied to a page of the Lab, or prepared as a change for the
 # owner for a file that leaves the Lab (the report); a passage that needs judgment goes to the Writer once and comes
-# back to her for one second look. The Arithmancer's equations of a report file get a second derivation by the ChatGPT
-# model. The Painter's findings with one right answer on a figure made by a script go to a Hand once and come back to
+# back to her for one second look. The Arithmancer's equations of a report file get a second derivation by the second
+# model (second_model in lab.json). The Painter's findings with one right answer on a figure made by a script go to a Hand once and come back to
 # her for one second look. There is no step in the program that opens a third round: what still fails is shown to
 # the owner on the report page of the check (/text/<id>, /proof/<id>, /look/<id>) and raised as a quiet item.
 import checks as checklib  # noqa: E402  the checks in rounds (tools/checks.py)
@@ -7342,7 +7361,7 @@ def proof_request(c):
             "and each symbol that disagrees with the notation page as the corrected line:\n"
             f"    {tool} symbol {c['id']} --old '<the line as written>' --new '<the line with the symbol as the notation page writes it>' --why \"<one sentence>\"\n"
             "Put each text in single quotes. Nothing you record is applied; the owner decides. "
-            + ("After your check the Lab asks the ChatGPT model to derive each equation you recorded again, on its own, and shows the three side by side. " if c.get("report") else "")
+            + (f"After your check the Lab asks {castlib.second_words()} to derive each equation you recorded again, on its own, and shows the three side by side. " if c.get("report") else "")
             + f"Write no report page: the Lab writes it at /proof/{c['id']}. Start with `python3 {LABREL}/tools/work.py start \"{name}\" --who proof --note \"...\"` and close the same entry with "
             f"`python3 {LABREL}/tools/work.py done \"{name}\" --who proof --link /proof/{c['id']} --ruling fine|flag|return --reason \"<one sentence>\" --verdict \"<at most 6 words>\" --effect \"<one sentence, at most 25 words>\" --todo \"<at most 15 words, or Nothing.>\" --level fine|next|result --say \"<two or three sentences>\"`. "
             "Nobody reads your last message.")
@@ -7353,16 +7372,21 @@ SECOND_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["
 SAME_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["same", "reason"], "properties": {"same": {"type": "boolean"}, "reason": {"type": "string"}}}
 
 
-def codex_json(prompt, schema, effort):
-    """One call of the ChatGPT model through Codex, read-only, in an empty folder so that it sees nothing of the
-    project but what the prompt holds. Returns (answer as a dict or None, tokens in, tokens out, error)."""
+def second_json(prompt, schema, effort):
+    """One call of the second model (second_model in lab.json: ChatGPT through Codex, or Claude), read-only, in an
+    empty folder so that it sees nothing of the project but what the prompt holds. Returns (answer as a dict or None, tokens in, tokens out, error).
+    The derivation was designed as a check by another model family; on Claude it is a fresh, separate call of the same
+    family as the Arithmancer, which is a weaker form of independence."""
     import tempfile
+    if castlib.second_model()["family"] == "claude":
+        a = castlib.claude_json(prompt, schema, castlib.second_model()["model"], effort, timeout=900)
+        return a["answer"], a["tokens_in"], a["tokens_out"], a["error"]
     d = tempfile.mkdtemp(prefix="lab-second-")
     sch, out = os.path.join(d, "schema.json"), os.path.join(d, "out.json")
     json.dump(schema, open(sch, "w"))
     r = None
     try:
-        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "--json", "-C", d, "-c", f'model_reasoning_effort="{effort}"',
+        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--skip-git-repo-check", "--color", "never", "--json", "-C", d, *castlib.second_codex_args(), "-c", f'model_reasoning_effort="{effort}"',
                             "--output-schema", sch, "-o", out, prompt], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
         got = json.load(open(out, encoding="utf-8"))
         return got, *castlib.codex_usage(r.stdout), None
@@ -7391,11 +7415,13 @@ def loose_end(text, needle):
 
 
 def second_derivation(cid):
-    """For a report file: each equation she recorded is derived again by the ChatGPT model, from the text up to and
+    """For a report file: each equation she recorded is derived again by the second model, from the text up to and
     including the equation and the notation page, without her derivation; then the three are compared."""
     c = checklib.load(cid)
     text, notation = read_text(os.path.join(ROOT, c["target"])), read_text(NOTATION)
-    problem = castlib.codex_problem()
+    second, words = castlib.second_model(), castlib.second_words()
+    problem = castlib.family_problem(second["family"])
+    checklib.change(cid, lambda d: d.update(second_by=words))
     if problem:
         checklib.change(cid, lambda d: d.update(second_skipped=f"The second derivation was skipped: {problem}"))
     else:
@@ -7410,13 +7436,13 @@ def second_derivation(cid):
                       "equation as written (the same up to notation that means the same thing).\n\nAnswer with: derived (your result as one LaTeX expression), agrees (true or "
                       "false), reason (one or two sentences: where it differs, or what it rests on).\n\nThe equation to check:\n<<<\n" + eq["written"] + "\n>>>\n\nThe notation page:\n<<<\n"
                       + notation[:12000] + "\n>>>\n\nThe text up to and including the equation:\n<<<\n" + upto + "\n>>>")
-            got, tin, tout, err = codex_json(prompt, SECOND_SCHEMA, "high")
+            got, tin, tout, err = second_json(prompt, SECOND_SCHEMA, "high")
             row = dict(k=eq["k"], tokens_in=tin, tokens_out=tout)
             if not got:
-                return dict(row, error="the ChatGPT model gave no answer: " + str(err))
+                return dict(row, error=words + " gave no answer: " + str(err))
             row.update(derived=bare_math(got.get("derived")), agrees=bool(got.get("agrees")), reason=str(got.get("reason") or ""))
             if not eq["agrees"] and not row["agrees"]:   # neither gives the equation as written: do the two derivations agree with each other?
-                same, t2, o2, _ = codex_json("Two people derived the same equation of a report on their own, from the same definitions. Do they reach the same result, that is, equal "
+                same, t2, o2, _ = second_json("Two people derived the same equation of a report on their own, from the same definitions. Do they reach the same result, that is, equal "
                                              "for every value of the symbols, up to rearrangement and notation that means the same thing? The first may be written partly in words; compare the "
                                              "results, not the wording. Answer with: same (true or false), reason (one sentence).\n\nThe definitions, as the text gives them:\n<<<\n"
                                              + upto[-3000:] + "\n>>>\n\nThe equation as the text writes it:\n" + eq["written"] + "\n\nThe first derivation:\n" + eq["derived"]
@@ -7431,9 +7457,9 @@ def second_derivation(cid):
             t.join(timeout=1000)
         checklib.change(cid, lambda d: d.update(second=[rows[e["k"]] for e in d["equations"] if e["k"] in rows]))
         tin = sum(r.get("tokens_in") or 0 for r in rows.values()); tout = sum(r.get("tokens_out") or 0 for r in rows.values())
-        castlib.log_put(castlib.record(run=castlib.new_run(), who="proof", name="Second derivation", asked=f"{len(rows)} equation{'s' if len(rows) != 1 else ''} of {c['target']}, by the ChatGPT model",
+        castlib.log_put(castlib.record(run=castlib.new_run(), who="proof", name="Second derivation", asked=f"{len(rows)} equation{'s' if len(rows) != 1 else ''} of {c['target']}, by {words}",
                                        started=c["rounds"][-1].get("closed"), ended=time.time(), status="done", result=", ".join(verdict(e, rows.get(e["k"]))[0] for e in c["equations"]),
-                                       model="ChatGPT through Codex, high effort", tokens_in=tin or None, tokens_out=tout or None, link=f"/proof/{cid}", sent_by="rule", because=c["because"]))
+                                       model=(second["model"] if second["family"] == "claude" else "ChatGPT through Codex" + (f" ({second['model']})" if second["model"] else "")) + ", high effort", tokens_in=tin or None, tokens_out=tout or None, link=f"/proof/{cid}", sent_by="rule", because=c["because"]))
     proof_close(cid)
 
 
@@ -7859,8 +7885,13 @@ def checks_tick():
 
 
 # ---- the report pages of the checks, with the owner's buttons
-CHECK_STATE = {"open": "the reviewer is reading", "again": "in the second look", "writer": "the Writer is rewriting the passages that need judgment", "second": "the ChatGPT model derives the equations again", "hand": "a Hand is fixing the figure",
+CHECK_STATE = {"open": "the reviewer is reading", "again": "in the second look", "writer": "the Writer is rewriting the passages that need judgment", "second": "the equations are derived again", "hand": "a Hand is fixing the figure",
                "pictures": "the Lab is taking the pictures", "closed": "finished", "failed": "did not finish"}
+
+
+def check_state(state, other=""):
+    """A state of a check in words; the second derivation names the model that is configured."""
+    return f"{castlib.second_words()} derives the equations again" if state == "second" else CHECK_STATE.get(state, other)
 
 
 def check_head(c, title):
@@ -7870,7 +7901,7 @@ def check_head(c, title):
     target = f'<a href="/{E(c["page"])}">{E(c["page"])}</a>' if c.get("page") else f"<code>{E(c.get('target') or '')}</code>"
     return (f'<p class="muted small"><a href="/cast/{E(c["who"])}">{E(who.get("name", c["who"]))}</a> · check {E(c["id"])} · started {E(f_when(c.get("created")))} by the rule \u201c{E(c.get("because") or "")}\u201d</p>'
             f'<h1>{E(title)}</h1><p class="lead">{target}' + (f' · section \u201c{E(c["scope"])}\u201d' if c.get("scope") not in (None, "file") else "") + "</p>"
-            + f'<p>{pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", CHECK_STATE.get(c.get("state"), c.get("state") or ""))}'
+            + f'<p>{pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", check_state(c.get("state"), c.get("state") or ""))}'
             + (pill_raw(RULING_CLS.get(rul, "warn"), "ruling: " + rul) if rul else "") + (f' <span class="small">{E(c.get("reason") or "")}</span>' if c.get("reason") else "")
             + (f' <span class="small bad">{E(c.get("note") or "")}</span>' if c.get("note") else "") + "</p>")
 
@@ -7964,6 +7995,9 @@ def proof_page(cid):
         o.append(f'<p class="warn">{E(c["second_skipped"])}</p>')
     elif not c.get("report"):
         o.append('<p class="muted small">This is not a file of the report, so no second derivation was asked for.</p>')
+    elif c.get("second_by"):
+        o.append(f'<p class="muted small">The second derivation is by {E(c["second_by"])}, in a separate call that sees the text and not her derivation.'
+                 + (" It is of the same model family as the Arithmancer, so it is a weaker check than one by another family." if c["second_by"].startswith("Claude") else "") + "</p>")
     eqs = c.get("equations") or []
     if eqs:
         head = "<tr><th>Equation</th><th>As written</th><th>Her derivation</th>" + ("<th>Second derivation</th>" if c.get("report") else "") + "<th>Verdict</th></tr>"
@@ -8048,7 +8082,7 @@ def look_page(cid):
          + stat("Pictures", str(len(pics))) + stat("One right answer", str(nr), "right" if nr else "") + stat("Your judgment", str(nj), "judgment" if nj else "")
          + stat("Ruling", E(rul) if rul else "none yet", "rul-" + RULING_CLS.get(rul, "mid") if rul else "")
          + "</div>",
-         '<p class="lk-sub">' + pill_raw("good" if st == "closed" else "bad" if st == "failed" else "mid", CHECK_STATE.get(st, st or "state not recorded"))
+         '<p class="lk-sub">' + pill_raw("good" if st == "closed" else "bad" if st == "failed" else "mid", check_state(st, st or "state not recorded"))
          + (f' <span>{E(c.get("reason") or "")}</span>' if c.get("reason") else "") + (f' <span class="small bad">{E(c.get("note") or "")}</span>' if c.get("note") else "") + "</p>"]
     for rnd, notes in sorted((c.get("picture_notes") or {}).items()):
         if notes:
@@ -8176,7 +8210,7 @@ def checks_html(who):
         return ""
     cs = checklib.all_checks(kind)[:25]
     url = {"text": "/text/", "proof": "/proof/", "look": "/look/"}[kind]
-    rows = "".join(f'<li><a href="{url}{E(c["id"])}">{E(c.get("page") or c.get("target") or c.get("look") or c["id"])}</a> {pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", CHECK_STATE.get(c.get("state"), ""))}'
+    rows = "".join(f'<li><a href="{url}{E(c["id"])}">{E(c.get("page") or c.get("target") or c.get("look") or c["id"])}</a> {pill_raw("good" if c.get("state") == "closed" else "bad" if c.get("state") == "failed" else "mid", check_state(c.get("state"), ""))}'
                    f'<span class="muted small">{E(f_when(c.get("created")))} · {E(c.get("because") or "")}</span></li>' for c in cs)
     return ('<section><h2 id="checks">Checks</h2><p class="muted small">The checks the Lab started by a rule, newest first. Each page shows what was found and what the Lab did with it.</p>'
             + (f'<ul class="list threads">{rows}</ul>' if rows else '<p class="muted">None yet.</p>') + "</section>")

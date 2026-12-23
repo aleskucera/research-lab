@@ -9,6 +9,9 @@ read the same registry and write the same log. The paths in cast.json are writte
     codex_args(id)        the model and thinking effort of a ChatGPT character as arguments for `codex exec`
     codex_usage(stdout)   tokens in and out from the output of `codex exec --json`
     codex_problem()       None when Codex can be used, else a sentence saying what is missing
+    claude_json(prompt, schema, ...)  one read-only call of Claude that returns JSON for a schema, with its model and tokens
+    family_problem(family)            the same as codex_problem() for the family "chatgpt" or "claude"
+    second_model()        the model of the reading check for flags and of the second derivation (second_model in lab.json)
 """
 import fcntl
 import json
@@ -20,7 +23,8 @@ import tempfile
 import time
 import uuid
 
-from project import LAB, ROOT, STATE
+import project
+from project import CLAUDE_MODEL, LAB, ROOT, STATE
 
 REGISTRY = os.path.join(LAB, "cast.json")
 LOG_DIR = os.path.join(STATE, "log")
@@ -258,6 +262,107 @@ def codex_error(stdout, stderr=""):
         if isinstance(ev, dict) and ev.get("type") in ("error", "turn.failed"):
             msg = str(ev.get("message") or (ev.get("error") or {}).get("message") or msg)
     return (msg or ((stderr or "").strip().splitlines() or ["no answer"])[-1])[:300]
+
+
+# ------------------------------------------------------------------ one read-only call of Claude that returns JSON
+def fits(value, schema):
+    """The value when it has the form of the JSON schema (the parts of JSON Schema used in the Lab: type, required, enum,
+    properties, items), else None. An entry of a list that does not fit is left out and the others are kept."""
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict) or any(k not in value for k in schema.get("required", [])):
+            return None
+        out = {}
+        for k, s in schema.get("properties", {}).items():
+            if k in value:
+                out[k] = fits(value[k], s)
+                if out[k] is None:
+                    return None
+        return out
+    if kind == "array":
+        return [x for x in (fits(v, schema.get("items", {})) for v in value) if x is not None] if isinstance(value, list) else None
+    if (kind == "string" and not isinstance(value, str)) or (kind == "boolean" and not isinstance(value, bool)) or ("enum" in schema and value not in schema["enum"]):
+        return None
+    return value
+
+
+def claude_problem():
+    """None when the claude command line is installed; else one sentence for the person. Whether it is signed in shows at the first call."""
+    return None if shutil.which("claude") else "The claude command line is not installed on this computer."
+
+
+def family_problem(family):
+    return claude_problem() if family == "claude" else codex_problem()
+
+
+def claude_json(prompt, schema=None, model=None, effort=None, read=False, timeout=300):
+    """One call of `claude -p` that changes nothing and keeps no session. Returns a dict: answer (an object of the form of
+    the schema, or the text when no schema is given; None when there is none), error (in words, or None), model (the one
+    that answered), tokens_in, tokens_out. It never raises. With read, it runs at the top of the project with the tools
+    that only read; without, in an empty folder with no tools, so that it sees nothing but the prompt. --safe-mode
+    leaves out CLAUDE.md, hooks, plugins and MCP servers: the call gets the brief it is given and nothing else."""
+    out = dict(answer=None, error=None, model=model or CLAUDE_MODEL, tokens_in=None, tokens_out=None)
+    tools = "Read,Grep,Glob" if read else ""
+    cmd = ["claude", "-p", "--safe-mode", "--model", out["model"], "--tools", tools, "--permission-mode", "dontAsk", "--no-session-persistence", "--output-format", "json"]
+    cmd += (["--allowed-tools", tools] if read else []) + (["--effort", effort] if effort in EFFORTS else []) + (["--json-schema", json.dumps(schema)] if schema else [])
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}   # a call from inside Claude Code is otherwise refused as nested
+    empty = None if read else tempfile.mkdtemp(prefix="lab-claude-")
+    try:   # the prompt goes in on standard input: one argument of a command may hold 128 KB only
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=empty or ROOT, env=env)
+    except FileNotFoundError:
+        return dict(out, error=claude_problem() or "the claude command line could not be started")
+    except subprocess.TimeoutExpired:
+        return dict(out, error=f"no answer within {timeout} seconds")
+    except (OSError, ValueError) as e:
+        return dict(out, error=repr(e)[:300])
+    finally:
+        if empty:
+            shutil.rmtree(empty, ignore_errors=True)
+    try:
+        ev = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        ev = None
+    if not isinstance(ev, dict):
+        return dict(out, error=((r.stderr or r.stdout or "").strip().splitlines() or ["no answer"])[-1][:300])
+    mu, u = ev.get("modelUsage") or {}, ev.get("usage") or {}
+    if mu:
+        out["model"] = max(mu, key=lambda m: mu[m].get("outputTokens") or 0)
+        out["tokens_in"] = sum((m.get(k) or 0) for m in mu.values() for k in ("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
+        out["tokens_out"] = sum(m.get("outputTokens") or 0 for m in mu.values())
+    elif u:
+        out["tokens_in"] = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        out["tokens_out"] = u.get("output_tokens") or 0
+    text = str(ev.get("result") or "").strip()
+    if ev.get("is_error"):
+        return dict(out, error=(text or str(ev.get("subtype") or "it ended with an error"))[:300])
+    if not schema:
+        return dict(out, answer=text or None, error=None if text else "the answer was empty")
+    got = ev.get("structured_output")
+    if got is None:
+        try:
+            got = json.loads(text)
+        except ValueError:
+            pass
+    got = fits(got, schema)
+    return dict(out, answer=got, error=None if got is not None else "the answer did not have the form that was asked for")
+
+
+# ------------------------------------------------------------------ the second model: the calls that belong to no character
+def second_model():
+    """{"family": "chatgpt" | "claude", "model": name or ""} from lab.json; ChatGPT through Codex when it is not set."""
+    return project.config()["second_model"]
+
+
+def second_words():
+    """The second model as the subject of a sentence: "the ChatGPT model", or "Claude (claude-opus-5-6)"."""
+    s = second_model()
+    return f"Claude ({s['model']})" if s["family"] == "claude" else "the ChatGPT model" + (f" ({s['model']})" if s["model"] else "")
+
+
+def second_codex_args():
+    """The model of second_model as an argument for `codex exec`; nothing when Codex chooses."""
+    m = second_model()["model"]
+    return ["-m", m] if m else []
 
 
 if __name__ == "__main__":

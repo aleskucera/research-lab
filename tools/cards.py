@@ -20,7 +20,7 @@ it always holds this form. This file is the library behind those verbs:
     closure(script)               the files of the project a script reads in through Python imports, itself included
     by_code(flag, files, script)  does the script run the flagged function, or is it the flagged file? (exact, by use; see callgraph.py)
     by_code_look(...)             the same, with the flags that are only imported or where the calls cannot be followed
-    by_reading(script, flags)     which flags a fast model finds in the script from their "recognize" sentences (one Codex call)
+    by_reading(script, flags)     which flags a fast model finds in the script from their "recognize" sentences (one call of the second model, see cast.py)
     saving(flag, minutes)         the minutes a flag would save on a run of that expected length
     request_of(text)              the numbers in a machine request written in words
     more_than_needed(req, needs)  what a request asks for beyond about twice what the card says is needed
@@ -293,8 +293,8 @@ The script ({path}):
 
 
 def by_reading(script, flags, timeout=150):
-    """({flag id: why}, note). One call of Codex at low thinking effort, read-only. The note says why nothing was asked
-    (Codex is missing, no flag to ask about, the script cannot be read) or that the call failed; None when it answered."""
+    """({flag id: why}, note). One call of the second model (second_model in lab.json: ChatGPT through Codex, or Claude) at
+    low thinking effort, read-only. The note says why nothing was asked (its command line is missing, no flag to ask about, the script cannot be read) or that the call failed; None when it answered."""
     flags = [f for f in flags if f.get("recognize")]
     if not flags:
         return {}, "no open flag to ask about"
@@ -302,20 +302,26 @@ def by_reading(script, flags, timeout=150):
         text = open(os.path.join(ROOT, script), encoding="utf-8", errors="replace").read()
     except OSError:
         return {}, "the script could not be read"
-    problem = cast.codex_problem()
+    second = cast.second_model()
+    problem = cast.family_problem(second["family"])
     if problem:
         return {}, "left out: " + problem
+    prompt = PROMPT.format(flags="\n".join(f"- id {f['id']}: {f.get('what', '')} How to recognize it: {f['recognize']}" for f in flags), path=script, script=text[:60000])
+    ids = {f["id"] for f in flags}
+    if second["family"] == "claude":
+        a = cast.claude_json(prompt, SCHEMA, second["model"], "low", timeout=timeout)
+        if a["answer"] is None:
+            return {}, "the reading check gave no answer: " + a["error"]
+        return {g["id"]: " ".join(g["why"].split())[:300] for g in a["answer"]["applies"] if g["id"] in ids}, None
     os.makedirs(STATE, exist_ok=True)
     fd, out = tempfile.mkstemp(suffix=".json", dir=STATE); os.close(fd)
     fd, sch = tempfile.mkstemp(suffix=".json", dir=STATE)
     with os.fdopen(fd, "w") as fh:
         json.dump(SCHEMA, fh)
-    prompt = PROMPT.format(flags="\n".join(f"- id {f['id']}: {f.get('what', '')} How to recognize it: {f['recognize']}" for f in flags), path=script, script=text[:60000])
     try:
-        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--color", "never", "--json", "-C", ROOT, "-c", 'model_reasoning_effort="low"', "--output-schema", sch, "-o", out, prompt],
+        r = subprocess.run(["codex", "exec", "-s", "read-only", "--ephemeral", "--color", "never", "--json", "-C", ROOT, *cast.second_codex_args(), "-c", 'model_reasoning_effort="low"', "--output-schema", sch, "-o", out, prompt],
                            capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         got = json.load(open(out, encoding="utf-8")).get("applies", [])
-        ids = {f["id"] for f in flags}
         return {g["id"]: " ".join(str(g.get("why", "")).split())[:300] for g in got if g.get("id") in ids}, None
     except subprocess.TimeoutExpired:
         return {}, "the reading check did not answer in time"

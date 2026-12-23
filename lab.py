@@ -257,25 +257,36 @@ def version(cmd):
         return ""
 
 
+CODEX_WITHOUT = "those that use ChatGPT stop: the owl says so, the Herald passes messages on unjudged, the Writer refuses, the reading check and the second derivation are left out"
+
+
 def cmd_doctor(a):
     row = lambda ok, what, note: print(f"  {'ok     ' if ok else 'missing' if ok is False else 'note   '}  {what:22s}{note}")  # noqa: E731
     print("Needed:")
     for tool, why in (("uv", "runs the app"), ("git", "finds the top of the project")):
         row(bool(shutil.which(tool)), tool, version([tool, "--version"]) or why)
     print("Optional:")
+    lab = a.lab or os.environ.get("LAB_DIR")
+    on = None   # who runs on ChatGPT in this project; None when no project was named
+    if lab and os.path.isfile(os.path.join(lab, "cast.json")):
+        use_lab(lab)
+        import cast
+        on = [c["name"] for c in cast.registry().values() if c.get("family") == "chatgpt"]
+        on += ["the reading check for flags", "the second derivation of equations"] if cast.second_model()["family"] == "chatgpt" else []
     has = bool(shutil.which("claude"))
     row(has, "claude (Claude Code)", (version(["claude", "--version"]) + "; whether it is signed in is not checked") if has else "without it: no Archmage chat, no Hands, no reviewers")
-    if shutil.which("codex"):
+    if on == []:
+        row(None, "codex (Codex)", "not used: every character and the second model of this project run on Claude")
+    elif shutil.which("codex"):
         r = subprocess.run(["codex", "login", "status"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        row(r.returncode == 0, "codex (Codex)", version(["codex", "--version"]) + ("; signed in" if r.returncode == 0 else "; NOT signed in: run `codex login`. Until then the owl says so, the Herald passes messages on unjudged, the Writer refuses when it uses ChatGPT"))
+        row(r.returncode == 0, "codex (Codex)", version(["codex", "--version"]) + ("; signed in" if r.returncode == 0 else "; NOT signed in: run `codex login`. Until then: " + CODEX_WITHOUT) + (f"; used by {', '.join(on)}" if on else ""))
     else:
-        row(False, "codex (Codex)", "without it: the owl says so, the Herald passes messages on unjudged, the Writer refuses when it uses ChatGPT")
+        row(False, "codex (Codex)", "without it: " + CODEX_WITHOUT + (f"; used by {', '.join(on)}" if on else ""))
     row(bool(shutil.which("ssh")), "ssh", "asks the machines" if shutil.which("ssh") else "without it: no machine can be watched")
     browser = next((b for b in ("chromium", "chromium-browser", "google-chrome", "chrome") if shutil.which(b)), None)
     row(bool(browser), "a Chromium browser", (browser + "; the Painter takes pictures of pages with it") if browser else "without it: the Painter (look review) cannot take pictures of pages")
     im = shutil.which("magick") or (shutil.which("convert") and shutil.which("identify"))
     row(bool(im), "ImageMagick", "makes portraits (`lab portraits`)" if im else "without it: `lab portraits` cannot make your own portraits")
-    lab = a.lab or os.environ.get("LAB_DIR")
     if not lab:
         print("No Lab folder was named, so no project was checked:  lab doctor <Lab folder>")
         return

@@ -48,7 +48,7 @@ The Writer, the Herald, and the owl turn work and messages into text for you.
 | | Who | What they do | Runs on |
 |---|---|---|---|
 | [![writer](../assets/cast/writer.webp){: width="72"}](/cast/writer) | **The Writer** | Turns finished work into text, following [how the Writer writes](writer.md). The project's cast file states which model it uses. | ChatGPT or Claude |
-| [![herald](../assets/cast/herald.webp){: width="72"}](/cast/herald) | **The Herald** | Every message from an agent or a machine goes to her. She decides by [what matters to me](what-matters.md) whether to tell you now, later or not at all, and writes what you read. | ChatGPT |
+| [![herald](../assets/cast/herald.webp){: width="72"}](/cast/herald) | **The Herald** | Every message from an agent or a machine goes to her. She decides by [what matters to me](what-matters.md) whether to tell you now, later or not at all, and writes what you read. | ChatGPT or Claude |
 | [![owl](../assets/cast/owl.webp){: width="72"}](/cast/owl) | **The owl** | Explains a page or a passage when you ask. Her chat is not saved. The project's cast file states which model she uses. | ChatGPT or Claude |
 
 A round frame marks those who run on ChatGPT; a square frame, those who run on Claude. Click a portrait to open the character's page.
